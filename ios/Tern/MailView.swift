@@ -49,12 +49,11 @@ struct MailView: View {
                         showSearch = true
                     } label: {
                         Image(systemName: "magnifyingglass")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 30, height: 30)
+                            .font(.callout.weight(.semibold))
+                            .frame(width: 20, height: 20)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
-                    .controlSize(.large)
                     .accessibilityLabel("Search")
                 }
                 .padding(.horizontal, 16)
@@ -117,7 +116,9 @@ struct SectionControl: View {
                 .glassEffect(.regular.interactive(), in: .capsule)
             } else {
                 Picker("Section", selection: selection) {
-                    Text(reviewName).tag(Self.review)
+                    Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
+                        .accessibilityLabel(reviewName)
+                        .tag(Self.review)
                     ForEach(model.sections) { section in
                         Text(section.name).tag(section.id)
                     }

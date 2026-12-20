@@ -48,6 +48,7 @@ jobs:
           shoot inbox ""
           shoot review "-startTab review"
           shoot settings "-startTab settings"
+          shoot search "-startTab search"
           xcrun simctl ui "$UDID" appearance dark
           shoot inbox-dark ""
           for f in shots/*.png; do

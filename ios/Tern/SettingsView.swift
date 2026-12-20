@@ -3,6 +3,7 @@ import UIKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var newToken: String?
     @State private var confirmRotate = false
     @State private var confirmSignOut = false
@@ -59,6 +60,11 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
             .confirmationDialog("Make a new agent token?", isPresented: $confirmRotate, titleVisibility: .visible) {
                 Button("Make new token", role: .destructive) {
                     Task { newToken = await model.rotateAgentToken() }

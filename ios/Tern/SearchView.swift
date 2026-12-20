@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SearchView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var results: [ThreadSummary] = []
     @State private var searched = false
@@ -22,6 +23,11 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Search")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
             .navigationDestination(for: ThreadSummary.self) { thread in
                 ThreadDetailView(thread: thread)
             }
