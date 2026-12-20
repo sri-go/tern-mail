@@ -24,6 +24,11 @@ struct RootView: View {
             }
         }
         .animation(.snappy, value: model.signedIn)
+        #if DEBUG
+        .task {
+            if !model.signedIn && DebugHooks.wantsDemoSignIn { await DebugHooks.demoSignIn(model) }
+        }
+        #endif
     }
 }
 
@@ -57,6 +62,9 @@ struct MainTabs: View {
             ToastView()
         }
         .task {
+            #if DEBUG
+            if let start = DebugHooks.startTab { tab = start }
+            #endif
             await model.refreshAll()
         }
     }

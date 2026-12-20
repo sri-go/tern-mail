@@ -28,6 +28,36 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Screenshots in the simulator
+        run: |
+          set -x
+          APP=$(find ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          shoot() {
+            xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
+            xcrun simctl launch "$UDID" dev.tern.mail.ios -demoSignIn YES $2
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "shots/$1.png"
+          }
+          xcrun simctl ui "$UDID" appearance light
+          shoot inbox ""
+          shoot review "-startTab review"
+          shoot settings "-startTab settings"
+          xcrun simctl ui "$UDID" appearance dark
+          shoot inbox-dark ""
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/*.png
       - name: Show errors
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -80 || true
