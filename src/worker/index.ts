@@ -27,6 +27,7 @@ app.onError((err, c) => {
 
 // ---------- sign-in ----------
 
+app.get("/auth/info", (c) => c.json({ demo: isDemo(c.env) }));
 app.get("/auth/login", (c) => startLogin(c, db(c.env)));
 app.get("/auth/callback", (c) => finishLogin(c, db(c.env)));
 app.post("/auth/logout", async (c) => {
@@ -76,6 +77,10 @@ app.get("/api/threads/:id", async (c) => {
   const detail: ThreadDetail = { ...thread, messages: await getMessages(db(c.env), thread.id) };
   return c.json(detail);
 });
+
+app.get("/api/threads/:id/reply", async (c) =>
+  c.json(await mailbox.replyRecipients(db(c.env), c.req.param("id"), c.req.query("all") === "1")),
+);
 
 app.post("/api/threads/:id/actions", async (c) => {
   const id = c.req.param("id");

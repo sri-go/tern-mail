@@ -89,6 +89,7 @@ describe("drafts", () => {
     expect(messages.at(-1)!.bodyText).toBe("Thursday works, 7:30 is great.");
     expect((await mailbox.getDraft(db, draft.id))!.status).toBe("sent");
     await expect(mailbox.sendDraft(human(), draft.id)).rejects.toThrow(/already sent/);
+    expect((await mailbox.listActions(db)).find((a) => a.kind === "draft")!.canUndo).toBe(false);
   });
 
   it("undoing a draft action discards the draft", async () => {

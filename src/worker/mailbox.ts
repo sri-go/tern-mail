@@ -285,11 +285,17 @@ export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draf
   return (await getDraft(ctx.db, id))!;
 }
 
+/** Once a draft is sent or discarded, the "drafted" entry in the log has nothing left to undo. */
+async function closeDraftUndo(db: Db, draftId: number) {
+  await db.prepare("UPDATE actions SET undo = NULL WHERE kind = 'draft' AND json_extract(params, '$.draftId') = ?").bind(draftId).run();
+}
+
 export async function discardDraft(ctx: Ctx, id: number) {
   const draft = await getDraft(ctx.db, id);
   if (!draft) throw new MailboxError(`No draft with id ${id}`, 404);
   if (draft.status !== "pending") throw new MailboxError("That draft is no longer waiting for review.");
   await ctx.db.prepare("UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
+  await closeDraftUndo(ctx.db, id);
   await record(ctx, "discard_draft", draft.threadId, { draftId: id }, null);
 }
 
@@ -323,6 +329,7 @@ export async function sendDraft(ctx: Ctx, id: number): Promise<{ messageId: stri
       draft.threadId,
     );
     await ctx.db.prepare("UPDATE drafts SET sent_message_id = ? WHERE id = ?").bind(sent.messageId, id).run();
+    await closeDraftUndo(ctx.db, id);
     await record(ctx, "send", sent.threadId, { draftId: id, to: draft.to, subject: draft.subject }, null);
     return sent;
   } catch (err) {

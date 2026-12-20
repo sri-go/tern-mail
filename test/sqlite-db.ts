@@ -1,12 +1,13 @@
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+// Loaded through getBuiltinModule so the same helper also works in the jsdom test environment.
+const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 import type { Db, Stmt } from "../src/worker/db";
+import migration from "../migrations/0001_init.sql?raw";
 
 /** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
 export function makeDb(): Db {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
-  sqlite.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  sqlite.exec(migration);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {
     const r = sqlite.prepare(sql).run(...(values as never[]));

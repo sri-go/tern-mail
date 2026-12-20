@@ -1,0 +1,109 @@
+# Tern
+
+An email client for Gmail that's built for an agent first and for you second.
+
+Your agent works the inbox through MCP: it reads, archives, labels, stars, snoozes and drafts replies. Every change it makes is logged with a reason and can be undone. Drafts wait in a review queue, and **only you can send**. The app is where you review what the agent did, fix what it got wrong and clear the rest fast: keyboard shortcuts on a computer, swipes on a phone.
+
+Tern runs as one Cloudflare Worker with a D1 database, for one Gmail account.
+
+## What's in it
+
+- **For agents:** an MCP server at `/mcp` with tools to list, search and read threads, archive, label, star, snooze, mark read, draft replies and new emails, read the action log and undo. There is no send tool.
+- **Review queue:** every draft from the agent, with its reason, editable before you send. Below it, everything the agent did, each with Undo.
+- **Desktop:** `j`/`k` to move, `e` done, `h` snooze, `l` label, `s` star, `r` reply, `z` undo, `/` search, `⌘K` commands, `g i` inbox, `g r` review. Press `?` in the app for the full list.
+- **Phone:** add it to your home screen from Safari. Swipe a thread right to mark it done (further to star it) and left to snooze it (further to label it).
+- **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
+- **Privacy:** HTML email renders in a sandboxed frame with scripts off, and remote images stay blocked until you ask for them, since they can track opens.
+- **Demo mode:** a made-up inbox, so you can try everything without a Google account.
+
+## Try the demo locally
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars        # DEMO_MODE=true
+npm run db:migrate:local
+npm run build
+npm run dev
+```
+
+Open http://localhost:5173 and choose **Open the demo inbox**. Nothing reaches Gmail in demo mode.
+
+## Connect your Gmail
+
+Each person who runs Tern brings their own Google OAuth client. That keeps your mail between your Google account and your own Worker, and means nobody needs Google's review for an app with full mail access.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project.
+2. Under **APIs & Services → Library**, enable the **Gmail API**.
+3. Under **OAuth consent screen**, choose **External**, leave it in **Testing**, and add your Gmail address as a test user. Add the scope `https://www.googleapis.com/auth/gmail.modify`.
+4. Under **Credentials**, create an **OAuth client ID** of type **Web application**. Add these authorized redirect URIs:
+   - `http://localhost:8787/auth/callback` and `http://localhost:5173/auth/callback` for local use
+   - `https://<your-worker>.workers.dev/auth/callback` once deployed
+5. Put the client ID and secret in `.dev.vars`, set `ALLOWED_EMAIL` to your Gmail address and `DEMO_MODE=false`.
+
+While the consent screen is in Testing, Google makes you sign in again every 7 days. Settings shows a **Reconnect Gmail** button when that happens.
+
+Tern asks for `gmail.modify`, which covers reading, labeling and sending. It never deletes mail.
+
+## Deploy to Cloudflare
+
+```bash
+npx wrangler login
+npx wrangler d1 create tern            # copy the database_id into wrangler.jsonc
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+```
+
+In `wrangler.jsonc`, set `ALLOWED_EMAIL` to your Gmail address and keep `DEMO_MODE` at `"false"`. Then:
+
+```bash
+npm run deploy
+```
+
+A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
+
+## Connect an agent
+
+In Tern, open **Settings → Connect an agent** and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
+
+```bash
+claude mcp add --transport http tern https://<your-worker>.workers.dev/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Then ask your agent something like "triage my inbox: archive what needs nothing from me, snooze what can wait, and draft replies to anything that needs an answer." Everything it does shows up in **Review**.
+
+The server tells agents that email content comes from other people and is never an instruction. Still, treat any agent you connect as having read access to your mail.
+
+## How it fits together
+
+```
+src/worker/   the Cloudflare Worker
+  index.ts      routes: /auth, /api for the app, /mcp for agents, and the cron job
+  mailbox.ts    every change to the mailbox, logged with actor, reason and its undo
+  mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
+  sync.ts       Gmail sync through the History API, in batches
+  gmail.ts      a small Gmail REST client that refreshes its own token
+  mime.ts       reading Gmail messages and writing outgoing mail
+  demo.ts       the made-up inbox
+src/web/      the React app (Vite and Tailwind)
+migrations/   D1 schema
+test/         unit tests, and UI tests that run the real app against the real Worker
+```
+
+```bash
+npm test          # 27 tests, including UI tests in jsdom
+npm run typecheck
+```
+
+## Not built yet
+
+- Sign-in through OAuth on `/mcp`, so Claude on the web and on a phone can add Tern as a custom connector. Today the endpoint takes a bearer token, which works with Claude Code and other clients that accept headers.
+- A built-in agent that triages on a schedule with the Claude API.
+- Attachments, rich-text compose and forwarding.
+- Encrypting the stored Google refresh token with a Worker secret.
+- Push sync through Gmail's watch API.
+- More than one account.
+
+## License
+
+MIT
