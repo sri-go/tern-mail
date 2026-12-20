@@ -1,0 +1,152 @@
+import SwiftUI
+
+/// What your agents did and drafted. Nothing an agent writes leaves Tern until you press Send here.
+struct ReviewView: View {
+    @Environment(AppModel.self) private var model
+    @State private var compose: ComposeContext?
+    @State private var confirmSend: Draft?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !model.drafts.isEmpty {
+                    Section("Drafts waiting for you") {
+                        ForEach(model.drafts) { draft in
+                            DraftRow(draft: draft) {
+                                confirmSend = draft
+                            } edit: {
+                                compose = ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body)
+                            } discard: {
+                                Task { await model.discard(draft) }
+                            }
+                        }
+                    }
+                }
+                if !model.agentActions.isEmpty {
+                    Section("What your agents did") {
+                        ForEach(model.agentActions) { action in
+                            AgentActionRow(action: action)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .overlay {
+                if model.drafts.isEmpty && model.agentActions.isEmpty {
+                    ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
+                }
+            }
+            .navigationTitle("Review")
+            .refreshable { await model.loadReview() }
+            .task { await model.loadReview() }
+            .sheet(item: $compose) { context in
+                ComposerView(context: context)
+            }
+            .confirmationDialog(
+                "Send this draft?",
+                isPresented: Binding(get: { confirmSend != nil }, set: { if !$0 { confirmSend = nil } }),
+                titleVisibility: .visible,
+                presenting: confirmSend
+            ) { draft in
+                Button("Send to \(draft.to)") {
+                    Task {
+                        do {
+                            try await model.send(ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body))
+                        } catch {
+                            model.show(error.localizedDescription, actionId: nil)
+                        }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { draft in
+                Text(draft.cc.isEmpty ? "It goes out from your Gmail right away." : "It goes out from your Gmail right away, with cc to \(draft.cc).")
+            }
+        }
+    }
+}
+
+struct DraftRow: View {
+    let draft: Draft
+    let send: () -> Void
+    let edit: () -> Void
+    let discard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(draft.createdBy == "agent" ? "Agent draft" : "Your draft")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Spacer()
+                Text(Fmt.relative(draft.updatedAt))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("To \(draft.to)")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            if !draft.subject.isEmpty {
+                Text(draft.subject)
+                    .font(.subheadline)
+                    .lineLimit(1)
+            }
+            Text(draft.body)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(4)
+            if !draft.reason.isEmpty {
+                Text("Why: \(draft.reason)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .italic()
+            }
+            HStack(spacing: 10) {
+                Button("Send", action: send)
+                    .buttonStyle(.glassProminent)
+                Button("Edit", action: edit)
+                    .buttonStyle(.glass)
+                Spacer()
+                Button("Discard", role: .destructive, action: discard)
+                    .buttonStyle(.borderless)
+            }
+            .padding(.top, 4)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+struct AgentActionRow: View {
+    @Environment(AppModel.self) private var model
+    let action: ActionRecord
+
+    var body: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(action.verb): \(action.threadSubject ?? "a thread")")
+                    .font(.subheadline)
+                    .lineLimit(2)
+                if !action.reason.isEmpty {
+                    Text(action.reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Text(Fmt.relative(action.createdAt))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer()
+            if action.undoneAt != nil {
+                Text("Undone")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if action.canUndo {
+                Button("Undo") {
+                    Task { await model.undo(action.id) }
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+            }
+        }
+    }
+}

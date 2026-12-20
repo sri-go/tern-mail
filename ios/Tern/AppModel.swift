@@ -1,0 +1,255 @@
+import Foundation
+import Observation
+import SwiftUI
+
+struct Toast: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let actionId: Int?
+}
+
+/// What the person is writing: a new message, a reply, or an agent's draft they're editing.
+struct ComposeContext: Identifiable {
+    let id = UUID()
+    var threadId: String?
+    var draftId: Int?
+    var to = ""
+    var cc = ""
+    var subject = ""
+    var body = ""
+}
+
+@Observable
+final class AppModel {
+    static let defaultServer = "https://tern-mail.sri-gowda.workers.dev"
+
+    var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? AppModel.defaultServer {
+        didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
+    }
+    private(set) var token: String? = Keychain.read("session")
+
+    var account: AccountStatus?
+    var sections: [MailSection] = []
+    var mailbox = "inbox"
+    var threads: [ThreadSummary] = []
+    var loading = false
+    var drafts: [Draft] = []
+    var agentActions: [ActionRecord] = []
+    var toast: Toast?
+    var lastError: String?
+
+    var signedIn: Bool { token != nil }
+    var api: API { API(base: serverURL, token: token) }
+    var pendingCount: Int { drafts.count }
+    var mailboxTitle: String { sections.first { $0.id == mailbox }?.name ?? "Inbox" }
+
+    /// A user label's name, for the chips on each row.
+    func labelName(_ id: String) -> String? {
+        sections.first { $0.id == "label:\(id)" }?.name
+    }
+
+    // ---------- signing in and out ----------
+
+    func signIn(code: String, verifier: String) async throws {
+        let newToken = try await API(base: serverURL, token: nil).exchange(code: code, verifier: verifier)
+        Keychain.save(newToken, for: "session")
+        token = newToken
+        await refreshAll()
+    }
+
+    func signOut() async {
+        try? await api.logout()
+        clearSession()
+    }
+
+    private func clearSession() {
+        Keychain.delete("session")
+        token = nil
+        account = nil
+        threads = []
+        sections = []
+        drafts = []
+        agentActions = []
+    }
+
+    /// Runs a request, and drops the session if the server no longer knows it.
+    @discardableResult
+    private func guarded<T>(_ work: () async throws -> T) async -> T? {
+        do {
+            return try await work()
+        } catch let error as APIError where error.status == 401 {
+            clearSession()
+            return nil
+        } catch {
+            lastError = error.localizedDescription
+            return nil
+        }
+    }
+
+    // ---------- loading ----------
+
+    func refreshAll() async {
+        loading = true
+        defer { loading = false }
+        let api = self.api
+        let box = mailbox
+        await guarded {
+            async let me = api.me()
+            async let secs = api.sections()
+            async let list = api.threads(mailbox: box)
+            async let pending = api.drafts()
+            let (m, s, l, d) = try await (me, secs, list, pending)
+            account = m
+            sections = s
+            if mailbox == box { threads = l }
+            drafts = d
+        }
+    }
+
+    func reloadThreads() async {
+        let box = mailbox
+        if let list = await guarded({ try await api.threads(mailbox: box) }), mailbox == box {
+            withAnimation(.snappy) { threads = list }
+        }
+    }
+
+    func refreshSections() async {
+        if let s = await guarded({ try await api.sections() }) { sections = s }
+    }
+
+    /// Pull to refresh: fetch new mail first, then reload.
+    func syncAndReload() async {
+        _ = await guarded { try await api.sync() }
+        await refreshAll()
+    }
+
+    func select(mailbox id: String) async {
+        guard id != mailbox else { return }
+        mailbox = id
+        await reloadThreads()
+    }
+
+    func search(_ query: String) async -> [ThreadSummary] {
+        await guarded { try await api.threads(mailbox: "all", query: query) } ?? []
+    }
+
+    func detail(_ id: String) async throws -> ThreadDetail {
+        try await api.thread(id)
+    }
+
+    // ---------- changing mail ----------
+
+    /// Changes a thread at once on screen, then on the server, and offers Undo.
+    func perform(_ action: ThreadAction, on thread: ThreadSummary, quiet: Bool = false) async {
+        let before = threads
+        let next = Self.predicted(thread, action)
+        withAnimation(.snappy) {
+            if let i = threads.firstIndex(where: { $0.id == thread.id }) {
+                if Self.belongs(next, in: mailbox) { threads[i] = next } else { threads.remove(at: i) }
+            }
+        }
+        do {
+            let result = try await api.act(thread.id, action)
+            if let updated = result.thread, let i = threads.firstIndex(where: { $0.id == updated.id }) {
+                threads[i] = updated
+            }
+            if !quiet { show(action.doneText, actionId: result.actionId) }
+            await refreshSections()
+        } catch {
+            withAnimation(.snappy) { threads = before }
+            show(error.localizedDescription, actionId: nil)
+        }
+    }
+
+    func undo(_ actionId: Int) async {
+        toast = nil
+        if await guarded({ try await api.undo(actionId) }) != nil {
+            await reloadThreads()
+            await refreshSections()
+            await loadReview()
+        }
+    }
+
+    func show(_ text: String, actionId: Int?) {
+        let t = Toast(text: text, actionId: actionId)
+        withAnimation(.snappy) { toast = t }
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if toast?.id == t.id { withAnimation(.snappy) { toast = nil } }
+        }
+    }
+
+    static func predicted(_ thread: ThreadSummary, _ action: ThreadAction) -> ThreadSummary {
+        var t = thread
+        switch action {
+        case .archive: t.inInbox = false
+        case .unarchive: t.inInbox = true
+        case .read: t.unread = false
+        case .unread: t.unread = true
+        case .star: t.starred = true
+        case .unstar: t.starred = false
+        case .snooze(let until):
+            t.snoozedUntil = Double(until.serverMillis)
+            t.inInbox = false
+        case .unsnooze:
+            t.snoozedUntil = nil
+            t.inInbox = true
+        }
+        return t
+    }
+
+    static func belongs(_ t: ThreadSummary, in mailbox: String) -> Bool {
+        switch mailbox {
+        case "inbox": return t.inInbox && t.snoozedUntil == nil
+        case "starred": return t.starred
+        case "snoozed": return t.snoozedUntil != nil
+        default:
+            if mailbox.hasPrefix("label:") { return t.labels.contains(String(mailbox.dropFirst(6))) }
+            return true
+        }
+    }
+
+    // ---------- review ----------
+
+    func loadReview() async {
+        let api = self.api
+        await guarded {
+            async let d = api.drafts()
+            async let a = api.actions(actor: "agent")
+            let (ds, acts) = try await (d, a)
+            drafts = ds
+            agentActions = acts
+        }
+    }
+
+    func discard(_ draft: Draft) async {
+        withAnimation(.snappy) { drafts.removeAll { $0.id == draft.id } }
+        _ = await guarded { try await api.discardDraft(draft.id) }
+        await loadReview()
+    }
+
+    /// Sends what the person wrote or approved. This is the only way mail leaves Tern.
+    func send(_ c: ComposeContext) async throws {
+        let id: Int
+        if let draftId = c.draftId {
+            id = try await api.updateDraft(draftId, to: c.to, cc: c.cc, subject: c.subject, body: c.body).id
+        } else {
+            id = try await api.createDraft(threadId: c.threadId, to: c.to, cc: c.cc, subject: c.subject, body: c.body).id
+        }
+        try await api.sendDraft(id)
+        show("Sent", actionId: nil)
+        await loadReview()
+        await reloadThreads()
+    }
+
+    func replyContext(for threadId: String, all: Bool) async throws -> ComposeContext {
+        let info = try await api.replyInfo(threadId, all: all)
+        return ComposeContext(threadId: threadId, to: info.to, cc: info.cc, subject: info.subject)
+    }
+
+    func rotateAgentToken() async -> String? {
+        let t = await guarded { try await api.rotateAgentToken() }
+        if t != nil, let me = await guarded({ try await api.me() }) { account = me }
+        return t
+    }
+}

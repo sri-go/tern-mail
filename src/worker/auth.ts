@@ -9,7 +9,11 @@ import { GMAIL_SCOPES } from "./gmail";
 
 const SESSION_COOKIE = "tern_session";
 const STATE_COOKIE = "tern_oauth_state";
+const APP_COOKIE = "tern_app_challenge";
 const SESSION_DAYS = 30;
+const APP_CODE_MINUTES = 5;
+/** Where a sign-in started from the iPhone app hands control back to it. */
+export const APP_CALLBACK = "tern://signed-in";
 
 export function randomToken(bytes = 32): string {
   const buf = crypto.getRandomValues(new Uint8Array(bytes));
@@ -25,10 +29,16 @@ function secureCookies(c: Context): boolean {
   return new URL(c.req.url).protocol === "https:";
 }
 
-export async function createSession(c: Context<AppEnv>, db: Db, email: string) {
+/** Stores a new session and returns its token. Only the hash is kept. */
+async function newSessionToken(db: Db, email: string): Promise<string> {
   const token = randomToken();
   const expires = Date.now() + SESSION_DAYS * 86_400_000;
   await db.prepare("INSERT INTO sessions (token_hash, email, expires_at) VALUES (?, ?, ?)").bind(await sha256(token), email, expires).run();
+  return token;
+}
+
+export async function createSession(c: Context<AppEnv>, db: Db, email: string) {
+  const token = await newSessionToken(db, email);
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     secure: secureCookies(c),
@@ -38,8 +48,14 @@ export async function createSession(c: Context<AppEnv>, db: Db, email: string) {
   });
 }
 
+/** The session's token: the web app's cookie, or the iPhone app's bearer token. Agent tokens never count. */
+function sessionToken(c: Context<AppEnv>): string | undefined {
+  const bearer = c.req.header("authorization")?.match(/^Bearer\s+([0-9a-f]{64})$/i)?.[1];
+  return bearer ?? getCookie(c, SESSION_COOKIE);
+}
+
 export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string | null> {
-  const token = getCookie(c, SESSION_COOKIE);
+  const token = sessionToken(c);
   if (!token) return null;
   const row = await db
     .prepare("SELECT email, expires_at FROM sessions WHERE token_hash = ?")
@@ -50,7 +66,7 @@ export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string |
 }
 
 export async function endSession(c: Context<AppEnv>, db: Db) {
-  const token = getCookie(c, SESSION_COOKIE);
+  const token = sessionToken(c);
   if (token) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
 }
@@ -61,10 +77,44 @@ function redirectUri(c: Context): string {
   return new URL("/auth/callback", c.req.url).toString();
 }
 
+// ---------- signing in from the iPhone app ----------
+// The app opens /auth/login?app=<challenge> in a system sign-in sheet, where <challenge> is the
+// base64url SHA-256 of a secret it keeps (PKCE). At the end Tern redirects to tern://signed-in
+// with a one-time code, and only the holder of the secret can trade that code for a session.
+
+const APP_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
+
+function base64url(bytes: ArrayBuffer): string {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function appRedirect(c: Context<AppEnv>, db: Db, email: string, challenge: string) {
+  const code = randomToken(24);
+  await setSetting(db, `app_code:${await sha256(code)}`, JSON.stringify({ email, challenge, expires: Date.now() + APP_CODE_MINUTES * 60_000 }));
+  return c.redirect(`${APP_CALLBACK}?code=${code}`);
+}
+
+/** Trades a one-time code and the app's secret for a session token. */
+export async function exchangeAppCode(db: Db, code: string, verifier: string): Promise<string | null> {
+  if (!code || !verifier) return null;
+  const key = `app_code:${await sha256(code)}`;
+  const raw = await getSetting(db, key);
+  if (!raw) return null;
+  await db.prepare("DELETE FROM settings WHERE key = ?").bind(key).run(); // one use only
+  const { email, challenge, expires } = JSON.parse(raw) as { email: string; challenge: string; expires: number };
+  if (expires < Date.now()) return null;
+  if (base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))) !== challenge) return null;
+  return newSessionToken(db, email);
+}
+
 export async function startLogin(c: Context<AppEnv>, db: Db) {
+  const app = c.req.query("app");
+  if (app !== undefined && !APP_CHALLENGE.test(app)) return c.text("The app sent a sign-in request Tern can't read. Update the app and try again.", 400);
   if (isDemo(c.env)) {
     await seedDemo(db);
-    await createSession(c, db, (await getAccount(db))!.email);
+    const email = (await getAccount(db))!.email;
+    if (app) return appRedirect(c, db, email, app);
+    await createSession(c, db, email);
     return c.redirect("/");
   }
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) {
@@ -73,6 +123,8 @@ export async function startLogin(c: Context<AppEnv>, db: Db) {
   if (!c.env.ALLOWED_EMAIL) return c.text("Set ALLOWED_EMAIL to the Gmail address that may sign in. See the README.", 500);
   const state = randomToken(16);
   setCookie(c, STATE_COOKIE, state, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
+  if (app) setCookie(c, APP_COOKIE, app, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
+  else deleteCookie(c, APP_COOKIE, { path: "/auth" });
   const params = new URLSearchParams({
     client_id: c.env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(c),
@@ -143,6 +195,11 @@ export async function finishLogin(c: Context<AppEnv>, db: Db) {
       .prepare("INSERT INTO account (id, email, refresh_token, access_token, access_expires_at) VALUES (1, ?, ?, ?, ?)")
       .bind(email, tokens.refresh_token ?? null, tokens.access_token, Date.now() + (tokens.expires_in ?? 3600) * 1000)
       .run();
+  }
+  const app = getCookie(c, APP_COOKIE);
+  if (app && APP_CHALLENGE.test(app)) {
+    deleteCookie(c, APP_COOKIE, { path: "/auth" });
+    return appRedirect(c, db, email, app);
   }
   await createSession(c, db, email);
   return c.redirect("/");

@@ -1,0 +1,146 @@
+import Foundation
+
+// The shapes Tern's server sends. They mirror src/shared/types.ts. Times are milliseconds since 1970.
+
+struct ThreadSummary: Codable, Identifiable, Hashable {
+    let id: String
+    var subject: String
+    var snippet: String
+    var fromName: String
+    var fromEmail: String
+    var participants: [String]
+    var lastMessageAt: Double
+    var messageCount: Int
+    var labels: [String]
+    var unread: Bool
+    var starred: Bool
+    var inInbox: Bool
+    var snoozedUntil: Double?
+
+    var sender: String { fromName.isEmpty ? fromEmail : fromName }
+}
+
+struct Message: Codable, Identifiable, Hashable {
+    let id: String
+    var threadId: String
+    var fromName: String
+    var fromEmail: String
+    var to: String
+    var cc: String
+    var replyTo: String
+    var subject: String
+    var date: Double
+    var snippet: String
+    var bodyText: String
+    var bodyHtml: String
+
+    var sender: String { fromName.isEmpty ? fromEmail : fromName }
+
+    /// The message as plain text. Mail's HTML is never rendered in the app, so nothing in an
+    /// email can run code or load trackers; HTML-only mail is shown with its tags stripped.
+    var displayBody: String {
+        let text = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { return text }
+        return PlainText.fromHTML(bodyHtml)
+    }
+}
+
+struct ThreadDetail: Codable, Identifiable {
+    let id: String
+    var subject: String
+    var starred: Bool
+    var unread: Bool
+    var inInbox: Bool
+    var labels: [String]
+    var snoozedUntil: Double?
+    var messages: [Message]
+}
+
+struct MailLabel: Codable, Identifiable, Hashable {
+    let id: String
+    var name: String
+    var type: String
+}
+
+/// One of the sections in the segmented control: a mailbox such as "inbox", or "label:<id>".
+struct MailSection: Codable, Identifiable, Hashable {
+    let id: String
+    var name: String
+    var count: Int
+}
+
+struct Draft: Codable, Identifiable, Hashable {
+    let id: Int
+    var createdAt: Double
+    var updatedAt: Double
+    var createdBy: String
+    var threadId: String?
+    var threadSubject: String?
+    var to: String
+    var cc: String
+    var subject: String
+    var body: String
+    var reason: String
+    var status: String
+}
+
+struct ActionRecord: Codable, Identifiable, Hashable {
+    let id: Int
+    var createdAt: Double
+    var actor: String
+    var kind: String
+    var threadId: String?
+    var threadSubject: String?
+    var reason: String
+    var canUndo: Bool
+    var undoneAt: Double?
+
+    var verb: String {
+        switch kind {
+        case "archive": "Marked done"
+        case "unarchive": "Moved to inbox"
+        case "mark_read": "Marked read"
+        case "mark_unread": "Marked unread"
+        case "star": "Starred"
+        case "unstar": "Unstarred"
+        case "label": "Labeled"
+        case "snooze": "Snoozed"
+        case "unsnooze": "Unsnoozed"
+        case "draft": "Drafted a reply"
+        case "discard_draft": "Discarded a draft"
+        case "send": "Sent"
+        default: kind.capitalized
+        }
+    }
+}
+
+struct AccountStatus: Codable {
+    var email: String
+    var demo: Bool
+    var gmailConnected: Bool
+    var lastSyncAt: Double?
+    var lastSyncError: String?
+    var pendingDrafts: Int
+    var mcpTokenSet: Bool
+}
+
+struct ActResult: Codable {
+    var actionId: Int?
+    var changed: Bool
+    var thread: ThreadSummary?
+}
+
+struct ReplyInfo: Codable {
+    var to: String
+    var cc: String
+    var subject: String
+}
+
+extension Double {
+    /// A server time (milliseconds since 1970) as a Date.
+    var serverDate: Date { Date(timeIntervalSince1970: self / 1000) }
+}
+
+extension Date {
+    var serverMillis: Int { Int(timeIntervalSince1970 * 1000) }
+}

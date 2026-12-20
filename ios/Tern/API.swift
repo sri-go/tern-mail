@@ -1,0 +1,152 @@
+import Foundation
+
+struct APIError: LocalizedError {
+    let message: String
+    let status: Int
+    var errorDescription: String? { message }
+}
+
+private struct ErrorBody: Decodable { let error: String? }
+/// For replies whose content the app doesn't need, such as {"ok": true}.
+struct Empty: Decodable {}
+
+enum ThreadAction {
+    case archive, unarchive, read, unread, star, unstar, unsnooze
+    case snooze(Date)
+
+    var payload: [String: Any] {
+        switch self {
+        case .archive: ["action": "archive"]
+        case .unarchive: ["action": "unarchive"]
+        case .read: ["action": "read"]
+        case .unread: ["action": "unread"]
+        case .star: ["action": "star"]
+        case .unstar: ["action": "unstar"]
+        case .unsnooze: ["action": "unsnooze"]
+        case .snooze(let until): ["action": "snooze", "until": until.serverMillis]
+        }
+    }
+
+    /// What the undo bar says once it's done.
+    var doneText: String {
+        switch self {
+        case .archive: "Done"
+        case .unarchive: "Moved to inbox"
+        case .read: "Marked read"
+        case .unread: "Marked unread"
+        case .star: "Starred"
+        case .unstar: "Unstarred"
+        case .unsnooze: "Back in inbox"
+        case .snooze(let until): "Snoozed until \(until.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+        }
+    }
+}
+
+/// Talks to Tern's server: the same API the web app uses, signed in with a bearer token.
+struct API {
+    let base: String
+    let token: String?
+
+    private static let session = URLSession(configuration: .ephemeral)
+
+    init(base: String, token: String?) {
+        var b = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        while b.hasSuffix("/") { b.removeLast() }
+        self.base = b
+        self.token = token
+    }
+
+    private func call<T: Decodable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil) async throws -> T {
+        guard var comps = URLComponents(string: base + path), comps.scheme == "https" || comps.host == "localhost" else {
+            throw APIError(message: "That server address doesn't look right. It should start with https://", status: 0)
+        }
+        if !query.isEmpty { comps.queryItems = query }
+        guard let url = comps.url else { throw APIError(message: "That server address doesn't look right.", status: 0) }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("1", forHTTPHeaderField: "x-tern")
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        if let json { req.httpBody = try JSONSerialization.data(withJSONObject: json) }
+        let (data, response) = try await Self.session.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? "The server said no (\(status))."
+            throw APIError(message: message, status: status)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private static func path(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+    }
+
+    // ---------- sign-in ----------
+
+    func signInURL(challenge: String) -> URL? { URL(string: "\(base)/auth/login?app=\(challenge)") }
+
+    func exchange(code: String, verifier: String) async throws -> String {
+        struct TokenReply: Decodable { let token: String }
+        let reply: TokenReply = try await call("/auth/app-token", method: "POST", json: ["code": code, "verifier": verifier])
+        return reply.token
+    }
+
+    func logout() async throws { let _: Empty = try await call("/auth/logout", method: "POST") }
+
+    // ---------- mail ----------
+
+    func me() async throws -> AccountStatus { try await call("/api/me") }
+
+    func sections() async throws -> [MailSection] { try await call("/api/sections") }
+
+    func threads(mailbox: String, query: String? = nil) async throws -> [ThreadSummary] {
+        var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]
+        if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        return try await call("/api/threads", query: items)
+    }
+
+    func thread(_ id: String) async throws -> ThreadDetail { try await call("/api/threads/\(Self.path(id))") }
+
+    func act(_ id: String, _ action: ThreadAction) async throws -> ActResult {
+        try await call("/api/threads/\(Self.path(id))/actions", method: "POST", json: action.payload)
+    }
+
+    func replyInfo(_ id: String, all: Bool) async throws -> ReplyInfo {
+        try await call("/api/threads/\(Self.path(id))/reply", query: all ? [URLQueryItem(name: "all", value: "1")] : [])
+    }
+
+    func sync() async throws { let _: Empty = try await call("/api/sync", method: "POST") }
+
+    // ---------- review ----------
+
+    func actions(actor: String? = nil) async throws -> [ActionRecord] {
+        try await call("/api/actions", query: actor.map { [URLQueryItem(name: "actor", value: $0)] } ?? [])
+    }
+
+    func undo(_ actionId: Int) async throws { let _: Empty = try await call("/api/actions/\(actionId)/undo", method: "POST") }
+
+    func drafts() async throws -> [Draft] { try await call("/api/drafts") }
+
+    func createDraft(threadId: String?, to: String, cc: String, subject: String, body: String) async throws -> Draft {
+        var json: [String: Any] = ["to": to, "cc": cc, "subject": subject, "body": body]
+        if let threadId { json["threadId"] = threadId }
+        return try await call("/api/drafts", method: "POST", json: json)
+    }
+
+    func updateDraft(_ id: Int, to: String, cc: String, subject: String, body: String) async throws -> Draft {
+        try await call("/api/drafts/\(id)", method: "PATCH", json: ["to": to, "cc": cc, "subject": subject, "body": body])
+    }
+
+    /// Only a person can send. The server refuses this from agents, and agents have no way to call it.
+    func sendDraft(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/send", method: "POST") }
+
+    func discardDraft(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/discard", method: "POST") }
+
+    // ---------- settings ----------
+
+    func rotateAgentToken() async throws -> String {
+        struct TokenReply: Decodable { let token: String }
+        let reply: TokenReply = try await call("/api/settings/mcp-token", method: "POST")
+        return reply.token
+    }
+}

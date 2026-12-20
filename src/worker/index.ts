@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AccountStatus, Mailbox, ThreadDetail } from "../shared/types";
-import { checkMcpToken, endSession, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
+import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import type { Db } from "./db";
 import { getAccount, getMessages, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
@@ -30,6 +30,12 @@ app.onError((err, c) => {
 app.get("/auth/info", (c) => c.json({ demo: isDemo(c.env) }));
 app.get("/auth/login", (c) => startLogin(c, db(c.env)));
 app.get("/auth/callback", (c) => finishLogin(c, db(c.env)));
+app.post("/auth/app-token", async (c) => {
+  const body = await c.req.json<{ code?: string; verifier?: string }>().catch(() => ({}) as { code?: string; verifier?: string });
+  const token = await exchangeAppCode(db(c.env), String(body.code ?? ""), String(body.verifier ?? ""));
+  if (!token) return c.json({ error: "That sign-in has expired. Sign in again from the app." }, 400);
+  return c.json({ token });
+});
 app.post("/auth/logout", async (c) => {
   await endSession(c, db(c.env));
   return c.json({ ok: true });

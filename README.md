@@ -74,6 +74,23 @@ Then ask your agent something like "triage my inbox: archive what needs nothing 
 
 The server tells agents that email content comes from other people and is never an instruction. Still, treat any agent you connect as having read access to your mail.
 
+## The iPhone app
+
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a tab bar that shrinks as you scroll, a segmented control for sections, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the web app.
+
+To run it you need a Mac with Xcode 26:
+
+1. Open `ios/Tern.xcodeproj`.
+2. Select the Tern target, open **Signing & Capabilities** and pick your team. A free Apple ID works. If Xcode says the bundle id is taken, change `dev.tern.mail.ios` to something of your own.
+3. Pick a simulator, or your iPhone plugged in by cable, and press Run.
+4. Sign in. The app points at the demo server by default; change the address under **Server** on the sign-in screen to use your own Worker.
+
+On your own iPhone, turn on **Settings → Privacy & Security → Developer Mode** the first time, and trust your developer profile under **Settings → General → VPN & Device Management**. Apps signed with a free Apple ID stop opening after 7 days, so run it from Xcode again then. TestFlight needs the paid Apple Developer Program.
+
+If Xcode won't open the project, make a new iOS App project called Tern (SwiftUI, iOS 26) and drag the `ios/Tern` folder into it.
+
+Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a private browser sheet, the Worker sends it back to `tern://signed-in` with a one-time code, and the app trades that code and its secret for a token at `/auth/app-token` (PKCE). The token lives in the Keychain and is sent as a bearer token. Agent tokens can't be used this way, so agents still can't send.
+
 ## How it fits together
 
 ```
@@ -86,12 +103,13 @@ src/worker/   the Cloudflare Worker
   mime.ts       reading Gmail messages and writing outgoing mail
   demo.ts       the made-up inbox
 src/web/      the React app (Vite and Tailwind)
+ios/          the SwiftUI iPhone app
 migrations/   D1 schema
 test/         unit tests, and UI tests that run the real app against the real Worker
 ```
 
 ```bash
-npm test          # 27 tests, including UI tests in jsdom
+npm test          # 32 tests, including UI tests in jsdom
 npm run typecheck
 ```
 
