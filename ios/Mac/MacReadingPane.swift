@@ -1,0 +1,191 @@
+import SwiftUI
+
+/// One thread, read as plain text, with any agent draft for it waiting on top.
+struct MacReadingPane: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+    let threadId: String
+    @State private var detail: ThreadDetail?
+    @State private var error: String?
+
+    var body: some View {
+        let summary = ui.summary(threadId, model: model)
+        let drafts = model.drafts.filter { $0.threadId == threadId }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let detail {
+                    Text(detail.subject.isEmpty ? "(no subject)" : detail.subject)
+                        .font(.title2.weight(.semibold))
+                        .textSelection(.enabled)
+                    let names = detail.labels.compactMap { ui.labelName($0) }
+                    if !names.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(names, id: \.self) { MacChip(text: $0) }
+                        }
+                    }
+                    ForEach(drafts) { draft in
+                        MacDraftCard(draft: draft)
+                    }
+                    ForEach(detail.messages) { message in
+                        MacMessageCard(message: message)
+                    }
+                } else if let error {
+                    ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, minHeight: 200)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 780, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    if let summary { ui.done(summary, model: model) }
+                } label: {
+                    Label(summary?.inInbox == false ? "Move to Inbox" : "Done", systemImage: summary?.inInbox == false ? "tray.and.arrow.down" : "checkmark")
+                }
+                .help("Mark done (E)")
+                .disabled(summary == nil)
+
+                Button {
+                    if let summary { ui.toggleStar(summary, model: model) }
+                } label: {
+                    Label(summary?.starred == true ? "Unstar" : "Star", systemImage: summary?.starred == true ? "star.fill" : "star")
+                }
+                .help("Star (S)")
+                .disabled(summary == nil)
+
+                Menu {
+                    ForEach(Snooze.options()) { option in
+                        Button(option.label) {
+                            if let summary { ui.act(.snooze(option.date), on: summary, model: model) }
+                        }
+                    }
+                } label: {
+                    Label("Snooze", systemImage: "clock")
+                }
+                .help("Snooze (H)")
+                .disabled(summary == nil)
+
+                Button {
+                    ui.reply(threadId, all: false, model: model)
+                } label: {
+                    Label("Reply", systemImage: "arrowshape.turn.up.left")
+                }
+                .help("Reply (R)")
+
+                Button {
+                    ui.reply(threadId, all: true, model: model)
+                } label: {
+                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
+                }
+                .help("Reply all (A)")
+            }
+        }
+        .task(id: threadId) {
+            if let summary, summary.unread {
+                await model.perform(.read, on: summary, quiet: true)
+            }
+            do {
+                detail = try await model.detail(threadId)
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct MacMessageCard: View {
+    let message: Message
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(message.sender)
+                        .font(.headline)
+                    Text(message.fromEmail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(Fmt.long(message.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if !message.to.isEmpty {
+                Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Text(message.displayBody)
+                .font(.body)
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background(.background, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+    }
+}
+
+/// A reply an agent wrote. It waits here until you send it, change it or throw it away.
+struct MacDraftCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+    let draft: Draft
+    @State private var sending = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Agent draft, waiting for you", systemImage: "sparkles")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+            if !draft.reason.isEmpty {
+                Text(draft.reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text("To \(draft.to)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(draft.body)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Button {
+                    sending = true
+                    Task {
+                        do {
+                            try await model.send(ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body))
+                        } catch {
+                            model.show(error.localizedDescription, actionId: nil)
+                        }
+                        sending = false
+                    }
+                } label: {
+                    if sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(sending || draft.to.isEmpty)
+
+                Button("Edit") {
+                    ui.compose = ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body)
+                }
+                Spacer()
+                Button("Discard", role: .destructive) {
+                    Task { await model.discard(draft) }
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .padding(16)
+        .background(Color.accentColor.opacity(0.07), in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+    }
+}

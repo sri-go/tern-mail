@@ -99,6 +99,8 @@ struct API {
 
     func sections() async throws -> [MailSection] { try await call("/api/sections") }
 
+    func labels() async throws -> [MailLabel] { try await call("/api/labels") }
+
     func threads(mailbox: String, query: String? = nil) async throws -> [ThreadSummary] {
         var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }

@@ -1,0 +1,73 @@
+name: Mac build
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+      - name: Build the app (Debug, for screenshots)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Tern.xcodeproj -target TernMac -configuration Debug -sdk macosx \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Build the app to download (Release, Apple silicon and Intel)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Tern.xcodeproj -target TernMac -configuration Release -sdk macosx \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee release.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" release.log
+          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
+          ls -la Tern-mac.zip
+      - name: Screenshots
+        run: |
+          APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
+          mkdir -p shots
+          shoot() {
+            "$APP" -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
+            PID=$!
+            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            sleep 1
+            kill $PID 2>/dev/null || true
+          }
+          shoot inbox ""
+          shoot review "-startTab review"
+          shoot inbox-dark "-AppleInterfaceStyle Dark"
+          ls -la shots
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tern-mac
+          path: Tern-mac.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screenshots
+          path: shots/*.png
+      - name: Show errors
+        if: failure()
+        run: |
+          cat build.log release.log 2>/dev/null | grep -iE "error|failed" | sort -u | head -80 || true
+          echo ----- diagnostics -----
+          cat build.log release.log 2>/dev/null | grep -nE "\.swift:[0-9]+:[0-9]+|Stack dump|Assertion" | head -60 || true
+          echo ----- last lines -----
+          tail -60 build.log | cut -c1-400
