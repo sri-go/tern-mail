@@ -62,5 +62,7 @@ jobs:
         if: failure()
         run: |
           grep -iE "error|failed" build.log | sort -u | head -80 || true
+          echo ----- diagnostics -----
+          grep -nE "\.swift:[0-9]+:[0-9]+|Stack dump|Assertion|Please submit|crash" build.log | head -60 || true
           echo ----- last lines -----
-          tail -60 build.log
+          tail -60 build.log | cut -c1-400
