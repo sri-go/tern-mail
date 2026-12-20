@@ -251,6 +251,14 @@ final class AppModel {
 
     func loadSorter() async {
         sorter = await guarded { try await api.sorter() }
+        readStatusOn = await guarded { try await api.readStatus() }
+    }
+
+    /// Whether sent mail carries the read-status image. Nil until settings load.
+    var readStatusOn: Bool?
+
+    func setReadStatus(_ on: Bool) async {
+        if let updated = await guarded({ try await api.setReadStatus(on) }) { readStatusOn = updated }
     }
 
     /// Changes a sorter switch, then reloads the mail so new labels and sections show.

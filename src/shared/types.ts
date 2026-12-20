@@ -1,4 +1,4 @@
-// Shapes shared by the Worker and the web app.
+// Shapes shared by the Worker and the apps.
 
 export type Actor = "agent" | "human";
 
@@ -33,6 +33,15 @@ export interface Message {
   bodyHtml: string;
   messageIdHeader: string;
   referencesHeader: string;
+  /** Set on mail sent from Tern with read status on; null everywhere else. */
+  readStatus: ReadStatus | null;
+}
+
+/** How often a sent message's pixel was loaded. A hint: some mail apps preload images, others block them. */
+export interface ReadStatus {
+  opens: number;
+  firstOpenedAt: number | null;
+  lastOpenedAt: number | null;
 }
 
 export interface ThreadDetail extends ThreadSummary {

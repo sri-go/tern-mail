@@ -127,6 +127,11 @@ struct MacMessageCard: View {
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let status = message.readStatus {
+                Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(16)
         .background(.background, in: .rect(cornerRadius: 12))

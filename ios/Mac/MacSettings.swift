@@ -2,7 +2,7 @@ import AppKit
 import AuthenticationServices
 import SwiftUI
 
-/// Tern › Settings (⌘,): the account, the sorter's switches and the agent connection.
+/// Tern › Settings (⌘,): the account, the sorter's switches, read status and the agent connection.
 struct MacSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var newToken: String?
@@ -43,6 +43,19 @@ struct MacSettingsView: View {
                     .foregroundStyle(.secondary)
             }
             .disabled(model.sorter == nil)
+
+            Section {
+                Toggle("Read status", isOn: Binding(
+                    get: { model.readStatusOn ?? true },
+                    set: { value in Task { await model.setReadStatus(value) } }
+                ))
+            } header: {
+                Text("Sent mail")
+            } footer: {
+                Text("Mail you send carries a hidden image, and Tern shows when it was opened. It's a hint: some mail apps load images before anyone reads, and others block them.")
+                    .foregroundStyle(.secondary)
+            }
+            .disabled(model.readStatusOn == nil)
 
             Section("Connect an agent") {
                 LabeledContent("Endpoint") {

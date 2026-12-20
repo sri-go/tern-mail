@@ -55,6 +55,19 @@ struct SettingsView: View {
                     }
                 }
 
+                if let on = model.readStatusOn {
+                    Section {
+                        Toggle("Read status", isOn: Binding(
+                            get: { on },
+                            set: { value in Task { await model.setReadStatus(value) } }
+                        ))
+                    } header: {
+                        Text("Sent mail")
+                    } footer: {
+                        Text("Mail you send carries a hidden image, and Tern shows when it was opened. It's a hint: some mail apps load images before anyone reads, and others block them.")
+                    }
+                }
+
                 Section {
                     if let newToken {
                         Text(newToken)

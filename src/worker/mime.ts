@@ -225,6 +225,15 @@ export interface OutgoingMail {
   body: string;
   inReplyTo?: string;
   references?: string;
+  /** Adds an HTML copy of the body that ends in this image, so opens can be counted. */
+  pixelUrl?: string;
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function base64Part(contentType: string, content: string): string[] {
+  const b64 = bytesToBase64(new TextEncoder().encode(content.replace(/\r?\n/g, "\r\n")));
+  return [`Content-Type: ${contentType}; charset="UTF-8"`, "Content-Transfer-Encoding: base64", "", b64.match(/.{1,76}/g)?.join("\r\n") ?? ""];
 }
 
 /** Builds an RFC 5322 message and returns it base64url-encoded, ready for Gmail's send endpoint. */
@@ -237,10 +246,21 @@ export function buildRawMessage(mail: OutgoingMail): string {
   lines.push(`Subject: ${encodeHeaderValue(mail.subject)}`);
   if (mail.inReplyTo) lines.push(`In-Reply-To: ${mail.inReplyTo}`);
   if (mail.references) lines.push(`References: ${mail.references}`);
-  lines.push("MIME-Version: 1.0", 'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "");
-  const body = bytesToBase64(new TextEncoder().encode(mail.body.replace(/\r?\n/g, "\r\n")));
-  const wrapped = body.match(/.{1,76}/g)?.join("\r\n") ?? "";
-  return toBase64Url(lines.join("\r\n") + "\r\n" + wrapped + "\r\n");
+  lines.push("MIME-Version: 1.0");
+  if (!mail.pixelUrl) return toBase64Url([...lines, ...base64Part("text/plain", mail.body)].join("\r\n") + "\r\n");
+  // Mail apps show the last part they can, so the HTML copy with the pixel goes second.
+  const boundary = `tern-${crypto.randomUUID()}`;
+  const html = `<div style="white-space:pre-wrap">${escapeHtml(mail.body)}</div><img src="${escapeHtml(mail.pixelUrl)}" width="1" height="1" alt="" style="display:none">`;
+  lines.push(
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    ...base64Part("text/plain", mail.body),
+    `--${boundary}`,
+    ...base64Part("text/html", html),
+    `--${boundary}--`,
+  );
+  return toBase64Url(lines.join("\r\n") + "\r\n");
 }
 
 export function replySubject(subject: string): string {

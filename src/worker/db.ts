@@ -59,6 +59,7 @@ export function rowToMessage(r: Row): Message {
     bodyHtml: String(r.body_html ?? ""),
     messageIdHeader: String(r.message_id_header ?? ""),
     referencesHeader: String(r.references_header ?? ""),
+    readStatus: r.open_count == null ? null : { opens: Number(r.open_count), firstOpenedAt: (r.first_opened_at as number | null) ?? null, lastOpenedAt: (r.last_opened_at as number | null) ?? null },
   };
 }
 
@@ -146,7 +147,11 @@ export async function getThreadRow(db: Db, id: string): Promise<ThreadSummary | 
 }
 
 export async function getMessages(db: Db, threadId: string): Promise<Message[]> {
-  const { results } = await db.prepare("SELECT * FROM messages WHERE thread_id = ? ORDER BY date ASC").bind(threadId).all();
+  const { results } = await db
+    .prepare(
+      "SELECT m.*, o.open_count, o.first_opened_at, o.last_opened_at FROM messages m LEFT JOIN opens o ON o.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date ASC",
+    )
+    .bind(threadId).all();
   return results.map(rowToMessage);
 }
 

@@ -10,6 +10,7 @@ import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { handleRpc } from "./mcp";
 import { providerFor } from "./provider";
+import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
 import { syncGmail } from "./sync";
 
@@ -40,6 +41,15 @@ app.post("/auth/app-token", async (c) => {
 app.post("/auth/logout", async (c) => {
   await endSession(c, db(c.env));
   return c.json({ ok: true });
+});
+
+// ---------- read status ----------
+
+// Public: recipients' mail apps load this image. It always answers with the same pixel,
+// so it gives nothing away about which tokens exist.
+app.get("/t/:token", async (c) => {
+  await recordOpen(db(c.env), c.req.param("token").replace(/\.gif$/, ""));
+  return c.body(PIXEL, 200, { "Content-Type": "image/gif", "Cache-Control": "no-store, max-age=0" });
 });
 
 // ---------- the app's API ----------
@@ -162,7 +172,9 @@ app.patch("/api/drafts/:id", async (c) => {
   return c.json(await mailbox.updateDraft(human(c.env), Number(c.req.param("id")), body));
 });
 
-app.post("/api/drafts/:id/send", async (c) => c.json(await mailbox.sendDraft(human(c.env), Number(c.req.param("id")))));
+app.post("/api/drafts/:id/send", async (c) =>
+  c.json(await mailbox.sendDraft({ ...human(c.env), origin: new URL(c.req.url).origin }, Number(c.req.param("id")))),
+);
 
 app.post("/api/drafts/:id/discard", async (c) => {
   await mailbox.discardDraft(human(c.env), Number(c.req.param("id")));
@@ -183,6 +195,14 @@ app.post("/api/sorter", async (c) => {
   const settings = await updateSorterSettings(c.env, db(c.env), body);
   if (settings.enabled) await sortNewMail(c.env, 25);
   return c.json(await sorterStatus(c.env, db(c.env)));
+});
+
+app.get("/api/read-status", async (c) => c.json({ enabled: await readStatusEnabled(db(c.env)) }));
+
+app.post("/api/read-status", async (c) => {
+  const body = await c.req.json<{ enabled?: boolean }>().catch(() => ({}) as { enabled?: boolean });
+  if (body.enabled !== undefined) await setReadStatusEnabled(db(c.env), Boolean(body.enabled));
+  return c.json({ enabled: await readStatusEnabled(db(c.env)) });
 });
 
 app.post("/api/settings/mcp-token", async (c) => c.json({ token: await rotateMcpToken(db(c.env)) }));

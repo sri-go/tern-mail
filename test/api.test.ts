@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Draft, ThreadSummary } from "../src/shared/types";
+import type { Draft, ThreadDetail, ThreadSummary } from "../src/shared/types";
+import type { Db } from "../src/worker/db";
 import { demoEnv, request, signedInApp } from "./api";
 
 /** The API the Mac and iPhone apps use, run against the real Hono app and an in-memory demo database. */
@@ -59,6 +60,40 @@ describe("the apps' API", () => {
       body: JSON.stringify({ action: "archive" }),
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("read status", () => {
+  const send = async (call: Awaited<ReturnType<typeof signedInApp>>["call"]) => {
+    const draft = await call<Draft>("/api/drafts", { body: { threadId: "demo-landlord", to: "dan@example.com", subject: "Re: Visit", body: "Monday works." } });
+    const { messageId } = await call<{ messageId: string }>(`/api/drafts/${draft.id}/send`, { method: "POST" });
+    const sent = async () => (await call<ThreadDetail>("/api/threads/demo-landlord")).messages.find((m) => m.id === messageId)!;
+    return { messageId, sent };
+  };
+
+  it("counts a load of a sent message's pixel as an open", async () => {
+    const { env, call } = await signedInApp();
+    const { messageId, sent } = await send(call);
+    expect((await sent()).readStatus).toEqual({ opens: 0, firstOpenedAt: null, lastOpenedAt: null });
+
+    const row = await (env.DB as Db).prepare("SELECT token FROM opens WHERE message_id = ?").bind(messageId).first<{ token: string }>();
+    const pixel = await request(env, `/t/${row!.token}.gif`);
+    expect(pixel.headers.get("content-type")).toBe("image/gif");
+    expect(pixel.headers.get("cache-control")).toContain("no-store");
+    expect((await sent()).readStatus).toMatchObject({ opens: 1 });
+  });
+
+  it("serves the pixel for unknown tokens without recording anything", async () => {
+    const { env } = await signedInApp();
+    expect((await request(env, "/t/nope.gif")).status).toBe(200);
+    expect(await (env.DB as Db).prepare("SELECT COUNT(*) AS n FROM opens").first<{ n: number }>()).toEqual({ n: 0 });
+  });
+
+  it("stops adding the pixel when turned off in settings", async () => {
+    const { call } = await signedInApp();
+    expect(await call("/api/read-status")).toEqual({ enabled: true });
+    expect(await call("/api/read-status", { body: { enabled: false } })).toEqual({ enabled: false });
+    expect((await (await send(call)).sent()).readStatus).toBeNull();
   });
 });
 

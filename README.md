@@ -83,6 +83,12 @@ Turn on **Settings → Sorting** and Tern files each new email in the inbox once
 
 The sorter files into Gmail labels, so the same labels show in Gmail. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to Claude as content to sort, and Claude can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for Claude.
 
+## Read status
+
+Mail you send from Tern carries a hidden 1×1 image with its own address on your Worker (`/t/<token>.gif`). When a recipient's mail app loads it, the sent message shows "Opened" with the time and count. Turn it off in **Settings → Sent mail → Read status**; mail sent while it's off has no image.
+
+It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, a message to several people can't say who opened it, and looking at your own sent copy in Gmail counts too.
+
 ## The iPhone app
 
 `ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one bottom row with Review and your sections in a segmented control and search beside it, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
@@ -121,6 +127,7 @@ src/worker/   the Cloudflare Worker
   mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
   sync.ts       Gmail sync through the History API, in batches
   sorter.ts     the built-in sorter: Gmail's tabs, then Claude
+  readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
   mime.ts       reading Gmail messages and writing outgoing mail
   demo.ts       the made-up inbox

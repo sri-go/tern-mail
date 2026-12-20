@@ -12,6 +12,7 @@ import {
 } from "./db";
 import { parseAddressList, formatAddress, replySubject } from "./mime";
 import type { MailProvider } from "./provider";
+import { attachMessage, readStatusEnabled, startTracking, stopTracking } from "./readstatus";
 
 /**
  * Every change to the mailbox goes through here, whoever makes it. Each one is logged
@@ -22,6 +23,8 @@ export interface Ctx {
   provider: MailProvider;
   actor: Actor;
   reason?: string;
+  /** The Worker's public address. Sent mail carries a read-status pixel only when this is set. */
+  origin?: string;
 }
 
 export class MailboxError extends Error {
@@ -323,16 +326,19 @@ export async function sendDraft(ctx: Ctx, id: number): Promise<{ messageId: stri
     .bind(Date.now(), id)
     .run();
   if (!claim.meta.changes) throw new MailboxError("That draft is already being sent.");
+  const tracking = ctx.origin && (await readStatusEnabled(ctx.db)) ? await startTracking(ctx.db, ctx.origin) : null;
   try {
     const sent = await ctx.provider.send(
-      { from: account.email, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body, inReplyTo, references },
+      { from: account.email, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body, inReplyTo, references, pixelUrl: tracking?.pixelUrl },
       draft.threadId,
     );
+    if (tracking) await attachMessage(ctx.db, tracking.token, sent.messageId);
     await ctx.db.prepare("UPDATE drafts SET sent_message_id = ? WHERE id = ?").bind(sent.messageId, id).run();
     await closeDraftUndo(ctx.db, id);
     await record(ctx, "send", sent.threadId, { draftId: id, to: draft.to, subject: draft.subject }, null);
     return sent;
   } catch (err) {
+    if (tracking) await stopTracking(ctx.db, tracking.token);
     await ctx.db.prepare("UPDATE drafts SET status = 'pending', updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
     throw err;
   }

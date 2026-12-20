@@ -33,6 +33,8 @@ struct Message: Codable, Identifiable, Hashable {
     var snippet: String
     var bodyText: String
     var bodyHtml: String
+    /// Set on mail sent from Tern with read status on.
+    var readStatus: ReadStatus?
 
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
 
@@ -42,6 +44,19 @@ struct Message: Codable, Identifiable, Hashable {
         let text = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { return text }
         return PlainText.fromHTML(bodyHtml)
+    }
+}
+
+/// How often a sent message's hidden image was loaded. A hint, not proof: some mail apps
+/// load images before anyone reads, and others block them.
+struct ReadStatus: Codable, Hashable {
+    var opens: Int
+    var firstOpenedAt: Double?
+    var lastOpenedAt: Double?
+
+    var label: String {
+        guard opens > 0, let last = lastOpenedAt else { return "Not opened yet" }
+        return opens == 1 ? "Opened \(Fmt.relative(last))" : "Opened \(opens) times, last \(Fmt.relative(last))"
     }
 }
 

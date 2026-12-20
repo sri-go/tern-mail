@@ -155,6 +155,18 @@ struct API {
         return try await call("/api/sorter", method: "POST", json: body)
     }
 
+    func readStatus() async throws -> Bool {
+        let reply: ReadStatusReply = try await call("/api/read-status")
+        return reply.enabled
+    }
+
+    func setReadStatus(_ enabled: Bool) async throws -> Bool {
+        let reply: ReadStatusReply = try await call("/api/read-status", method: "POST", json: ["enabled": enabled])
+        return reply.enabled
+    }
+
+    private struct ReadStatusReply: Decodable { let enabled: Bool }
+
     func rotateAgentToken() async throws -> String {
         struct TokenReply: Decodable { let token: String }
         let reply: TokenReply = try await call("/api/settings/mcp-token", method: "POST")
