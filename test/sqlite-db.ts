@@ -1,0 +1,39 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import type { Db, Stmt } from "../src/worker/db";
+
+/** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
+export function makeDb(): Db {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
+  sqlite.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
+  const runSync = (sql: string, values: unknown[]) => {
+    const r = sqlite.prepare(sql).run(...(values as never[]));
+    return { meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } };
+  };
+  const make = (sql: string, values: unknown[] = []): Stmt & { sql: string; values: unknown[] } => ({
+    sql,
+    values,
+    bind: (...vals: unknown[]) => make(sql, vals.map(norm)),
+    first: async <T>() => (sqlite.prepare(sql).get(...(values as never[])) as T) ?? null,
+    all: async <T>() => ({ results: sqlite.prepare(sql).all(...(values as never[])) as T[] }),
+    run: async () => runSync(sql, values),
+  });
+  return {
+    prepare: (sql) => make(sql),
+    batch: async (stmts) => {
+      sqlite.exec("BEGIN");
+      try {
+        const out = [];
+        // Runs without awaiting, so concurrent batches can't interleave inside a transaction.
+        for (const s of stmts as (Stmt & { sql: string; values: unknown[] })[]) out.push(runSync(s.sql, s.values));
+        sqlite.exec("COMMIT");
+        return out;
+      } catch (e) {
+        sqlite.exec("ROLLBACK");
+        throw e;
+      }
+    },
+  };
+}

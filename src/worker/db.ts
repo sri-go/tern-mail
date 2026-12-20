@@ -1,0 +1,284 @@
+import type { ActionRecord, Draft, Label, Mailbox, Message, ThreadSummary } from "../shared/types";
+import type { ParsedMessage } from "./mime";
+
+// The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
+export interface Db {
+  prepare(sql: string): Stmt;
+  batch(stmts: Stmt[]): Promise<unknown[]>;
+}
+export interface Stmt {
+  bind(...values: unknown[]): Stmt;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta: { last_row_id?: number; changes?: number } }>;
+}
+
+type Row = Record<string, unknown>;
+
+const json = <T>(v: unknown, fallback: T): T => {
+  try {
+    return typeof v === "string" ? (JSON.parse(v) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export const SNOOZE_LABEL_NAME = "Tern/Snoozed";
+
+export function rowToThread(r: Row): ThreadSummary {
+  return {
+    id: String(r.id),
+    subject: String(r.subject ?? ""),
+    snippet: String(r.snippet ?? ""),
+    fromName: String(r.from_name ?? ""),
+    fromEmail: String(r.from_email ?? ""),
+    participants: json<string[]>(r.participants, []),
+    lastMessageAt: Number(r.last_message_at ?? 0),
+    messageCount: Number(r.message_count ?? 0),
+    labels: json<string[]>(r.label_ids, []),
+    unread: Boolean(r.unread),
+    starred: Boolean(r.starred),
+    inInbox: Boolean(r.in_inbox),
+    snoozedUntil: r.snoozed_until == null ? null : Number(r.snoozed_until),
+  };
+}
+
+export function rowToMessage(r: Row): Message {
+  return {
+    id: String(r.id),
+    threadId: String(r.thread_id),
+    fromName: String(r.from_name ?? ""),
+    fromEmail: String(r.from_email ?? ""),
+    to: String(r.to_addrs ?? ""),
+    cc: String(r.cc_addrs ?? ""),
+    replyTo: String(r.reply_to ?? ""),
+    subject: String(r.subject ?? ""),
+    date: Number(r.date ?? 0),
+    snippet: String(r.snippet ?? ""),
+    bodyText: String(r.body_text ?? ""),
+    bodyHtml: String(r.body_html ?? ""),
+    messageIdHeader: String(r.message_id_header ?? ""),
+    referencesHeader: String(r.references_header ?? ""),
+  };
+}
+
+export function rowToAction(r: Row): ActionRecord {
+  return {
+    id: Number(r.id),
+    createdAt: Number(r.created_at),
+    actor: r.actor as ActionRecord["actor"],
+    kind: r.kind as ActionRecord["kind"],
+    threadId: r.thread_id == null ? null : String(r.thread_id),
+    threadSubject: r.thread_subject == null ? null : String(r.thread_subject),
+    params: json<Record<string, unknown>>(r.params, {}),
+    reason: String(r.reason ?? ""),
+    canUndo: r.undo != null && r.undone_at == null,
+    undoneAt: r.undone_at == null ? null : Number(r.undone_at),
+  };
+}
+
+export function rowToDraft(r: Row): Draft {
+  return {
+    id: Number(r.id),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+    createdBy: r.created_by as Draft["createdBy"],
+    threadId: r.thread_id == null ? null : String(r.thread_id),
+    threadSubject: r.thread_subject == null ? null : String(r.thread_subject),
+    inReplyToMessageId: r.in_reply_to_message_id == null ? null : String(r.in_reply_to_message_id),
+    to: String(r.to_addrs ?? ""),
+    cc: String(r.cc_addrs ?? ""),
+    subject: String(r.subject ?? ""),
+    body: String(r.body ?? ""),
+    reason: String(r.reason ?? ""),
+    status: r.status as Draft["status"],
+  };
+}
+
+// ---------- threads ----------
+
+const MAILBOX_WHERE: Record<Mailbox, string> = {
+  inbox: "in_inbox = 1",
+  starred: "starred = 1",
+  snoozed: "snoozed_until IS NOT NULL",
+  sent: "label_ids LIKE '%\"SENT\"%'",
+  all: "label_ids NOT LIKE '%\"TRASH\"%' AND label_ids NOT LIKE '%\"SPAM\"%'",
+};
+
+export async function listThreads(
+  db: Db,
+  opts: { mailbox?: Mailbox; query?: string; unreadOnly?: boolean; limit?: number; before?: number },
+): Promise<ThreadSummary[]> {
+  const where: string[] = [MAILBOX_WHERE[opts.mailbox ?? "inbox"]];
+  const binds: unknown[] = [];
+  if (opts.unreadOnly) where.push("unread = 1");
+  if (opts.before) {
+    where.push("last_message_at < ?");
+    binds.push(opts.before);
+  }
+  if (opts.query?.trim()) {
+    // Each word must appear in the subject, sender, snippet or a message body.
+    for (const word of opts.query.trim().split(/\s+/).slice(0, 8)) {
+      const like = `%${word.replace(/[%_]/g, "")}%`;
+      where.push(
+        "(subject LIKE ? OR from_name LIKE ? OR from_email LIKE ? OR snippet LIKE ? OR id IN (SELECT thread_id FROM messages WHERE body_text LIKE ? OR to_addrs LIKE ?))",
+      );
+      binds.push(like, like, like, like, like, like);
+    }
+  }
+  const order = opts.mailbox === "snoozed" ? "snoozed_until ASC" : "last_message_at DESC";
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const sql = `SELECT * FROM threads WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${limit}`;
+  const { results } = await db.prepare(sql).bind(...binds).all();
+  return results.map(rowToThread);
+}
+
+export async function getThreadRow(db: Db, id: string): Promise<ThreadSummary | null> {
+  const r = await db.prepare("SELECT * FROM threads WHERE id = ?").bind(id).first();
+  return r ? rowToThread(r) : null;
+}
+
+export async function getMessages(db: Db, threadId: string): Promise<Message[]> {
+  const { results } = await db.prepare("SELECT * FROM messages WHERE thread_id = ? ORDER BY date ASC").bind(threadId).all();
+  return results.map(rowToMessage);
+}
+
+export function flagsFromLabels(labels: string[]) {
+  return {
+    unread: labels.includes("UNREAD") ? 1 : 0,
+    starred: labels.includes("STARRED") ? 1 : 0,
+    in_inbox: labels.includes("INBOX") ? 1 : 0,
+  };
+}
+
+/** Writes a whole thread (all its messages) as Gmail reports it, replacing what was stored. */
+export async function upsertThread(db: Db, threadId: string, messages: ParsedMessage[], snoozedUntil: number | null) {
+  if (!messages.length) {
+    await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
+    return;
+  }
+  const sorted = [...messages].sort((a, b) => a.date - b.date);
+  const last = sorted[sorted.length - 1]!;
+  const first = sorted[0]!;
+  const labels = [...new Set(sorted.flatMap((m) => m.labelIds))];
+  // Gmail marks a thread unread if any message is unread.
+  const flags = flagsFromLabels(labels);
+  const lastIncoming = [...sorted].reverse().find((m) => !m.labelIds.includes("SENT")) ?? last;
+  const participants = [...new Set(sorted.map((m) => m.fromName || m.fromEmail).filter(Boolean))];
+  const stmts: Stmt[] = [
+    db
+      .prepare(
+        `INSERT INTO threads (id, subject, snippet, from_name, from_email, participants, last_message_at, message_count, label_ids, unread, starred, in_inbox, snoozed_until)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET subject = excluded.subject, snippet = excluded.snippet, from_name = excluded.from_name,
+           from_email = excluded.from_email, participants = excluded.participants, last_message_at = excluded.last_message_at,
+           message_count = excluded.message_count, label_ids = excluded.label_ids, unread = excluded.unread,
+           starred = excluded.starred, in_inbox = excluded.in_inbox, snoozed_until = excluded.snoozed_until`,
+      )
+      .bind(
+        threadId,
+        first.subject,
+        last.snippet,
+        lastIncoming.fromName,
+        lastIncoming.fromEmail,
+        JSON.stringify(participants),
+        last.date,
+        sorted.length,
+        JSON.stringify(labels),
+        flags.unread,
+        flags.starred,
+        flags.in_inbox,
+        snoozedUntil,
+      ),
+    db.prepare("DELETE FROM messages WHERE thread_id = ?").bind(threadId),
+    ...sorted.map((m) =>
+      db
+        .prepare(
+          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          m.id,
+          threadId,
+          m.fromName,
+          m.fromEmail,
+          m.to,
+          m.cc,
+          m.replyTo,
+          m.subject,
+          m.date,
+          m.snippet,
+          m.bodyText,
+          m.bodyHtml,
+          m.messageIdHeader,
+          m.referencesHeader,
+          JSON.stringify(m.labelIds),
+        ),
+    ),
+  ];
+  await db.batch(stmts);
+}
+
+/** Applies a label change locally to a thread and all its messages. */
+export async function applyLabelsLocally(db: Db, threadId: string, add: string[], remove: string[]) {
+  const thread = await getThreadRow(db, threadId);
+  if (!thread) return;
+  const next = [...new Set([...thread.labels.filter((l) => !remove.includes(l)), ...add])];
+  const flags = flagsFromLabels(next);
+  const { results } = await db.prepare("SELECT id, label_ids FROM messages WHERE thread_id = ?").bind(threadId).all();
+  const stmts: Stmt[] = [
+    db
+      .prepare("UPDATE threads SET label_ids = ?, unread = ?, starred = ?, in_inbox = ? WHERE id = ?")
+      .bind(JSON.stringify(next), flags.unread, flags.starred, flags.in_inbox, threadId),
+    ...results.map((r) => {
+      const labels = json<string[]>(r.label_ids, []);
+      const updated = [...new Set([...labels.filter((l) => !remove.includes(l)), ...add])];
+      return db.prepare("UPDATE messages SET label_ids = ? WHERE id = ?").bind(JSON.stringify(updated), r.id);
+    }),
+  ];
+  await db.batch(stmts);
+}
+
+// ---------- labels ----------
+
+export async function listLabels(db: Db): Promise<Label[]> {
+  const { results } = await db.prepare("SELECT * FROM labels ORDER BY type DESC, name ASC").all();
+  return results.map((r) => ({ id: String(r.id), name: String(r.name), type: r.type === "system" ? "system" : "user" }));
+}
+
+export async function upsertLabel(db: Db, label: Label) {
+  await db
+    .prepare("INSERT INTO labels (id, name, type) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, type = excluded.type")
+    .bind(label.id, label.name, label.type)
+    .run();
+}
+
+// ---------- settings ----------
+
+export async function getSetting(db: Db, key: string): Promise<string | null> {
+  const r = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first<{ value: string }>();
+  return r?.value ?? null;
+}
+
+export async function setSetting(db: Db, key: string, value: string) {
+  await db
+    .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .bind(key, value)
+    .run();
+}
+
+// ---------- account ----------
+
+export interface AccountRow {
+  email: string;
+  refresh_token: string | null;
+  access_token: string | null;
+  access_expires_at: number | null;
+  history_id: string | null;
+  last_sync_at: number | null;
+  last_sync_error: string | null;
+}
+
+export async function getAccount(db: Db): Promise<AccountRow | null> {
+  return db.prepare("SELECT * FROM account WHERE id = 1").first<AccountRow>();
+}

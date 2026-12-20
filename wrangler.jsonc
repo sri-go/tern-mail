@@ -1,0 +1,33 @@
+{
+  // Tern runs as one Cloudflare Worker: the API, the MCP endpoint and the web app.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tern-mail",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*", "/mcp", "/mcp/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tern",
+      // Replace with the id that `wrangler d1 create tern` prints.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    // Sync Gmail and wake snoozed threads every two minutes.
+    "crons": ["*/2 * * * *"]
+  },
+  "vars": {
+    // "true" serves a fake inbox and skips Google entirely. Keep "false" in production.
+    "DEMO_MODE": "false",
+    // The only Google account allowed to sign in.
+    "ALLOWED_EMAIL": ""
+  }
+  // Secrets (set with `wrangler secret put`): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
+}

@@ -1,0 +1,139 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Db } from "../src/worker/db";
+import { getMessages, getThreadRow, listThreads } from "../src/worker/db";
+import { seedDemo } from "../src/worker/demo";
+import * as mailbox from "../src/worker/mailbox";
+import { handleRpc, TOOLS } from "../src/worker/mcp";
+import { DemoProvider } from "../src/worker/provider";
+import { makeDb } from "./sqlite-db";
+
+let db: Db;
+let provider: DemoProvider;
+const agent = (reason = "test"): mailbox.Ctx => ({ db, provider, actor: "agent", reason });
+const human = (): mailbox.Ctx => ({ db, provider, actor: "human" });
+
+beforeEach(async () => {
+  db = makeDb();
+  provider = new DemoProvider(db);
+  await seedDemo(db);
+});
+
+describe("mailbox actions", () => {
+  it("archives with a logged reason and undoes it", async () => {
+    const res = await mailbox.archive(agent("Newsletter, nothing to do"), "demo-newsletter");
+    expect(res.changed).toBe(true);
+    expect((await getThreadRow(db, "demo-newsletter"))!.inInbox).toBe(false);
+    const [action] = await mailbox.listActions(db);
+    expect(action).toMatchObject({ actor: "agent", kind: "archive", reason: "Newsletter, nothing to do", canUndo: true });
+
+    await mailbox.undoAction(human(), action!.id);
+    expect((await getThreadRow(db, "demo-newsletter"))!.inInbox).toBe(true);
+    expect((await mailbox.listActions(db))[0]!.canUndo).toBe(false);
+  });
+
+  it("logs nothing when a change does nothing", async () => {
+    const res = await mailbox.archive(agent(), "demo-old");
+    expect(res).toEqual({ actionId: null, changed: false });
+    expect(await mailbox.listActions(db)).toHaveLength(0);
+  });
+
+  it("snoozes out of the inbox and wakes back up unread", async () => {
+    const until = Date.now() + 60_000;
+    await mailbox.snooze(agent(), "demo-landlord", until);
+    let t = (await getThreadRow(db, "demo-landlord"))!;
+    expect(t.inInbox).toBe(false);
+    expect(t.snoozedUntil).toBe(until);
+    expect((await listThreads(db, { mailbox: "snoozed" })).map((x) => x.id)).toEqual(["demo-landlord"]);
+
+    await db.prepare("UPDATE threads SET snoozed_until = ? WHERE id = ?").bind(Date.now() - 1, "demo-landlord").run();
+    expect(await mailbox.wakeSnoozed(db, provider)).toBe(1);
+    t = (await getThreadRow(db, "demo-landlord"))!;
+    expect(t.inInbox).toBe(true);
+    expect(t.unread).toBe(true);
+    expect(t.snoozedUntil).toBeNull();
+  });
+
+  it("undoing a snooze restores the inbox", async () => {
+    const { actionId } = await mailbox.snooze(agent(), "demo-dinner", Date.now() + 3_600_000);
+    await mailbox.undoAction(human(), actionId!);
+    const t = (await getThreadRow(db, "demo-dinner"))!;
+    expect(t.inInbox).toBe(true);
+    expect(t.snoozedUntil).toBeNull();
+  });
+
+  it("creates a label on first use and refuses protected ones", async () => {
+    await mailbox.label(agent(), "demo-recruiter", ["Hiring", "Follow up"], []);
+    const t = (await getThreadRow(db, "demo-recruiter"))!;
+    expect(t.labels).toContain("Label_hiring");
+    expect(t.labels).toContain("Label_follow_up");
+    await expect(mailbox.label(agent(), "demo-recruiter", ["TRASH"], [])).rejects.toThrow(/can't be set/);
+  });
+});
+
+describe("drafts", () => {
+  it("addresses a reply to the last sender and reply-all to the rest, minus me", async () => {
+    const r = await mailbox.replyRecipients(db, "demo-project", true);
+    expect(r.to).toBe("Ana Ruiz <ana@northpeak.example>");
+    expect(r.cc).toBe("Leo Martin <leo@northpeak.example>");
+    expect(r.subject).toBe("Re: Q1 roadmap draft");
+  });
+
+  it("lets agents draft but never send", async () => {
+    const draft = await mailbox.createDraft(agent("Maya asked about Thursday"), { threadId: "demo-dinner", body: "Thursday works, 7:30 is great." });
+    expect(draft).toMatchObject({ status: "pending", createdBy: "agent", to: "Maya Brooks <maya@example.org>", subject: "Re: Dinner Thursday?" });
+    await expect(mailbox.sendDraft(agent(), draft.id)).rejects.toThrow(/Only you can send/);
+
+    const sent = await mailbox.sendDraft(human(), draft.id);
+    expect(sent.threadId).toBe("demo-dinner");
+    const messages = await getMessages(db, "demo-dinner");
+    expect(messages.at(-1)!.bodyText).toBe("Thursday works, 7:30 is great.");
+    expect((await mailbox.getDraft(db, draft.id))!.status).toBe("sent");
+    await expect(mailbox.sendDraft(human(), draft.id)).rejects.toThrow(/already sent/);
+  });
+
+  it("undoing a draft action discards the draft", async () => {
+    const draft = await mailbox.createDraft(agent(), { threadId: "demo-dinner", body: "Yes!" });
+    const action = (await mailbox.listActions(db)).find((a) => a.kind === "draft")!;
+    await mailbox.undoAction(human(), action.id);
+    expect((await mailbox.getDraft(db, draft.id))!.status).toBe("discarded");
+  });
+});
+
+describe("MCP", () => {
+  const call = (name: string, args: Record<string, unknown>) =>
+    handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, { db, provider });
+
+  it("initializes and lists tools, with no way to send", async () => {
+    const init = (await handleRpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }, { db, provider })) as {
+      result: { protocolVersion: string; instructions: string };
+    };
+    expect(init.result.protocolVersion).toBe("2025-06-18");
+    expect(init.result.instructions).toMatch(/cannot send/);
+    expect(TOOLS.map((t) => t.name).some((n) => /send/.test(n))).toBe(false);
+  });
+
+  it("requires a reason for changes and reports errors as tool results", async () => {
+    const missing = (await call("archive_thread", { thread_id: "demo-promo" })) as { result: { isError: boolean } };
+    expect(missing.result.isError).toBe(true);
+    const ok = (await call("archive_thread", { thread_id: "demo-promo", reason: "Promotion" })) as { result: { isError?: boolean } };
+    expect(ok.result.isError).toBeUndefined();
+    expect((await getThreadRow(db, "demo-promo"))!.inInbox).toBe(false);
+  });
+
+  it("reads a thread as plain text", async () => {
+    const res = (await call("get_thread", { thread_id: "demo-project" })) as { result: { content: { text: string }[] } };
+    const thread = JSON.parse(res.result.content[0]!.text) as { messages: { body: string }[] };
+    expect(thread.messages).toHaveLength(3);
+  });
+
+  it("only lets agents undo their own actions", async () => {
+    const { actionId } = await mailbox.star(human(), "demo-dinner", true);
+    const res = (await call("undo_action", { action_id: actionId })) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content[0]!.text).toMatch(/their own/);
+  });
+
+  it("answers notifications with nothing", async () => {
+    expect(await handleRpc({ jsonrpc: "2.0", method: "notifications/initialized" }, { db, provider })).toBeNull();
+  });
+});

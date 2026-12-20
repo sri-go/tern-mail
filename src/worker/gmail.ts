@@ -1,0 +1,136 @@
+import type { Db } from "./db";
+import { getAccount } from "./db";
+import type { Env } from "./env";
+import type { GmailMessage } from "./mime";
+
+const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+
+export const GMAIL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.modify"];
+
+export class GmailError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export interface GmailThread {
+  id: string;
+  historyId?: string;
+  messages?: GmailMessage[];
+}
+
+export interface GmailLabel {
+  id: string;
+  name: string;
+  type?: "system" | "user";
+}
+
+export interface GmailHistoryRecord {
+  id: string;
+  messages?: { id: string; threadId: string }[];
+  messagesAdded?: { message: { id: string; threadId: string } }[];
+  messagesDeleted?: { message: { id: string; threadId: string } }[];
+  labelsAdded?: { message: { id: string; threadId: string } }[];
+  labelsRemoved?: { message: { id: string; threadId: string } }[];
+}
+
+/** A small Gmail REST client that keeps its access token fresh in D1. */
+export class GmailClient {
+  constructor(
+    private env: Env,
+    private db: Db,
+    private fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  private async accessToken(force = false): Promise<string> {
+    const account = await getAccount(this.db);
+    if (!account?.refresh_token) throw new GmailError("Gmail is not connected", 401);
+    if (!force && account.access_token && (account.access_expires_at ?? 0) > Date.now() + 60_000) {
+      return account.access_token;
+    }
+    const res = await this.fetchImpl(TOKEN_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: this.env.GOOGLE_CLIENT_ID ?? "",
+        client_secret: this.env.GOOGLE_CLIENT_SECRET ?? "",
+        refresh_token: account.refresh_token,
+        grant_type: "refresh_token",
+      }),
+    });
+    const data = (await res.json()) as { access_token?: string; expires_in?: number; error?: string };
+    if (!res.ok || !data.access_token) {
+      // An expired or revoked refresh token means the person has to sign in again.
+      throw new GmailError(`Google refused the token refresh (${data.error ?? res.status}). Sign in again.`, 401);
+    }
+    await this.db
+      .prepare("UPDATE account SET access_token = ?, access_expires_at = ? WHERE id = 1")
+      .bind(data.access_token, Date.now() + (data.expires_in ?? 3600) * 1000)
+      .run();
+    return data.access_token;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+    const token = await this.accessToken(retried);
+    const res = await this.fetchImpl(`${API}${path}`, {
+      ...init,
+      headers: { ...(init.headers ?? {}), authorization: `Bearer ${token}`, "content-type": "application/json" },
+    });
+    if (res.status === 401 && !retried) return this.request<T>(path, init, true);
+    if (!res.ok) {
+      const text = await res.text();
+      throw new GmailError(`Gmail ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status} ${text.slice(0, 300)}`, res.status);
+    }
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  profile() {
+    return this.request<{ emailAddress: string; historyId: string }>("/profile");
+  }
+
+  listLabels() {
+    return this.request<{ labels?: GmailLabel[] }>("/labels").then((r) => r.labels ?? []);
+  }
+
+  createLabel(name: string) {
+    return this.request<GmailLabel>("/labels", {
+      method: "POST",
+      body: JSON.stringify({ name, labelListVisibility: "labelShow", messageListVisibility: "show" }),
+    });
+  }
+
+  listThreads(q: string, maxResults: number, pageToken?: string) {
+    const params = new URLSearchParams({ q, maxResults: String(maxResults) });
+    if (pageToken) params.set("pageToken", pageToken);
+    return this.request<{ threads?: { id: string }[]; nextPageToken?: string }>(`/threads?${params}`);
+  }
+
+  getThread(id: string) {
+    return this.request<GmailThread>(`/threads/${encodeURIComponent(id)}?format=full`);
+  }
+
+  listHistory(startHistoryId: string, pageToken?: string) {
+    const params = new URLSearchParams({ startHistoryId, maxResults: "500" });
+    if (pageToken) params.set("pageToken", pageToken);
+    return this.request<{ history?: GmailHistoryRecord[]; historyId?: string; nextPageToken?: string }>(`/history?${params}`);
+  }
+
+  modifyThread(id: string, addLabelIds: string[], removeLabelIds: string[]) {
+    return this.request<GmailThread>(`/threads/${encodeURIComponent(id)}/modify`, {
+      method: "POST",
+      body: JSON.stringify({ addLabelIds, removeLabelIds }),
+    });
+  }
+
+  send(raw: string, threadId?: string) {
+    return this.request<{ id: string; threadId: string }>("/messages/send", {
+      method: "POST",
+      body: JSON.stringify(threadId ? { raw, threadId } : { raw }),
+    });
+  }
+}

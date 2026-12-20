@@ -1,0 +1,202 @@
+import { Hono } from "hono";
+import type { AccountStatus, Mailbox, ThreadDetail } from "../shared/types";
+import { checkMcpToken, endSession, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
+import type { Db } from "./db";
+import { getAccount, getMessages, getThreadRow, listLabels, listThreads } from "./db";
+import type { AppEnv, Env } from "./env";
+import { isDemo } from "./env";
+import { GmailError } from "./gmail";
+import * as mailbox from "./mailbox";
+import { MailboxError } from "./mailbox";
+import { handleRpc } from "./mcp";
+import { providerFor } from "./provider";
+import { syncGmail } from "./sync";
+
+type App = AppEnv;
+const app = new Hono<App>();
+
+const db = (env: Env): Db => env.DB as unknown as Db;
+const human = (env: Env): mailbox.Ctx => ({ db: db(env), provider: providerFor(env, db(env)), actor: "human" });
+
+app.onError((err, c) => {
+  if (err instanceof MailboxError) return c.json({ error: err.message }, err.status as 400);
+  if (err instanceof GmailError) return c.json({ error: err.message }, err.status === 401 ? 401 : 502);
+  console.error(err);
+  return c.json({ error: "Something went wrong on the server." }, 500);
+});
+
+// ---------- sign-in ----------
+
+app.get("/auth/login", (c) => startLogin(c, db(c.env)));
+app.get("/auth/callback", (c) => finishLogin(c, db(c.env)));
+app.post("/auth/logout", async (c) => {
+  await endSession(c, db(c.env));
+  return c.json({ ok: true });
+});
+
+// ---------- the app's API ----------
+
+app.use("/api/*", async (c, next) => {
+  const email = await sessionEmail(c, db(c.env));
+  if (!email) return c.json({ error: "Sign in first." }, 401);
+  // Browsers won't add this header to a cross-site form post, which blocks CSRF.
+  if (c.req.method !== "GET" && c.req.header("x-tern") !== "1") return c.json({ error: "Missing x-tern header." }, 400);
+  c.set("email", email);
+  await next();
+});
+
+app.get("/api/me", async (c) => {
+  const account = await getAccount(db(c.env));
+  const pending = await db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending'").first<{ n: number }>();
+  const status: AccountStatus = {
+    email: c.get("email"),
+    demo: isDemo(c.env),
+    gmailConnected: Boolean(account?.refresh_token),
+    lastSyncAt: account?.last_sync_at ?? null,
+    lastSyncError: account?.last_sync_error ?? null,
+    pendingDrafts: Number(pending?.n ?? 0),
+    mcpTokenSet: await hasMcpToken(db(c.env)),
+  };
+  return c.json(status);
+});
+
+app.get("/api/threads", async (c) => {
+  const threads = await listThreads(db(c.env), {
+    mailbox: (c.req.query("mailbox") as Mailbox) || "inbox",
+    query: c.req.query("q"),
+    before: Number(c.req.query("before")) || undefined,
+    limit: Number(c.req.query("limit")) || 50,
+  });
+  return c.json(threads);
+});
+
+app.get("/api/threads/:id", async (c) => {
+  const thread = await getThreadRow(db(c.env), c.req.param("id"));
+  if (!thread) return c.json({ error: "Not found" }, 404);
+  const detail: ThreadDetail = { ...thread, messages: await getMessages(db(c.env), thread.id) };
+  return c.json(detail);
+});
+
+app.post("/api/threads/:id/actions", async (c) => {
+  const id = c.req.param("id");
+  const body = await c.req.json<{ action: string; until?: number; add?: string[]; remove?: string[] }>();
+  const ctx = human(c.env);
+  let result: mailbox.ChangeResult;
+  switch (body.action) {
+    case "archive":
+      result = await mailbox.archive(ctx, id);
+      break;
+    case "unarchive":
+      result = await mailbox.unarchive(ctx, id);
+      break;
+    case "read":
+      result = await mailbox.markRead(ctx, id, true);
+      break;
+    case "unread":
+      result = await mailbox.markRead(ctx, id, false);
+      break;
+    case "star":
+      result = await mailbox.star(ctx, id, true);
+      break;
+    case "unstar":
+      result = await mailbox.star(ctx, id, false);
+      break;
+    case "snooze":
+      result = await mailbox.snooze(ctx, id, Number(body.until));
+      break;
+    case "unsnooze":
+      result = await mailbox.unsnooze(ctx, id);
+      break;
+    case "label":
+      result = await mailbox.label(ctx, id, body.add ?? [], body.remove ?? []);
+      break;
+    default:
+      throw new MailboxError(`Unknown action ${body.action}`);
+  }
+  return c.json({ ...result, thread: await getThreadRow(db(c.env), id) });
+});
+
+app.get("/api/labels", async (c) => c.json(await listLabels(db(c.env))));
+
+app.get("/api/actions", async (c) => {
+  const actor = c.req.query("actor");
+  return c.json(
+    await mailbox.listActions(db(c.env), {
+      limit: Number(c.req.query("limit")) || 50,
+      actor: actor === "agent" || actor === "human" ? actor : undefined,
+    }),
+  );
+});
+
+app.post("/api/actions/:id/undo", async (c) => {
+  await mailbox.undoAction(human(c.env), Number(c.req.param("id")));
+  return c.json({ ok: true });
+});
+
+app.get("/api/drafts", async (c) => {
+  const status = c.req.query("status");
+  return c.json(await mailbox.listDrafts(db(c.env), status === "sent" || status === "discarded" ? status : "pending"));
+});
+
+app.post("/api/drafts", async (c) => {
+  const body = await c.req.json<mailbox.DraftInput>();
+  return c.json(await mailbox.createDraft(human(c.env), body));
+});
+
+app.patch("/api/drafts/:id", async (c) => {
+  const body = await c.req.json<{ to?: string; cc?: string; subject?: string; body?: string }>();
+  return c.json(await mailbox.updateDraft(human(c.env), Number(c.req.param("id")), body));
+});
+
+app.post("/api/drafts/:id/send", async (c) => c.json(await mailbox.sendDraft(human(c.env), Number(c.req.param("id")))));
+
+app.post("/api/drafts/:id/discard", async (c) => {
+  await mailbox.discardDraft(human(c.env), Number(c.req.param("id")));
+  return c.json({ ok: true });
+});
+
+app.post("/api/sync", async (c) => {
+  const woke = await mailbox.wakeSnoozed(db(c.env), providerFor(c.env, db(c.env)));
+  if (isDemo(c.env)) return c.json({ demo: true, woke });
+  return c.json({ ...(await syncGmail(c.env, db(c.env))), woke });
+});
+
+app.post("/api/settings/mcp-token", async (c) => c.json({ token: await rotateMcpToken(db(c.env)) }));
+
+// ---------- MCP for agents ----------
+
+app.on(["GET", "DELETE"], "/mcp", (c) => c.json({ error: "Tern's MCP endpoint takes POST only." }, 405));
+
+app.post("/mcp", async (c) => {
+  if (!(await checkMcpToken(db(c.env), c.req.header("authorization")))) {
+    c.header("WWW-Authenticate", 'Bearer realm="tern"');
+    return c.json({ error: "Missing or wrong agent token. Make one in Tern's settings." }, 401);
+  }
+  let payload: unknown;
+  try {
+    payload = await c.req.json();
+  } catch {
+    return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+  const ctx = { db: db(c.env), provider: providerFor(c.env, db(c.env)) };
+  if (Array.isArray(payload)) {
+    const out = (await Promise.all(payload.map((p) => handleRpc(p, ctx)))).filter(Boolean);
+    return out.length ? c.json(out) : c.body(null, 202);
+  }
+  const out = await handleRpc(payload as Parameters<typeof handleRpc>[0], ctx);
+  return out ? c.json(out) : c.body(null, 202);
+});
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      (async () => {
+        await mailbox.wakeSnoozed(db(env), providerFor(env, db(env)));
+        if (!isDemo(env)) await syncGmail(env, db(env));
+      })().catch((err) => console.error("scheduled sync failed", err)),
+    );
+  },
+} satisfies ExportedHandler<Env>;
+
+export { app };
