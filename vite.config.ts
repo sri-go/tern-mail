@@ -7,6 +7,16 @@ export default defineConfig({
   publicDir: "../../public",
   plugins: [react(), tailwindcss()],
   build: { outDir: "../../dist/client", emptyOutDir: true },
+  // Preact's React layer keeps the phone download small; tests still run against React.
+  resolve: {
+    alias: {
+      react: "preact/compat",
+      "react-dom/client": "preact/compat/client",
+      "react-dom": "preact/compat",
+      "react/jsx-runtime": "preact/jsx-runtime",
+      "react/jsx-dev-runtime": "preact/jsx-dev-runtime",
+    },
+  },
   server: {
     port: 5173,
     proxy: {
