@@ -6,6 +6,8 @@ import AppKit
 func macSnapshotIfAsked() async {
     #if DEBUG
     guard let path = UserDefaults.standard.string(forKey: "snapshotTo") else { return }
+    if UserDefaults.standard.bool(forKey: "snapshotDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+    NSApp.activate()
     try? await Task.sleep(for: .seconds(15))
     guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
           let view = window.contentView?.superview ?? window.contentView,

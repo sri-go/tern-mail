@@ -170,9 +170,11 @@ struct MacThreadList: View {
                 )
             }
         }
-        .onAppear {
+        .onAppear { keepSelection() }
+        .task {
+            // Put the keys on the list as soon as the window is up, so E, S, J and K work at once.
+            try? await Task.sleep(for: .milliseconds(300))
             focused = true
-            keepSelection()
         }
         .onChange(of: threads.map(\.id)) { keepSelection() }
     }
