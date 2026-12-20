@@ -76,7 +76,7 @@ The server tells agents that email content comes from other people and is never 
 
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a tab bar that shrinks as you scroll, a segmented control for sections, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the web app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one bottom row with Review and your sections in a segmented control and search beside it, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the web app.
 
 To run it you need a Mac with Xcode 26:
 

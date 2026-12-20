@@ -18,7 +18,9 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.signedIn {
-                MainTabs()
+                MailView()
+                    .overlay(alignment: .bottom) { ToastView() }
+                    .task { await model.refreshAll() }
             } else {
                 SignInView()
             }
@@ -28,43 +30,7 @@ struct RootView: View {
     }
 }
 
-enum AppTab: Hashable {
-    case mail, review, settings, search
-}
-
-/// Apple's own floating glass tab bar. It shrinks while you scroll down and comes back when you scroll up.
-struct MainTabs: View {
-    @Environment(AppModel.self) private var model
-    @State private var tab: AppTab = .mail
-
-    var body: some View {
-        TabView(selection: $tab) {
-            Tab("Mail", systemImage: "tray", value: AppTab.mail) {
-                MailView()
-            }
-            Tab("Review", systemImage: "text.bubble", value: AppTab.review) {
-                ReviewView()
-            }
-            .badge(model.pendingCount)
-            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView()
-            }
-            Tab(value: AppTab.search, role: .search) {
-                SearchView()
-            }
-        }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .overlay(alignment: .bottom) {
-            ToastView()
-        }
-        .task {
-            if let start = debugStartTab() { tab = start }
-            await model.refreshAll()
-        }
-    }
-}
-
-/// The undo bar: a glass capsule that floats above the tab bar for a few seconds.
+/// The undo bar: a glass capsule that floats above the bottom bar for a few seconds.
 struct ToastView: View {
     @Environment(AppModel.self) private var model
 
@@ -84,7 +50,7 @@ struct ToastView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .glassEffect(.regular.interactive(), in: .capsule)
-            .padding(.bottom, 100)
+            .padding(.bottom, 84)
             .padding(.horizontal, 24)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .id(toast.id)

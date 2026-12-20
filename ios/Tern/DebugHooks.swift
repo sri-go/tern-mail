@@ -3,14 +3,9 @@ import Foundation
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
 /// and `-startTab review|settings|search` to open on another tab.
-func debugStartTab() -> AppTab? {
+func debugStartScreen() -> String? {
     #if DEBUG
-    switch UserDefaults.standard.string(forKey: "startTab") {
-    case "review": return .review
-    case "settings": return .settings
-    case "search": return .search
-    default: return nil
-    }
+    return UserDefaults.standard.string(forKey: "startTab")
     #else
     return nil
     #endif

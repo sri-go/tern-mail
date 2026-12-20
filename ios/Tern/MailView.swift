@@ -1,63 +1,123 @@
 import SwiftUI
 
+/// The one screen of the app. One glass row along the bottom holds everything you move between:
+/// Review and your sections in Apple's segmented control, with search in a circle beside it.
+/// Settings sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: ComposeContext?
+    @State private var reviewing = false
+    @State private var showSearch = false
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack {
-            ThreadList(threads: model.threads, swipeable: true)
-                .navigationTitle(model.mailboxTitle)
-                .navigationDestination(for: ThreadSummary.self) { thread in
-                    ThreadDetailView(thread: thread)
+            Group {
+                if reviewing {
+                    ReviewView()
+                } else {
+                    ThreadList(threads: model.threads, swipeable: true)
+                        .refreshable { await model.syncAndReload() }
                 }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            compose = ComposeContext()
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                        }
-                        .accessibilityLabel("New message")
+            }
+            .navigationTitle(reviewing ? "Review" : model.mailboxTitle)
+            .navigationDestination(for: ThreadSummary.self) { thread in
+                ThreadDetailView(thread: thread)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
                     }
+                    .accessibilityLabel("Settings")
                 }
-                .safeAreaBar(edge: .bottom) {
-                    SectionControl()
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        compose = ComposeContext()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .accessibilityLabel("New message")
                 }
-                .refreshable {
-                    await model.syncAndReload()
+            }
+            .safeAreaBar(edge: .bottom) {
+                HStack(spacing: 10) {
+                    SectionControl(reviewing: $reviewing)
+                    Button {
+                        showSearch = true
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .accessibilityLabel("Search")
                 }
-                .sheet(item: $compose) { context in
-                    ComposerView(context: context)
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+            .sheet(item: $compose) { context in
+                ComposerView(context: context)
+            }
+            .sheet(isPresented: $showSearch) {
+                SearchView()
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+            }
+        }
+        .task {
+            switch debugStartScreen() {
+            case "review": reviewing = true
+            case "settings": showSettings = true
+            case "search": showSearch = true
+            default: break
+            }
+            await model.loadReview()
         }
     }
 }
 
-/// The sections as Apple's segmented control, so the thumb, its glass, the drag between
-/// segments and the haptics are the system's own. Past five sections, Apple suggests a menu.
+/// Review and the sections as Apple's segmented control, so the thumb, its glass, the drag
+/// between segments and the haptics are the system's own. Past five, Apple suggests a menu.
 struct SectionControl: View {
     @Environment(AppModel.self) private var model
+    @Binding var reviewing: Bool
+
+    private static let review = "tern:review"
 
     var body: some View {
         let selection = Binding(
-            get: { model.mailbox },
-            set: { id in Task { await model.select(mailbox: id) } }
+            get: { reviewing ? Self.review : model.mailbox },
+            set: { id in
+                if id == Self.review {
+                    reviewing = true
+                    Task { await model.loadReview() }
+                } else {
+                    reviewing = false
+                    Task { await model.select(mailbox: id) }
+                }
+            }
         )
+        let reviewName = model.pendingCount > 0 ? "Review \(model.pendingCount)" : "Review"
         Group {
-            if model.sections.count > 5 {
+            if model.sections.count + 1 > 5 {
                 Picker("Section", selection: selection) {
+                    Text(reviewName).tag(Self.review)
                     ForEach(model.sections) { section in
                         Text("\(section.name) \(section.count)").tag(section.id)
                     }
                 }
                 .pickerStyle(.menu)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .glassEffect(.regular.interactive(), in: .capsule)
-            } else if model.sections.count > 1 {
+            } else {
                 Picker("Section", selection: selection) {
+                    Text(reviewName).tag(Self.review)
                     ForEach(model.sections) { section in
                         Text(section.name).tag(section.id)
                     }
@@ -66,7 +126,7 @@ struct SectionControl: View {
                 .controlSize(.large)
             }
         }
-        .sensoryFeedback(.selection, trigger: model.mailbox)
+        .sensoryFeedback(.selection, trigger: reviewing ? Self.review : model.mailbox)
     }
 }
 

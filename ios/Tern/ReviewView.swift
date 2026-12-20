@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// What your agents did and drafted. Nothing an agent writes leaves Tern until you press Send here.
+/// What your agents did and drafted. Shown as the first section of the mail screen.
+/// Nothing an agent writes leaves Tern until you press Send here.
 struct ReviewView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: ComposeContext?
     @State private var confirmSend: Draft?
 
     var body: some View {
-        NavigationStack {
             List {
                 if !model.drafts.isEmpty {
                     Section("Drafts waiting for you") {
@@ -36,7 +36,6 @@ struct ReviewView: View {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
                 }
             }
-            .navigationTitle("Review")
             .refreshable { await model.loadReview() }
             .task { await model.loadReview() }
             .sheet(item: $compose) { context in
@@ -61,7 +60,6 @@ struct ReviewView: View {
             } message: { draft in
                 Text(draft.cc.isEmpty ? "It goes out from your Gmail right away." : "It goes out from your Gmail right away, with cc to \(draft.cc).")
             }
-        }
     }
 }
 
