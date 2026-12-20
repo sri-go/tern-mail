@@ -36,7 +36,7 @@ function HtmlBody({ html, loadImages }: { html: string; loadImages: boolean }) {
       // allow-same-origin without allow-scripts lets Tern measure the height while the email can run nothing.
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       srcDoc={doc}
-      className="w-full rounded-md bg-white"
+      className="w-full rounded-xl bg-white"
       style={{ height }}
     />
   );
@@ -46,7 +46,7 @@ function MessageCard({ m, expanded, onToggle }: { m: Message; expanded: boolean;
   const [images, setImages] = useState(false);
   const hasRemoteImages = /<img[^>]+src=["']?https?:/i.test(m.bodyHtml);
   return (
-    <article className="border-b border-line bg-panel px-4 py-4 md:rounded-lg md:border md:px-6">
+    <article className="mx-2 rounded-[26px] bg-panel px-4 py-4 shadow-[0_1px_2px_rgba(20,28,38,0.06)] md:mx-0 md:px-6">
       <button className="flex w-full items-start gap-3 text-left" onClick={onToggle}>
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">
           {initials(m.fromName || m.fromEmail)}
@@ -112,14 +112,16 @@ export function ThreadView({
   useEffect(() => setOpen(new Set([last])), [thread.id, last]);
   const labels = thread.labels.map(labelName).filter((x): x is string => Boolean(x));
 
-  const tool = "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted hover:bg-accent-soft hover:text-ink";
+  const tool = "glass-press flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-ink/80 hover:bg-white/30";
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="pt-safe sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-paper/95 px-2 py-2 backdrop-blur md:px-4">
-        <button className={tool} onClick={onBack} aria-label="Back">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="scroll-edge-top pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(env(safe-area-inset-top)+76px)]" />
+      <div className="pt-safe absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-3 py-2.5 md:px-4">
+        <button className="glass glass-press flex h-10 w-10 items-center justify-center rounded-full text-ink" onClick={onBack} aria-label="Back">
           <Icon.Back />
         </button>
         <div className="flex-1" />
+        <div className="glass flex items-center gap-0.5 rounded-full p-0.5">
         <button className={tool} onClick={onArchive} title="Archive (e)">
           <Icon.Archive /> <span className="hidden md:inline">Done</span> <kbd className="hidden md:inline">e</kbd>
         </button>
@@ -132,10 +134,11 @@ export function ThreadView({
         <button className={`${tool} ${thread.starred ? "text-mark" : ""}`} onClick={onStar} title="Star (s)">
           <Icon.Star filled={thread.starred} /> <kbd className="hidden md:inline">s</kbd>
         </button>
+        </div>
       </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl md:px-6 md:py-6">
-          <h1 className="px-4 pt-4 pb-3 text-xl font-semibold leading-snug md:px-0">{thread.subject || "(no subject)"}</h1>
+      <div className="scroll-area flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-3xl md:px-6">
+          <h1 className="px-4 pt-3 pb-3 text-[22px] font-bold leading-snug tracking-tight md:px-0">{thread.subject || "(no subject)"}</h1>
           {labels.length > 0 && (
             <div className="flex gap-1 px-4 pb-3 md:px-0">
               {labels.map((l) => (
@@ -145,7 +148,7 @@ export function ThreadView({
               ))}
             </div>
           )}
-          <div className="flex flex-col md:gap-3">
+          <div className="flex flex-col gap-2 md:gap-3">
             {thread.messages.map((m, i) => (
               <MessageCard
                 key={m.id}
@@ -163,14 +166,14 @@ export function ThreadView({
             ))}
           </div>
           <div className="flex gap-2 px-4 py-5 md:px-0">
-            <button className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2 text-sm hover:border-accent" onClick={() => onReply(false)}>
-              <Icon.Reply /> Reply <kbd className="hidden md:inline">r</kbd>
+            <button className="glass-press flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]" onClick={() => onReply(false)}>
+              <Icon.Reply /> Reply <kbd className="hidden border-white/30 bg-transparent text-white/80 md:inline">r</kbd>
             </button>
-            <button className="flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-2 text-sm hover:border-accent" onClick={() => onReply(true)}>
+            <button className="glass glass-press flex items-center gap-2 rounded-full px-5 py-2.5 text-sm" onClick={() => onReply(true)}>
               Reply all <kbd className="hidden md:inline">a</kbd>
             </button>
           </div>
-          <div className="pb-safe h-16" />
+          <div className="h-8" />
         </div>
       </div>
     </div>

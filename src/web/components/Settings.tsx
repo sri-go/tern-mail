@@ -15,10 +15,10 @@ export function Settings({ me, onSync, onSignOut }: { me: AccountStatus; onSync:
     window.setTimeout(() => setCopied(null), 1500);
   };
 
-  const section = "border-b border-line bg-panel px-4 py-5 md:rounded-lg md:border md:px-6";
+  const section = "mx-2 rounded-[26px] bg-panel px-5 py-5 shadow-[0_1px_2px_rgba(20,28,38,0.06)] md:mx-0 md:px-6";
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-2xl flex-col pb-24 md:gap-4 md:px-6 md:py-6">
+    <div className="scroll-area flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-2xl flex-col gap-2 md:gap-4 md:px-6">
         <section className={section}>
           <h2 className="font-semibold">Account</h2>
           <p className="mt-1 text-sm text-muted">
@@ -30,15 +30,15 @@ export function Settings({ me, onSync, onSignOut }: { me: AccountStatus; onSync:
             {me.lastSyncError && <span className="block text-later">Sync problem: {me.lastSyncError}</span>}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button className="rounded-lg border border-line px-3 py-1.5 text-sm" onClick={onSync}>
+            <button className="glass glass-press rounded-full px-4 py-1.5 text-sm" onClick={onSync}>
               Sync now
             </button>
             {!me.demo && (!me.gmailConnected || me.lastSyncError) && (
-              <a className="rounded-lg border border-line px-3 py-1.5 text-sm" href="/auth/login">
+              <a className="glass glass-press rounded-full px-4 py-1.5 text-sm" href="/auth/login">
                 Reconnect Gmail
               </a>
             )}
-            <button className="rounded-lg px-3 py-1.5 text-sm text-muted" onClick={onSignOut}>
+            <button className="rounded-full px-3 py-1.5 text-sm text-muted" onClick={onSignOut}>
               Sign out
             </button>
           </div>
@@ -51,26 +51,26 @@ export function Settings({ me, onSync, onSignOut }: { me: AccountStatus; onSync:
           </p>
           <div className="mt-3 text-sm">
             <div className="text-faint">Endpoint</div>
-            <code className="mt-1 block break-all rounded bg-paper px-2 py-1.5">{endpoint}</code>
+            <code className="mt-1 block break-all rounded-xl bg-paper px-3 py-2">{endpoint}</code>
           </div>
           {token ? (
             <div className="mt-3 text-sm">
               <div className="text-faint">Token. Copy it now; Tern only keeps a hash of it.</div>
-              <code className="mt-1 block break-all rounded bg-paper px-2 py-1.5">{token}</code>
+              <code className="mt-1 block break-all rounded-xl bg-paper px-3 py-2">{token}</code>
               <div className="mt-3 text-faint">Add it to Claude Code</div>
-              <code className="mt-1 block break-all rounded bg-paper px-2 py-1.5">{claudeCode}</code>
+              <code className="mt-1 block break-all rounded-xl bg-paper px-3 py-2">{claudeCode}</code>
               <div className="mt-2 flex gap-2">
-                <button className="rounded-lg border border-line px-3 py-1.5" onClick={() => copy(token, "token")}>
+                <button className="glass glass-press rounded-full px-4 py-1.5" onClick={() => copy(token, "token")}>
                   {copied === "token" ? "Copied" : "Copy token"}
                 </button>
-                <button className="rounded-lg border border-line px-3 py-1.5" onClick={() => copy(claudeCode, "cmd")}>
+                <button className="glass glass-press rounded-full px-4 py-1.5" onClick={() => copy(claudeCode, "cmd")}>
                   {copied === "cmd" ? "Copied" : "Copy command"}
                 </button>
               </div>
             </div>
           ) : (
             <button
-              className="mt-3 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white"
+              className="glass-press mt-3 rounded-full bg-accent px-4 py-1.5 text-sm font-medium text-white"
               onClick={async () => {
                 if (me.mcpTokenSet && !window.confirm("Making a new token stops the old one from working. Go ahead?")) return;
                 setToken((await api.rotateMcpToken()).token);

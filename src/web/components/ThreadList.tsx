@@ -49,7 +49,8 @@ export function ThreadList({
   }
 
   return (
-    <div ref={listRef} className="flex-1 divide-y divide-line overflow-y-auto" role="listbox" aria-label="Threads">
+    <div ref={listRef} className="scroll-area flex-1 overflow-y-auto" role="listbox" aria-label="Threads">
+      <div className="mx-2 divide-y divide-line overflow-hidden rounded-[26px] bg-panel shadow-[0_1px_2px_rgba(20,28,38,0.06)] md:mx-3">
       {threads.map((t, i) => {
         const labels = t.labels.map(labelName).filter((x): x is string => Boolean(x));
         return (
@@ -57,7 +58,7 @@ export function ThreadList({
             <SwipeRow actions={swipeActionsFor(t)} onTap={() => onOpen(t)}>
               <div
                 className={`flex cursor-default items-start gap-3 px-4 py-3 md:px-5 md:py-2.5 ${
-                  i === selected ? "md:bg-accent-soft" : ""
+                  i === selected ? "md:bg-accent-soft/70" : ""
                 }`}
               >
                 <span className="mt-2 h-2 w-2 shrink-0 rounded-full" style={{ background: t.unread ? "var(--accent)" : "transparent" }} />
@@ -96,6 +97,7 @@ export function ThreadList({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

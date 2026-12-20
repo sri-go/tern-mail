@@ -5,14 +5,14 @@ import { longTime, snoozeOptions } from "../format";
 /** A centered dialog on desktop and a bottom sheet on a phone. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/30 md:items-start md:pt-[12vh]" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/20 px-2 pb-2 md:items-start md:px-0 md:pt-[12vh]" onClick={onClose}>
       <div
         role="dialog"
         aria-label={title}
-        className="pb-safe w-full max-w-lg overflow-hidden rounded-t-2xl border border-line bg-panel shadow-2xl md:rounded-xl"
+        className="glass-thick sheet-in pb-safe w-full max-w-lg overflow-hidden rounded-[32px] md:rounded-[26px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line md:hidden" />
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-ink/15 md:hidden" />
         {children}
       </div>
     </div>
@@ -54,7 +54,7 @@ export function PickList<T>({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder={placeholder}
-        className="w-full border-b border-line bg-transparent px-4 py-3 outline-none placeholder:text-faint"
+        className="w-full border-b border-ink/10 bg-transparent px-5 py-3.5 outline-none placeholder:text-faint"
         onKeyDown={(e) => {
           if (e.key === "ArrowDown" || (e.ctrlKey && e.key === "n")) {
             e.preventDefault();
@@ -70,7 +70,7 @@ export function PickList<T>({
           }
         }}
       />
-      <div className="max-h-[50vh] overflow-y-auto py-1">
+      <div className="max-h-[50vh] overflow-y-auto px-2 py-1">
         {shown.map((item, i) => (
           <button key={keyOf(item)} className="block w-full text-left" onMouseMove={() => setActive(i)} onClick={() => onPick(item, q)}>
             {render(item, i === active)}
@@ -104,7 +104,7 @@ export function SnoozePicker({ onPick, onClose }: { onPick: (at: number) => void
         keyOf={(o) => o.key}
         filter={(o, q) => !q || o.label.toLowerCase().includes(q)}
         render={(o, active) => (
-          <div className={`flex items-center justify-between px-4 py-2.5 ${active ? "bg-accent-soft" : ""}`}>
+          <div className={`flex items-center justify-between px-4 py-2.5 ${active ? "glass-lens rounded-2xl" : ""}`}>
             <span>{o.label}</span>
             <span className="flex items-center gap-3 text-sm text-faint">
               {longTime(o.at)} <kbd className="hidden md:inline">{o.key}</kbd>
@@ -150,7 +150,7 @@ export function LabelPicker({
         keyOf={(l) => l.id}
         filter={(l, q) => !q || l.name.toLowerCase().includes(q)}
         render={(l, active) => (
-          <div className={`flex items-center justify-between px-4 py-2.5 ${active ? "bg-accent-soft" : ""}`}>
+          <div className={`flex items-center justify-between px-4 py-2.5 ${active ? "glass-lens rounded-2xl" : ""}`}>
             <span>{l.name}</span>
             {current.includes(l.id) && <span className="text-sm text-accent">On</span>}
           </div>
@@ -187,7 +187,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         keyOf={(c) => c.id}
         filter={(c, q) => !q || q.split(/\s+/).every((w) => c.label.toLowerCase().includes(w))}
         render={(c, active) => (
-          <div className={`flex items-center justify-between px-4 py-2.5 ${active ? "bg-accent-soft" : ""}`}>
+          <div className={`flex items-center justify-between px-4 py-2.5 ${active ? "glass-lens rounded-2xl" : ""}`}>
             <span>{c.label}</span>
             {c.keys && <kbd>{c.keys}</kbd>}
           </div>
@@ -246,12 +246,12 @@ export function Toast({ text, onUndo, onClose }: { text: string; onUndo?: () => 
     return () => window.clearTimeout(t);
   }, [text, onClose]);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 md:bottom-6">
-      <div className="pointer-events-auto flex items-center gap-4 rounded-full bg-ink px-5 py-2.5 text-sm text-paper shadow-lg">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+150px)] z-50 flex justify-center px-4 md:bottom-6">
+      <div className="glass-thick sheet-in pointer-events-auto flex items-center gap-4 rounded-full px-5 py-2.5 text-sm font-medium text-ink">
         <span>{text}</span>
         {onUndo && (
-          <button className="font-semibold text-accent-soft underline-offset-2 hover:underline" onClick={onUndo}>
-            Undo <kbd className="ml-1 hidden border-paper/30 bg-transparent text-paper/70 md:inline">z</kbd>
+          <button className="font-semibold text-accent underline-offset-2 hover:underline" onClick={onUndo}>
+            Undo <kbd className="ml-1 hidden md:inline">z</kbd>
           </button>
         )}
       </div>

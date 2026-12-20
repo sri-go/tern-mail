@@ -102,35 +102,63 @@ describe("the web app", () => {
     expect(screen.getByText(/Sent to Dan Okafor/)).toBeTruthy();
   });
 
-  it("moves between sections by swiping the bottom bar and with Tab", async () => {
+  it("slides between sections along the bottom bar and with Tab", async () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
-    render(<App />);
-    await waitFor(() => expect(rows().length).toBe(12));
-    const bar = await screen.findByRole("tablist", { name: "Sections" });
-    expect(within(bar).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Inbox12", "Starred1", "Travel2", "Receipts1"]);
+    // jsdom has no layout: lay each section button out 100px wide, 4px apart.
+    const proto = HTMLElement.prototype;
+    const slot = (el: HTMLElement) => Number(el.dataset.sectionIndex ?? NaN);
+    const saved = { left: Object.getOwnPropertyDescriptor(proto, "offsetLeft")!, width: Object.getOwnPropertyDescriptor(proto, "offsetWidth")! };
+    Object.defineProperty(proto, "offsetLeft", { configurable: true, get(this: HTMLElement) { const i = slot(this); return Number.isNaN(i) ? 0 : 4 + i * 104; } });
+    Object.defineProperty(proto, "offsetWidth", { configurable: true, get(this: HTMLElement) { return Number.isNaN(slot(this)) ? 0 : 100; } });
+    try {
+      render(<App />);
+      await waitFor(() => expect(rows().length).toBe(12));
+      const bar = await screen.findByRole("tablist", { name: "Sections" });
+      expect(within(bar).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Inbox12", "Starred1", "Travel2", "Receipts1"]);
 
-    // Finger moves left: next section.
-    await act(async () => {
-      fireEvent.pointerDown(bar, { pointerId: 2, clientX: 300, clientY: 800, pointerType: "touch" });
-      fireEvent.pointerMove(bar, { pointerId: 2, clientX: 280, clientY: 801, pointerType: "touch" });
-      fireEvent.pointerMove(bar, { pointerId: 2, clientX: 220, clientY: 801, pointerType: "touch" });
-      fireEvent.pointerUp(bar, { pointerId: 2, clientX: 220, clientY: 801, pointerType: "touch" });
-    });
-    await waitFor(() => expect(window.location.hash).toBe("#/starred"));
-    await waitFor(() => expect(rows().length).toBe(1));
+      // Drag from Inbox across to Starred: the lens follows, and letting go switches.
+      await act(async () => {
+        fireEvent.pointerDown(bar, { pointerId: 2, clientX: 50, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 2, clientX: 90, clientY: 801, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 2, clientX: 160, clientY: 801, pointerType: "touch" });
+      });
+      const lens = bar.querySelector<HTMLElement>(".section-lens")!;
+      expect(lens.dataset.sliding).toBe("true");
+      expect(lens.style.transform).toContain("translateX(110px)");
+      expect(within(bar).getByText("Starred").className).toContain("text-accent");
+      expect(window.location.hash).not.toBe("#/starred"); // nothing switches until the finger lifts
+      await act(async () => {
+        fireEvent.pointerUp(bar, { pointerId: 2, clientX: 160, clientY: 801, pointerType: "touch" });
+      });
+      await waitFor(() => expect(window.location.hash).toBe("#/starred"));
+      await waitFor(() => expect(rows().length).toBe(1));
+      expect(lens.dataset.sliding).toBe("false");
 
-    await key("Tab");
-    await waitFor(() => expect(window.location.hash).toBe("#/label/Label_travel"));
-    await waitFor(() => expect(rows().length).toBe(2));
+      await key("Tab");
+      await waitFor(() => expect(window.location.hash).toBe("#/label/Label_travel"));
+      await waitFor(() => expect(rows().length).toBe(2));
 
-    // Finger moves right: back to the previous section.
-    await act(async () => {
-      fireEvent.pointerDown(bar, { pointerId: 3, clientX: 100, clientY: 800, pointerType: "touch" });
-      fireEvent.pointerMove(bar, { pointerId: 3, clientX: 120, clientY: 800, pointerType: "touch" });
-      fireEvent.pointerMove(bar, { pointerId: 3, clientX: 180, clientY: 800, pointerType: "touch" });
-      fireEvent.pointerUp(bar, { pointerId: 3, clientX: 180, clientY: 800, pointerType: "touch" });
-    });
-    await waitFor(() => expect(window.location.hash).toBe("#/starred"));
+      // Slide past the last section: the lens stops at Receipts.
+      await act(async () => {
+        fireEvent.pointerDown(bar, { pointerId: 3, clientX: 260, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 3, clientX: 300, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 3, clientX: 900, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerUp(bar, { pointerId: 3, clientX: 900, clientY: 800, pointerType: "touch" });
+      });
+      await waitFor(() => expect(window.location.hash).toBe("#/label/Label_receipts"));
+
+      // Slide back to the start.
+      await act(async () => {
+        fireEvent.pointerDown(bar, { pointerId: 4, clientX: 360, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 4, clientX: 300, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 4, clientX: 20, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerUp(bar, { pointerId: 4, clientX: 20, clientY: 800, pointerType: "touch" });
+      });
+      await waitFor(() => expect(window.location.hash).toBe("#/inbox"));
+    } finally {
+      Object.defineProperty(proto, "offsetLeft", saved.left);
+      Object.defineProperty(proto, "offsetWidth", saved.width);
+    }
   });
 
   it("opens the command palette with Cmd+K", async () => {

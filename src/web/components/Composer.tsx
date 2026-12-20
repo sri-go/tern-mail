@@ -39,9 +39,9 @@ export function Composer({
   const canSend = v.to.includes("@") && v.body.trim().length > 0 && !busy;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/30 md:items-end md:justify-end md:p-6">
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/20 px-2 pb-2 md:items-end md:justify-end md:p-6">
       <div
-        className="pb-safe flex h-[85vh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-panel shadow-2xl md:h-[70vh] md:max-w-xl md:rounded-xl"
+        className="glass-thick sheet-in pb-safe flex h-[85vh] w-full flex-col overflow-hidden rounded-[32px] md:h-[70vh] md:max-w-xl md:rounded-[28px]"
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && canSend) {
             e.preventDefault();
@@ -52,7 +52,7 @@ export function Composer({
           }
         }}
       >
-        <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+        <div className="flex items-center justify-between border-b border-ink/10 px-5 py-3">
           <span className="font-medium">{title}</span>
           <button className="text-sm text-muted" onClick={onClose}>
             Close
@@ -68,12 +68,12 @@ export function Composer({
           value={v.body}
           onChange={(e) => setV({ ...v, body: e.target.value })}
         />
-        <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3">
+        <div className="flex items-center justify-between gap-2 border-t border-ink/10 px-5 py-3">
           <button className="text-sm text-muted hover:text-ink" disabled={busy || !v.body.trim()} onClick={() => onSave(v)}>
             Save for later
           </button>
           <button
-            className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+            className="glass-press flex items-center gap-2 rounded-full bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] disabled:opacity-40"
             disabled={!canSend}
             onClick={() => onSend(v)}
           >

@@ -96,7 +96,7 @@ function SignIn({ demo }: { demo: boolean }) {
         <h1 className="text-2xl font-semibold">Tern</h1>
         <p className="mt-2 max-w-sm text-muted">Your agent works the inbox first. You review what it did, fix what it got wrong and send.</p>
       </div>
-      <a href="/auth/login" className="rounded-lg bg-accent px-5 py-2.5 font-medium text-white">
+      <a href="/auth/login" className="glass-press rounded-full bg-accent px-6 py-3 font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_30px_-10px_rgba(18,122,114,0.6)]">
         {demo ? "Open the demo inbox" : "Sign in with Google"}
       </a>
     </div>
@@ -138,6 +138,20 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; actionId?: number } | null>(null);
   const [searchText, setSearchText] = useState(listRoute.q ?? "");
   const searchRef = useRef<HTMLInputElement>(null);
+  // The phone tab bar shrinks while you scroll down and grows back when you scroll up.
+  const [compact, setCompact] = useState(false);
+  const lastScroll = useRef(0);
+  const onScrollCapture = (e: React.UIEvent) => {
+    const el = e.target as HTMLElement;
+    const y = el.scrollTop;
+    if (y > lastScroll.current + 8 && y > 60) setCompact(true);
+    else if (y < lastScroll.current - 8 || y < 20) setCompact(false);
+    lastScroll.current = y;
+  };
+  useEffect(() => {
+    setCompact(false);
+    lastScroll.current = 0;
+  }, [route.name, listRoute.mailbox]);
   const lastUndo = useRef<number | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
 
@@ -613,17 +627,17 @@ export default function App() {
   const pending = me?.pendingDrafts ?? 0;
 
   const navItem = (active: boolean) =>
-    `flex w-full items-center gap-3 rounded-md px-3 py-1.5 text-sm ${active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:text-ink"}`;
+    `flex w-full items-center gap-3 rounded-full px-3 py-1.5 text-sm ${active ? "glass-lens font-medium text-accent" : "text-muted hover:text-ink"}`;
 
   return (
     <div className="flex h-full">
       {/* Desktop sidebar */}
-      <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-line px-3 py-4 md:flex">
+      <aside className="glass m-2 mr-0 hidden w-60 shrink-0 flex-col gap-1 rounded-[28px] px-3 py-4 md:flex">
         <div className="mb-4 flex items-center gap-2 px-2">
           <Mark /> <span className="font-semibold">Tern</span>
           {me?.demo && <span className="ml-auto rounded bg-accent-soft px-1.5 text-[11px] text-accent">demo</span>}
         </div>
-        <button className="mb-3 flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white" onClick={compose}>
+        <button className="glass-press mb-3 flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]" onClick={compose}>
           <Icon.Pen /> Compose <kbd className="ml-auto border-white/30 bg-transparent text-white/80">c</kbd>
         </button>
         <button className={navItem(route.name === "review")} onClick={() => go({ name: "review" })}>
@@ -662,17 +676,23 @@ export default function App() {
         </button>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+        data-chrome={route.name === "thread" ? "none" : route.name === "list" && listRoute.q === undefined && sections.length > 1 ? "list" : "tabs"}
+        onScrollCapture={onScrollCapture}
+      >
         {route.name !== "thread" && (
-          <header className="pt-safe flex items-center gap-3 border-b border-line px-4 py-2.5 md:px-5">
+          <>
+            <div className="scroll-edge-top pointer-events-none absolute inset-x-0 top-0 z-10 h-[calc(env(safe-area-inset-top)+76px)]" />
+          <header className="pt-safe absolute inset-x-0 top-0 z-20 flex items-center gap-2.5 px-4 py-2.5 md:px-5">
             <span className="md:hidden">
               <Mark size={26} />
             </span>
-            <h1 className="text-lg font-semibold md:text-base">{title}</h1>
+            <h1 className="truncate text-[22px] font-bold tracking-tight md:text-lg">{title}</h1>
             <div className="flex-1" />
             {route.name === "list" && (
               <form
-                className="flex items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1 text-sm text-muted focus-within:border-accent"
+                className="glass flex h-10 items-center gap-2 rounded-full px-3.5 text-sm text-muted focus-within:ring-2 focus-within:ring-accent/40"
                 onSubmit={(e) => {
                   e.preventDefault();
                   const q = searchText.trim();
@@ -691,10 +711,11 @@ export default function App() {
                 <kbd className="hidden md:inline">/</kbd>
               </form>
             )}
-            <button className="text-muted md:hidden" onClick={compose} aria-label="Compose">
+            <button className="glass glass-press flex h-10 w-10 items-center justify-center rounded-full text-ink md:hidden" onClick={compose} aria-label="Compose">
               <Icon.Pen />
             </button>
           </header>
+          </>
         )}
 
         {route.name === "list" && (
@@ -753,35 +774,28 @@ export default function App() {
           />
         )}
 
-        {/* Phone: the section bar you swipe, above the tabs */}
-        {route.name === "list" && listRoute.q === undefined && sections.length > 1 && (
-          <div className="pt-2 md:hidden">
-            <SectionBar sections={sections} active={listRoute.mailbox} onPick={goSection} />
-          </div>
-        )}
+        {/* Phone: the section bar you swipe and the tab bar, floating over the list */}
         {route.name !== "thread" && (
-          <nav className="pb-safe flex border-t border-line bg-paper md:hidden">
-            {[
-              { label: "Mail", icon: <Icon.Inbox />, active: route.name === "list" && listRoute.q === undefined, to: { name: "list", mailbox: listRoute.q === undefined ? listRoute.mailbox : "inbox" } as Route },
-              { label: "Review", icon: <Icon.Review />, active: route.name === "review", to: { name: "review" } as Route, badge: pending },
-              { label: "Search", icon: <Icon.Search />, active: route.name === "list" && listRoute.q !== undefined, to: null },
-              { label: "Settings", icon: <Icon.Gear />, active: route.name === "settings", to: { name: "settings" } as Route },
-            ].map((tab) => (
-              <button
-                key={tab.label}
-                className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] ${tab.active ? "text-accent" : "text-muted"}`}
-                onClick={() => {
-                  if (tab.to) return go(tab.to);
-                  if (route.name !== "list") go(listRoute);
-                  window.setTimeout(() => searchRef.current?.focus(), 0);
-                }}
-              >
-                {tab.icon}
-                {tab.label}
-                {tab.badge ? <span className="absolute top-1 right-[30%] rounded-full bg-accent px-1.5 text-[10px] text-white">{tab.badge}</span> : null}
-              </button>
-            ))}
-          </nav>
+          <div className="bottom-chrome pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-2 md:hidden" data-compact={compact ? "true" : "false"}>
+            {route.name === "list" && listRoute.q === undefined && sections.length > 1 && (
+              <div className="pointer-events-auto">
+                <SectionBar sections={sections} active={listRoute.mailbox} onPick={goSection} />
+              </div>
+            )}
+            <TabBar
+              tabs={[
+                { label: "Mail", icon: <Icon.Inbox />, active: route.name === "list" && listRoute.q === undefined, to: { name: "list", mailbox: listRoute.q === undefined ? listRoute.mailbox : "inbox" } as Route },
+                { label: "Review", icon: <Icon.Review />, active: route.name === "review", to: { name: "review" } as Route, badge: pending },
+                { label: "Search", icon: <Icon.Search />, active: route.name === "list" && listRoute.q !== undefined, to: null },
+                { label: "Settings", icon: <Icon.Gear />, active: route.name === "settings", to: { name: "settings" } as Route },
+              ]}
+              onTab={(to) => {
+                if (to) return go(to);
+                if (route.name !== "list") go(listRoute);
+                window.setTimeout(() => searchRef.current?.focus(), 0);
+              }}
+            />
+          </div>
         )}
       </main>
 
@@ -830,3 +844,40 @@ export default function App() {
   );
 }
 
+
+/**
+ * The phone tab bar: one floating glass capsule. A lens sits behind the chosen tab and
+ * glides to the next one, and the labels fold away while you scroll down.
+ */
+function TabBar({
+  tabs,
+  onTab,
+}: {
+  tabs: { label: string; icon: React.ReactNode; active: boolean; to: Route | null; badge?: number }[];
+  onTab: (to: Route | null) => void;
+}) {
+  const active = Math.max(
+    tabs.findIndex((t) => t.active),
+    0,
+  );
+  return (
+    <nav className="tab-bar glass pointer-events-auto relative mx-4 flex rounded-full p-1" aria-label="Tabs">
+      <span
+        aria-hidden
+        className="glass-lens absolute top-1 bottom-1 left-1 rounded-full"
+        style={{ width: `calc((100% - 0.5rem) / ${tabs.length})`, transform: `translateX(${active * 100}%)` }}
+      />
+      {tabs.map((tab) => (
+        <button
+          key={tab.label}
+          className={`glass-press relative z-10 flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-2 text-[11px] font-medium ${tab.active ? "text-accent" : "text-ink/70"}`}
+          onClick={() => onTab(tab.to)}
+        >
+          {tab.icon}
+          <span className="tab-label">{tab.label}</span>
+          {tab.badge ? <span className="absolute top-1 right-[24%] rounded-full bg-accent px-1.5 text-[10px] leading-4 text-white">{tab.badge}</span> : null}
+        </button>
+      ))}
+    </nav>
+  );
+}
