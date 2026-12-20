@@ -1,4 +1,4 @@
-import type { AccountStatus, ActionRecord, Draft, Label, Mailbox, ThreadDetail, ThreadSummary } from "../shared/types";
+import type { AccountStatus, ActionRecord, Draft, Label, Mailbox, Section, ThreadDetail, ThreadSummary } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -38,6 +38,7 @@ export const api = {
   replyTo: (id: string, all: boolean) =>
     call<{ to: string; cc: string; subject: string }>(`/api/threads/${encodeURIComponent(id)}/reply${all ? "?all=1" : ""}`),
   labels: () => call<Label[]>("/api/labels"),
+  sections: () => call<Section[]>("/api/sections"),
   actions: (actor?: "agent" | "human") => call<ActionRecord[]>(`/api/actions${actor ? `?actor=${actor}` : ""}`),
   undo: (actionId: number) => post<{ ok: true }>(`/api/actions/${actionId}/undo`),
   drafts: () => call<Draft[]>("/api/drafts"),

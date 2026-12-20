@@ -98,4 +98,13 @@ export interface AccountStatus {
   mcpTokenSet: boolean;
 }
 
-export type Mailbox = "inbox" | "starred" | "snoozed" | "all" | "sent";
+export type BaseMailbox = "inbox" | "starred" | "snoozed" | "all" | "sent";
+/** A built-in mailbox, or one label's threads as `label:<label id>`. */
+export type Mailbox = BaseMailbox | `label:${string}`;
+
+/** One of the sections you swipe between on a phone, with how many threads it holds. */
+export interface Section {
+  id: Mailbox;
+  name: string;
+  count: number;
+}

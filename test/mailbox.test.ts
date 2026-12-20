@@ -138,3 +138,17 @@ describe("MCP", () => {
     expect(await handleRpc({ jsonrpc: "2.0", method: "notifications/initialized" }, { db, provider })).toBeNull();
   });
 });
+
+describe("sections", () => {
+  it("lists inbox, starred and labels with mail, and filters by label", async () => {
+    const { listSections } = await import("../src/worker/db");
+    const sections = await listSections(db);
+    expect(sections.map((s) => s.name)).toEqual(["Inbox", "Starred", "Travel", "Receipts"]);
+    expect(sections[0]!.count).toBe(12);
+    expect(sections.find((s) => s.name === "Travel")!.count).toBe(2);
+    const travel = await listThreads(db, { mailbox: "label:Label_travel" });
+    expect(travel.map((t) => t.id).sort()).toEqual(["demo-flight", "demo-old"]);
+    await mailbox.snooze(agent(), "demo-dinner", Date.now() + 60_000);
+    expect((await listSections(db)).at(-1)).toMatchObject({ id: "snoozed", count: 1 });
+  });
+});

@@ -1,4 +1,4 @@
-import type { ActionRecord, Draft, Label, Mailbox, Message, ThreadSummary } from "../shared/types";
+import type { ActionRecord, BaseMailbox, Draft, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
 
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
@@ -97,7 +97,7 @@ export function rowToDraft(r: Row): Draft {
 
 // ---------- threads ----------
 
-const MAILBOX_WHERE: Record<Mailbox, string> = {
+const MAILBOX_WHERE: Record<BaseMailbox, string> = {
   inbox: "in_inbox = 1",
   starred: "starred = 1",
   snoozed: "snoozed_until IS NOT NULL",
@@ -109,8 +109,15 @@ export async function listThreads(
   db: Db,
   opts: { mailbox?: Mailbox; query?: string; unreadOnly?: boolean; limit?: number; before?: number },
 ): Promise<ThreadSummary[]> {
-  const where: string[] = [MAILBOX_WHERE[opts.mailbox ?? "inbox"]];
+  const box = opts.mailbox ?? "inbox";
+  const where: string[] = [];
   const binds: unknown[] = [];
+  if (box.startsWith("label:")) {
+    where.push(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`);
+    binds.push(`%${JSON.stringify(box.slice(6))}%`);
+  } else {
+    where.push(MAILBOX_WHERE[box as BaseMailbox] ?? MAILBOX_WHERE.inbox);
+  }
   if (opts.unreadOnly) where.push("unread = 1");
   if (opts.before) {
     where.push("last_message_at < ?");
@@ -237,6 +244,27 @@ export async function applyLabelsLocally(db: Db, threadId: string, add: string[]
     }),
   ];
   await db.batch(stmts);
+}
+
+/**
+ * The sections a phone swipes between: Inbox and Starred, then the labels with the most
+ * mail, then Snoozed when anything is snoozed.
+ */
+export async function listSections(db: Db): Promise<Section[]> {
+  const count = async (where: string, ...binds: unknown[]) =>
+    Number((await db.prepare(`SELECT COUNT(*) AS n FROM threads WHERE ${where}`).bind(...binds).first<{ n: number }>())?.n ?? 0);
+  const sections: Section[] = [
+    { id: "inbox", name: "Inbox", count: await count(MAILBOX_WHERE.inbox) },
+    { id: "starred", name: "Starred", count: await count(MAILBOX_WHERE.starred) },
+  ];
+  const labels = (await listLabels(db)).filter((l) => l.type === "user" && !l.name.startsWith("Tern/"));
+  const withCounts = await Promise.all(
+    labels.map(async (l) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: await count(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`, `%${JSON.stringify(l.id)}%`) })),
+  );
+  sections.push(...withCounts.filter((s) => s.count > 0).sort((a, b) => b.count - a.count).slice(0, 4));
+  const snoozed = await count(MAILBOX_WHERE.snoozed);
+  if (snoozed > 0) sections.push({ id: "snoozed", name: "Snoozed", count: snoozed });
+  return sections;
 }
 
 // ---------- labels ----------

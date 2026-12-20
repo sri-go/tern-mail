@@ -88,3 +88,46 @@ kbd {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Only the icon for the armed swipe action shows. */
+.swipe-icon {
+  display: none;
+}
+.swipe-wrap[data-action="right-short"] .swipe-icon[data-for="right-short"],
+.swipe-wrap[data-action="right-long"] .swipe-icon[data-for="right-long"],
+.swipe-wrap[data-action="left-short"] .swipe-icon[data-for="left-short"],
+.swipe-wrap[data-action="left-long"] .swipe-icon[data-for="left-long"] {
+  display: flex;
+}
+
+/* Switching sections slides the list in from the side you swiped toward. */
+@keyframes from-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@keyframes from-left {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+.slide-from-right {
+  animation: from-right 180ms ease-out;
+}
+.slide-from-left {
+  animation: from-left 180ms ease-out;
+}
+
+.section-bar {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}

@@ -84,8 +84,8 @@ export function Settings({ me, onSync, onSignOut }: { me: AccountStatus; onSync:
         <section className={section}>
           <h2 className="font-semibold">On your phone</h2>
           <p className="mt-1 text-sm text-muted">
-            Open this page in Safari, tap Share, then Add to Home Screen. Swipe a thread right to mark it done, further to star it. Swipe left to
-            snooze, further to label.
+            Open this page in Safari, tap Share, then Add to Home Screen. Swipe the bar at the bottom to move between sections. Swipe a thread right
+            to mark it done, further to star it. Swipe left to snooze, further to label.
           </p>
         </section>
       </div>

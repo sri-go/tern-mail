@@ -1,10 +1,12 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 export interface SwipeAction {
   label: string;
   color: string;
   icon: ReactNode;
   run: () => void;
+  /** True when the action opens a picker, so the row springs back instead of flying off. */
+  stays?: boolean;
 }
 
 export interface SwipeActions {
@@ -14,107 +16,164 @@ export interface SwipeActions {
   leftLong: SwipeAction;
 }
 
-const SHORT = 72; // px to arm the short action
-const LONG_RATIO = 0.55; // share of the row width to arm the long action
-const SLOP = 8; // px of movement before deciding between a swipe and a scroll
+const SHORT_RATIO = 0.28; // share of the row width that arms the short action
+const SHORT_MIN = 72; // but never less than this many pixels
+const LONG_RATIO = 0.62; // share of the row width that arms the long action
+const LOCK = 10; // px of movement before deciding between a swipe and a scroll
+const FLING = 0.55; // px per ms: a quick flick fires the short action early
+const EDGE = 18; // px from the left edge, where Safari's own back gesture lives
+
+type Armed = "none" | "short" | "long";
 
 /**
- * A list row you can drag sideways. A short drag arms one action and a long drag arms
- * another, with the color and label showing which one will fire when you let go.
+ * A list row you drag sideways. The row follows your finger directly, with no re-render
+ * per frame. The colored strip behind it shows which action letting go will fire, and a
+ * quick flick counts as a short swipe.
  */
 export function SwipeRow({ actions, children, onTap }: { actions: SwipeActions; children: ReactNode; onTap: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const start = useRef<{ x: number; y: number; id: number; width: number } | null>(null);
-  const mode = useRef<"undecided" | "swipe" | "scroll">("undecided");
-  const [dx, setDx] = useState(0);
-  const [leaving, setLeaving] = useState<"left" | "right" | null>(null);
-  const [animating, setAnimating] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const iconBox = useRef<HTMLSpanElement>(null);
+  const labelBox = useRef<HTMLSpanElement>(null);
+  const g = useRef({
+    id: -1,
+    x0: 0,
+    y0: 0,
+    dx: 0,
+    width: 360,
+    mode: "idle" as "idle" | "undecided" | "swipe" | "scroll",
+    armed: "none" as Armed,
+    lastX: 0,
+    lastT: 0,
+    v: 0,
+  });
 
-  const width = start.current?.width ?? ref.current?.offsetWidth ?? 360;
-  const armed: SwipeAction | null =
-    dx > 0
-      ? dx > width * LONG_RATIO
-        ? actions.rightLong
-        : dx > SHORT
-          ? actions.rightShort
-          : null
-      : dx < 0
-        ? -dx > width * LONG_RATIO
-          ? actions.leftLong
-          : -dx > SHORT
-            ? actions.leftShort
-            : null
-        : null;
-  const hint = dx > 0 ? (armed ?? actions.rightShort) : dx < 0 ? (armed ?? actions.leftShort) : null;
+  const actionFor = (side: number, armed: Armed): SwipeAction =>
+    side > 0 ? (armed === "long" ? actions.rightLong : actions.rightShort) : armed === "long" ? actions.leftLong : actions.leftShort;
+
+  function paint() {
+    const s = g.current;
+    const side = Math.sign(s.dx);
+    const abs = Math.abs(s.dx);
+    const short = Math.max(s.width * SHORT_RATIO, SHORT_MIN);
+    const armed: Armed = abs >= s.width * LONG_RATIO ? "long" : abs >= short ? "short" : "none";
+    if (armed !== s.armed && armed !== "none") navigator.vibrate?.(8);
+    s.armed = armed;
+    // Past most of the width the row moves slower, so it feels held back rather than loose.
+    const limit = s.width * 0.85;
+    const shown = abs > limit ? side * (limit + (abs - limit) * 0.3) : s.dx;
+    if (row.current) row.current.style.transform = `translate3d(${shown}px,0,0)`;
+    const a = actionFor(side || 1, armed === "long" ? "long" : "short");
+    if (strip.current) {
+      strip.current.style.background = a.color;
+      strip.current.style.justifyContent = side >= 0 ? "flex-start" : "flex-end";
+      strip.current.style.opacity = side === 0 ? "0" : "1";
+    }
+    const progress = Math.min(abs / short, 1);
+    if (iconBox.current) {
+      iconBox.current.style.transform = `scale(${0.6 + 0.4 * progress})`;
+      iconBox.current.style.opacity = String(0.35 + 0.65 * progress);
+    }
+    if (labelBox.current) {
+      labelBox.current.textContent = a.label;
+      labelBox.current.style.opacity = armed === "none" ? "0" : "1";
+    }
+    if (wrap.current) wrap.current.dataset.action = `${side >= 0 ? "right" : "left"}-${armed === "long" ? "long" : "short"}`;
+  }
+
+  function animateTo(x: number, done?: () => void) {
+    const el = row.current;
+    if (!el) return done?.();
+    el.style.transition = "transform 200ms cubic-bezier(.2,.8,.2,1)";
+    el.style.transform = `translate3d(${x}px,0,0)`;
+    window.setTimeout(() => {
+      el.style.transition = "";
+      done?.();
+    }, 210);
+  }
+
+  function reset() {
+    g.current.dx = 0;
+    g.current.armed = "none";
+    animateTo(0, () => {
+      if (strip.current) strip.current.style.opacity = "0";
+    });
+  }
 
   function onPointerDown(e: React.PointerEvent) {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, width: ref.current?.offsetWidth ?? 360 };
-    mode.current = "undecided";
-    setAnimating(false);
+    if (e.pointerType === "touch" && e.clientX < EDGE) return;
+    const s = g.current;
+    s.id = e.pointerId;
+    s.x0 = s.lastX = e.clientX;
+    s.y0 = e.clientY;
+    s.lastT = e.timeStamp;
+    s.dx = 0;
+    s.v = 0;
+    s.width = wrap.current?.offsetWidth || 360;
+    s.mode = "undecided";
+    if (row.current) row.current.style.transition = "";
   }
 
   function onPointerMove(e: React.PointerEvent) {
-    const s = start.current;
-    if (!s || s.id !== e.pointerId) return;
-    const mx = e.clientX - s.x;
-    const my = e.clientY - s.y;
-    if (mode.current === "undecided") {
-      if (Math.abs(mx) < SLOP && Math.abs(my) < SLOP) return;
+    const s = g.current;
+    if (s.id !== e.pointerId || s.mode === "idle" || s.mode === "scroll") return;
+    const mx = e.clientX - s.x0;
+    const my = e.clientY - s.y0;
+    if (s.mode === "undecided") {
+      if (Math.abs(mx) < LOCK && Math.abs(my) < LOCK) return;
       // Mostly vertical means the person is scrolling the list.
-      mode.current = Math.abs(mx) > Math.abs(my) * 1.2 ? "swipe" : "scroll";
-      if (mode.current === "swipe") ref.current?.setPointerCapture(e.pointerId);
+      s.mode = Math.abs(mx) > Math.abs(my) * 1.3 ? "swipe" : "scroll";
+      if (s.mode !== "swipe") return;
+      try { wrap.current?.setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
     }
-    if (mode.current === "swipe") setDx(mx);
+    const dt = Math.max(e.timeStamp - s.lastT, 1);
+    s.v = (e.clientX - s.lastX) / dt;
+    s.lastX = e.clientX;
+    s.lastT = e.timeStamp;
+    s.dx = mx;
+    paint();
   }
 
-  function finish(e: React.PointerEvent) {
-    const s = start.current;
-    if (!s || s.id !== e.pointerId) return;
-    start.current = null;
-    if (mode.current !== "swipe") {
-      if (mode.current === "undecided" && e.type !== "pointercancel") onTap();
-      return;
-    }
-    setAnimating(true);
-    if (armed) {
-      const side = dx > 0 ? "right" : "left";
-      setLeaving(side);
-      setDx(side === "right" ? s.width : -s.width);
-      window.setTimeout(() => {
-        armed.run();
-        setLeaving(null);
-        setDx(0);
-      }, 180);
+  function onPointerUp(e: React.PointerEvent) {
+    const s = g.current;
+    if (s.id !== e.pointerId) return;
+    const mode = s.mode;
+    s.mode = "idle";
+    s.id = -1;
+    if (mode === "undecided" && e.type === "pointerup") return onTap();
+    if (mode !== "swipe") return;
+    let armed = s.armed;
+    if (armed === "none" && Math.abs(s.dx) > 36 && Math.sign(s.v) === Math.sign(s.dx) && Math.abs(s.v) > FLING) armed = "short";
+    if (armed === "none" || e.type === "pointercancel") return reset();
+    const action = actionFor(Math.sign(s.dx), armed);
+    if (action.stays) {
+      reset();
+      action.run();
     } else {
-      setDx(0);
+      animateTo(Math.sign(s.dx) * s.width * 1.05, action.run);
     }
   }
 
   return (
-    <div className="relative overflow-hidden" ref={ref}>
-      {hint && (
-        <div
-          className="absolute inset-0 flex items-center px-6 text-sm font-semibold text-white transition-colors"
-          style={{ background: armed ? hint.color : "var(--line)", justifyContent: dx > 0 ? "flex-start" : "flex-end" }}
-        >
-          <span className="flex items-center gap-2" style={{ opacity: armed ? 1 : 0.7, color: armed ? "white" : "var(--muted)" }}>
-            {hint.icon}
-            {hint.label}
-          </span>
-        </div>
-      )}
+    <div ref={wrap} className="swipe-wrap relative overflow-hidden" data-action="right-short">
+      <div ref={strip} className="absolute inset-0 flex items-center gap-2 px-6 text-sm font-semibold text-white" style={{ opacity: 0 }} aria-hidden>
+        <span ref={iconBox} className="flex items-center">
+          <span className="swipe-icon" data-for="right-short">{actions.rightShort.icon}</span>
+          <span className="swipe-icon" data-for="right-long">{actions.rightLong.icon}</span>
+          <span className="swipe-icon" data-for="left-short">{actions.leftShort.icon}</span>
+          <span className="swipe-icon" data-for="left-long">{actions.leftLong.icon}</span>
+        </span>
+        <span ref={labelBox} className="transition-opacity" />
+      </div>
       <div
+        ref={row}
         className="swipe-row relative bg-panel"
-        style={{
-          transform: `translateX(${dx}px)`,
-          transition: animating ? "transform 180ms ease-out" : "none",
-          opacity: leaving ? 0.6 : 1,
-        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={finish}
-        onPointerCancel={finish}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
       >
         {children}
       </div>

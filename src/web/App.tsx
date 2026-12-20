@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AccountStatus, ActionRecord, Draft, Label, Mailbox, ThreadDetail, ThreadSummary } from "../shared/types";
+import type { AccountStatus, ActionRecord, BaseMailbox, Draft, Label, Mailbox, Section, ThreadDetail, ThreadSummary } from "../shared/types";
 import { api, ApiError, type ThreadAction } from "./api";
 import { Composer, type ComposerValue } from "./components/Composer";
 import { Icon, Mark } from "./components/icons";
 import { CommandPalette, HelpSheet, LabelPicker, SnoozePicker, Toast, type Command } from "./components/Overlays";
 import { Review } from "./components/Review";
 import { Settings } from "./components/Settings";
+import { SectionBar } from "./components/SectionBar";
 import type { SwipeActions } from "./components/SwipeRow";
 import { ThreadList } from "./components/ThreadList";
 import { ThreadView } from "./components/ThreadView";
@@ -18,7 +19,7 @@ type Route =
   | { name: "review" }
   | { name: "settings" };
 
-const MAILBOXES: { id: Mailbox; label: string; key: string; empty: string }[] = [
+const MAILBOXES: { id: BaseMailbox; label: string; key: string; empty: string }[] = [
   { id: "inbox", label: "Inbox", key: "i", empty: "Inbox clear. Nothing needs you right now." },
   { id: "starred", label: "Starred", key: "s", empty: "No starred threads." },
   { id: "snoozed", label: "Snoozed", key: "z", empty: "Nothing snoozed." },
@@ -33,6 +34,7 @@ function parseHash(hash: string): Route {
   if (head === "review") return { name: "review" };
   if (head === "settings") return { name: "settings" };
   if (head === "search") return { name: "list", mailbox: "all", q: arg ?? "" };
+  if (head === "label" && arg) return { name: "list", mailbox: `label:${arg}` };
   const box = MAILBOXES.find((m) => m.id === head);
   return { name: "list", mailbox: box?.id ?? "inbox" };
 }
@@ -42,6 +44,7 @@ function routeHash(r: Route): string {
   if (r.name === "review") return "#/review";
   if (r.name === "settings") return "#/settings";
   if (r.q !== undefined) return `#/search/${encodeURIComponent(r.q)}`;
+  if (r.mailbox.startsWith("label:")) return `#/label/${encodeURIComponent(r.mailbox.slice(6))}`;
   return `#/${r.mailbox}`;
 }
 
@@ -63,6 +66,7 @@ function useRoute(): [Route, (r: Route, replace?: boolean) => void] {
 
 function belongs(t: ThreadSummary, r: Route): boolean {
   if (r.name !== "list" || r.q !== undefined) return true;
+  if (r.mailbox.startsWith("label:")) return t.labels.includes(r.mailbox.slice(6));
   switch (r.mailbox) {
     case "inbox":
       return t.inInbox;
@@ -123,6 +127,8 @@ export default function App() {
   const [selected, setSelected] = useState(0);
   const [thread, setThread] = useState<ThreadDetail | null>(null);
   const [labels, setLabels] = useState<Label[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [slide, setSlide] = useState<"" | "slide-from-right" | "slide-from-left">("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [agentActions, setAgentActions] = useState<ActionRecord[]>([]);
   const [reviewIndex, setReviewIndex] = useState(0);
@@ -157,8 +163,9 @@ export default function App() {
   const loadList = useCallback(
     async (keepId?: string) => {
       try {
-        const list = await api.threads(listRoute.mailbox, listRoute.q);
+        const [list, secs] = await Promise.all([api.threads(listRoute.mailbox, listRoute.q), api.sections()]);
         setThreads(list);
+        setSections(secs);
         if (keepId) {
           const i = list.findIndex((t) => t.id === keepId);
           if (i >= 0) setSelected(i);
@@ -298,6 +305,7 @@ export default function App() {
           lastUndo.current = res.actionId;
           setToast({ text, actionId: res.actionId });
         }
+        api.sections().then(setSections).catch(() => undefined);
         const updated = res.thread;
         if (updated && route.name === "thread" && thread?.id === t.id) setThread({ ...thread, ...updated });
         if (updated && !belongs(updated, listRoute)) advance(t.id);
@@ -417,6 +425,7 @@ export default function App() {
         label: "Snooze",
         color: "var(--later)",
         icon: <Icon.Clock />,
+        stays: true,
         run: () => {
           setSelected(threadsRef.current.findIndex((x) => x.id === t.id));
           setOverlay("snooze");
@@ -426,6 +435,7 @@ export default function App() {
         label: "Label",
         color: "var(--sort)",
         icon: <Icon.Tag />,
+        stays: true,
         run: () => {
           setSelected(threadsRef.current.findIndex((x) => x.id === t.id));
           setOverlay("label");
@@ -461,6 +471,20 @@ export default function App() {
     }
     return list;
   }, [current, go, compose, sync, archiveOrInbox, toggleStar, act]);
+
+  /** Moves to the next or previous section, sliding the list in from that side. */
+  const goSection = useCallback(
+    (id: Mailbox, dir: 1 | -1) => {
+      setSlide(dir > 0 ? "slide-from-right" : "slide-from-left");
+      go({ name: "list", mailbox: id }, true);
+    },
+    [go],
+  );
+  const switchSection = (dir: 1 | -1) => {
+    const i = sections.findIndex((x) => x.id === listRoute.mailbox);
+    const next = sections[(i < 0 ? 0 : i) + dir];
+    if (next) goSection(next.id, dir);
+  };
 
   // ----- keyboard -----
 
@@ -554,6 +578,10 @@ export default function App() {
       case "?":
         setOverlay("help");
         break;
+      case "Tab":
+        if (!inList || listRoute.q !== undefined) return;
+        switchSection(e.shiftKey ? -1 : 1);
+        break;
       case "g":
         gPending.current = true;
         window.setTimeout(() => (gPending.current = false), 1200);
@@ -581,7 +609,7 @@ export default function App() {
         ? "Settings"
         : listRoute.q !== undefined
           ? `Search: ${listRoute.q}`
-          : (MAILBOXES.find((m) => m.id === listRoute.mailbox)?.label ?? "Inbox");
+          : (MAILBOXES.find((m) => m.id === listRoute.mailbox)?.label ?? sections.find((x) => x.id === listRoute.mailbox)?.name ?? "Inbox");
   const pending = me?.pendingDrafts ?? 0;
 
   const navItem = (active: boolean) =>
@@ -612,6 +640,19 @@ export default function App() {
             {m.label}
           </button>
         ))}
+        {sections.some((x) => x.id.startsWith("label:")) && <div className="mt-3 px-3 text-[11px] font-semibold tracking-wide text-faint uppercase">Labels</div>}
+        {sections
+          .filter((x) => x.id.startsWith("label:"))
+          .map((x) => (
+            <button
+              key={x.id}
+              className={navItem(route.name === "list" && listRoute.q === undefined && listRoute.mailbox === x.id)}
+              onClick={() => go({ name: "list", mailbox: x.id })}
+            >
+              <Icon.Tag /> {x.name}
+              <span className="ml-auto text-[11px] text-faint">{x.count}</span>
+            </button>
+          ))}
         <div className="flex-1" />
         <button className={navItem(route.name === "settings")} onClick={() => go({ name: "settings" })}>
           <Icon.Gear /> Settings
@@ -657,16 +698,18 @@ export default function App() {
         )}
 
         {route.name === "list" && (
+          <div key={listRoute.mailbox + (listRoute.q ?? "")} className={`flex min-h-0 flex-1 flex-col ${slide}`} onAnimationEnd={() => setSlide("")}>
           <ThreadList
             threads={threads}
             selected={selected}
             loading={loading}
-            emptyText={listRoute.q !== undefined ? "No threads match." : (MAILBOXES.find((m) => m.id === listRoute.mailbox)?.empty ?? "")}
+            emptyText={listRoute.q !== undefined ? "No threads match." : (MAILBOXES.find((m) => m.id === listRoute.mailbox)?.empty ?? "Nothing here.")}
             onOpen={openThread}
             onSelect={(i) => window.matchMedia("(pointer: fine)").matches && setSelected(i)}
             swipeActionsFor={swipeActionsFor}
             labelName={labelName}
           />
+          </div>
         )}
         {route.name === "thread" &&
           (thread && thread.id === route.id ? (
@@ -710,19 +753,28 @@ export default function App() {
           />
         )}
 
-        {/* Phone tab bar */}
+        {/* Phone: the section bar you swipe, above the tabs */}
+        {route.name === "list" && listRoute.q === undefined && sections.length > 1 && (
+          <div className="pt-2 md:hidden">
+            <SectionBar sections={sections} active={listRoute.mailbox} onPick={goSection} />
+          </div>
+        )}
         {route.name !== "thread" && (
           <nav className="pb-safe flex border-t border-line bg-paper md:hidden">
             {[
-              { label: "Inbox", icon: <Icon.Inbox />, active: route.name === "list" && listRoute.mailbox === "inbox" && listRoute.q === undefined, to: { name: "list", mailbox: "inbox" } as Route },
+              { label: "Mail", icon: <Icon.Inbox />, active: route.name === "list" && listRoute.q === undefined, to: { name: "list", mailbox: listRoute.q === undefined ? listRoute.mailbox : "inbox" } as Route },
               { label: "Review", icon: <Icon.Review />, active: route.name === "review", to: { name: "review" } as Route, badge: pending },
-              { label: "Snoozed", icon: <Icon.Clock />, active: route.name === "list" && listRoute.mailbox === "snoozed", to: { name: "list", mailbox: "snoozed" } as Route },
+              { label: "Search", icon: <Icon.Search />, active: route.name === "list" && listRoute.q !== undefined, to: null },
               { label: "Settings", icon: <Icon.Gear />, active: route.name === "settings", to: { name: "settings" } as Route },
             ].map((tab) => (
               <button
                 key={tab.label}
                 className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] ${tab.active ? "text-accent" : "text-muted"}`}
-                onClick={() => go(tab.to)}
+                onClick={() => {
+                  if (tab.to) return go(tab.to);
+                  if (route.name !== "list") go(listRoute);
+                  window.setTimeout(() => searchRef.current?.focus(), 0);
+                }}
               >
                 {tab.icon}
                 {tab.label}

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AccountStatus, Mailbox, ThreadDetail } from "../shared/types";
 import { checkMcpToken, endSession, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import type { Db } from "./db";
-import { getAccount, getMessages, getThreadRow, listLabels, listThreads } from "./db";
+import { getAccount, getMessages, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailError } from "./gmail";
@@ -120,6 +120,8 @@ app.post("/api/threads/:id/actions", async (c) => {
   }
   return c.json({ ...result, thread: await getThreadRow(db(c.env), id) });
 });
+
+app.get("/api/sections", async (c) => c.json(await listSections(db(c.env))));
 
 app.get("/api/labels", async (c) => c.json(await listLabels(db(c.env))));
 

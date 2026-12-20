@@ -214,6 +214,7 @@ const SHORTCUTS: [string, string][] = [
   ["c", "Compose"],
   ["Shift+U / Shift+I", "Mark unread / read"],
   ["z", "Undo"],
+  ["Tab / Shift+Tab", "Next or previous section"],
   ["/", "Search"],
   ["⌘K", "Commands"],
   ["g then i, r, s, z, t, a", "Go to inbox, review, starred, snoozed, sent, all mail"],
@@ -233,7 +234,7 @@ export function HelpSheet({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        <div className="mt-4 text-sm text-muted">On a phone, swipe a row right for done (further for star) and left to snooze (further to label).</div>
+        <div className="mt-4 text-sm text-muted">On a phone, swipe the bar at the bottom to move between sections. Swipe a row right for done (further for star) and left to snooze (further to label); a quick flick counts too.</div>
       </div>
     </Sheet>
   );

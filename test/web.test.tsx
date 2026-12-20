@@ -65,15 +65,16 @@ describe("the web app", () => {
     render(<App />);
     await waitFor(() => expect(rows().length).toBe(12));
     const row = rows()[0]!.querySelector(".swipe-row")!;
-    Object.defineProperty(row.parentElement!, "offsetWidth", { value: 400 });
+    const wrap = row.parentElement!;
+    Object.defineProperty(wrap, "offsetWidth", { value: 400 });
     await act(async () => {
-      fireEvent.pointerDown(row, { pointerId: 1, clientX: 10, clientY: 10, pointerType: "touch" });
-      fireEvent.pointerMove(row, { pointerId: 1, clientX: 60, clientY: 12, pointerType: "touch" });
-      fireEvent.pointerMove(row, { pointerId: 1, clientX: 140, clientY: 12, pointerType: "touch" });
+      fireEvent.pointerDown(row, { pointerId: 1, clientX: 40, clientY: 10, pointerType: "touch" });
+      fireEvent.pointerMove(row, { pointerId: 1, clientX: 90, clientY: 12, pointerType: "touch" });
+      fireEvent.pointerMove(row, { pointerId: 1, clientX: 170, clientY: 12, pointerType: "touch" });
     });
-    expect(screen.getAllByText("Done").length).toBeGreaterThan(0);
+    expect(wrap.dataset.action).toBe("right-short");
     await act(async () => {
-      fireEvent.pointerUp(row, { pointerId: 1, clientX: 140, clientY: 12, pointerType: "touch" });
+      fireEvent.pointerUp(row, { pointerId: 1, clientX: 170, clientY: 12, pointerType: "touch" });
       await new Promise((r) => setTimeout(r, 250));
     });
     await waitFor(() => expect(rows().length).toBe(11));
@@ -92,6 +93,37 @@ describe("the web app", () => {
     fireEvent.click(screen.getByRole("button", { name: /Send/ }));
     await waitFor(() => expect(screen.getByText(/No drafts to review/)).toBeTruthy());
     expect(screen.getByText(/Sent to Dan Okafor/)).toBeTruthy();
+  });
+
+  it("moves between sections by swiping the bottom bar and with Tab", async () => {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    render(<App />);
+    await waitFor(() => expect(rows().length).toBe(12));
+    const bar = await screen.findByRole("tablist", { name: "Sections" });
+    expect(within(bar).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Inbox12", "Starred1", "Travel2", "Receipts1"]);
+
+    // Finger moves left: next section.
+    await act(async () => {
+      fireEvent.pointerDown(bar, { pointerId: 2, clientX: 300, clientY: 800, pointerType: "touch" });
+      fireEvent.pointerMove(bar, { pointerId: 2, clientX: 280, clientY: 801, pointerType: "touch" });
+      fireEvent.pointerMove(bar, { pointerId: 2, clientX: 220, clientY: 801, pointerType: "touch" });
+      fireEvent.pointerUp(bar, { pointerId: 2, clientX: 220, clientY: 801, pointerType: "touch" });
+    });
+    await waitFor(() => expect(window.location.hash).toBe("#/starred"));
+    await waitFor(() => expect(rows().length).toBe(1));
+
+    await key("Tab");
+    await waitFor(() => expect(window.location.hash).toBe("#/label/Label_travel"));
+    await waitFor(() => expect(rows().length).toBe(2));
+
+    // Finger moves right: back to the previous section.
+    await act(async () => {
+      fireEvent.pointerDown(bar, { pointerId: 3, clientX: 100, clientY: 800, pointerType: "touch" });
+      fireEvent.pointerMove(bar, { pointerId: 3, clientX: 120, clientY: 800, pointerType: "touch" });
+      fireEvent.pointerMove(bar, { pointerId: 3, clientX: 180, clientY: 800, pointerType: "touch" });
+      fireEvent.pointerUp(bar, { pointerId: 3, clientX: 180, clientY: 800, pointerType: "touch" });
+    });
+    await waitFor(() => expect(window.location.hash).toBe("#/starred"));
   });
 
   it("opens the command palette with Cmd+K", async () => {
