@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/web/App";
 import { installBridge } from "./support/bridge";
 
@@ -110,6 +110,9 @@ describe("the web app", () => {
     const saved = { left: Object.getOwnPropertyDescriptor(proto, "offsetLeft")!, width: Object.getOwnPropertyDescriptor(proto, "offsetWidth")! };
     Object.defineProperty(proto, "offsetLeft", { configurable: true, get(this: HTMLElement) { const i = slot(this); return Number.isNaN(i) ? 0 : 4 + i * 104; } });
     Object.defineProperty(proto, "offsetWidth", { configurable: true, get(this: HTMLElement) { return Number.isNaN(slot(this)) ? 0 : 100; } });
+    // A slow, deliberate drag: each reading of the clock is 300ms later, so no flick momentum.
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 300));
     try {
       render(<App />);
       await waitFor(() => expect(rows().length).toBe(12));
@@ -123,16 +126,16 @@ describe("the web app", () => {
         fireEvent.pointerMove(bar, { pointerId: 2, clientX: 160, clientY: 801, pointerType: "touch" });
       });
       const lens = bar.querySelector<HTMLElement>(".section-lens")!;
-      expect(lens.dataset.sliding).toBe("true");
+      expect(lens.dataset.state).toBe("drag"); // lifted into clear glass while the finger is down
       expect(lens.style.transform).toContain("translateX(110px)");
-      expect(within(bar).getByText("Starred").className).toContain("text-accent");
+      expect(lens.dataset.hover).toBe("1"); // over Starred
       expect(window.location.hash).not.toBe("#/starred"); // nothing switches until the finger lifts
       await act(async () => {
         fireEvent.pointerUp(bar, { pointerId: 2, clientX: 160, clientY: 801, pointerType: "touch" });
       });
       await waitFor(() => expect(window.location.hash).toBe("#/starred"));
       await waitFor(() => expect(rows().length).toBe(1));
-      expect(lens.dataset.sliding).toBe("false");
+      expect(lens.dataset.state).toBe("rest");
 
       await key("Tab");
       await waitFor(() => expect(window.location.hash).toBe("#/label/Label_travel"));
@@ -155,9 +158,21 @@ describe("the web app", () => {
         fireEvent.pointerUp(bar, { pointerId: 4, clientX: 20, clientY: 800, pointerType: "touch" });
       });
       await waitFor(() => expect(window.location.hash).toBe("#/inbox"));
+
+      // A quick flick carries on past where the finger lifts, like iOS momentum: let go still
+      // over Inbox and the thumb travels on to Starred.
+      now.mockImplementation(() => (clock += 10));
+      await act(async () => {
+        fireEvent.pointerDown(bar, { pointerId: 5, clientX: 40, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 5, clientX: 70, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerMove(bar, { pointerId: 5, clientX: 100, clientY: 800, pointerType: "touch" });
+        fireEvent.pointerUp(bar, { pointerId: 5, clientX: 100, clientY: 800, pointerType: "touch" });
+      });
+      await waitFor(() => expect(window.location.hash).toBe("#/starred"));
     } finally {
       Object.defineProperty(proto, "offsetLeft", saved.left);
       Object.defineProperty(proto, "offsetWidth", saved.width);
+      now.mockRestore();
     }
   });
 
