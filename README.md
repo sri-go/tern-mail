@@ -101,6 +101,18 @@ If Xcode won't open the project, make a new iOS App project called Tern (SwiftUI
 
 Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a private browser sheet, the Worker sends it back to `tern://signed-in` with a one-time code, and the app trades that code and its secret for a token at `/auth/app-token` (PKCE). The token lives in the Keychain and is sent as a bearer token. Agent tokens can't be used this way, so agents still can't send.
 
+## The Mac app
+
+`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys match the web app: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **U** unread, **J** and **K** to move, **C** or **⌘N** to write, and **⌘,** for settings.
+
+Every push that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel. To install that build:
+
+1. Open the latest **Mac build** run under the repository's **Actions** tab and download the **Tern-mac** artifact.
+2. Unzip it until you have `Tern.app`, and drag it to Applications.
+3. Open it once. macOS says it can't check the app, because it isn't notarized. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally.
+
+To build it yourself, open `ios/Tern.xcodeproj` in Xcode 26, pick the **TernMac** scheme and **My Mac**, and press Run.
+
 ## How it fits together
 
 ```
@@ -114,7 +126,7 @@ src/worker/   the Cloudflare Worker
   mime.ts       reading Gmail messages and writing outgoing mail
   demo.ts       the made-up inbox
 src/web/      the React app (Vite and Tailwind)
-ios/          the SwiftUI iPhone app
+ios/          the SwiftUI apps: Tern (iPhone) and Mac
 migrations/   D1 schema
 test/         unit tests, and UI tests that run the real app against the real Worker
 ```
