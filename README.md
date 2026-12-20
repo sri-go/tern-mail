@@ -2,18 +2,18 @@
 
 An email client for Gmail that's built for an agent first and for you second.
 
-Your agent works the inbox through MCP: it reads, archives, labels, stars, snoozes and drafts replies. Every change it makes is logged with a reason and can be undone. Drafts wait in a review queue, and **only you can send**. The app is where you review what the agent did, fix what it got wrong and clear the rest fast: keyboard shortcuts on a computer, swipes on a phone.
+Your agent works the inbox through MCP: it reads, archives, labels, stars, snoozes and drafts replies. Every change it makes is logged with a reason and can be undone. Drafts wait in a review queue, and **only you can send**. The native Mac and iPhone apps are where you review what the agent did, fix what it got wrong and clear the rest fast: single-key shortcuts on the Mac, swipes on the iPhone.
 
-Tern runs as one Cloudflare Worker with a D1 database, for one Gmail account.
+Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one Gmail account. There is no web app.
 
 ## What's in it
 
 - **For agents:** an MCP server at `/mcp` with tools to list, search and read threads, archive, label, star, snooze, mark read, draft replies and new emails, read the action log and undo. There is no send tool.
 - **Review queue:** every draft from the agent, with its reason, editable before you send. Below it, everything the agent did, each with Undo.
-- **Desktop:** `j`/`k` to move, `e` done, `h` snooze, `l` label, `s` star, `r` reply, `z` undo, `/` search, `⌘K` commands, `g i` inbox, `g r` review. Press `?` in the app for the full list.
-- **Phone:** add it to your home screen from Safari. Swipe a thread right to mark it done (further to star it) and left to snooze it (further to label it).
+- **Mac:** three panes and single-key shortcuts. See [The Mac app](#the-mac-app).
+- **iPhone:** swipe actions on each thread and Apple's glass controls. See [The iPhone app](#the-iphone-app).
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
-- **Privacy:** HTML email renders in a sandboxed frame with scripts off, and remote images stay blocked until you ask for them, since they can track opens.
+- **Privacy:** the apps show email as plain text, so scripts never run and remote images, which can track opens, never load.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
 
 ## Try the demo locally
@@ -22,11 +22,10 @@ Tern runs as one Cloudflare Worker with a D1 database, for one Gmail account.
 npm install
 cp .dev.vars.example .dev.vars        # DEMO_MODE=true
 npm run db:migrate:local
-npm run build
-npm run dev
+npm run dev                           # the Worker on http://localhost:8787
 ```
 
-Open http://localhost:5173 and choose **Open the demo inbox**. Nothing reaches Gmail in demo mode.
+Then run the Mac or iPhone app from Xcode (see below), set its server to `http://localhost:8787` and sign in. Nothing reaches Gmail in demo mode.
 
 ## Connect your Gmail
 
@@ -36,11 +35,11 @@ Each person who runs Tern brings their own Google OAuth client. That keeps your 
 2. Under **APIs & Services → Library**, enable the **Gmail API**.
 3. Under **OAuth consent screen**, choose **External**, leave it in **Testing**, and add your Gmail address as a test user. Add the scope `https://www.googleapis.com/auth/gmail.modify`.
 4. Under **Credentials**, create an **OAuth client ID** of type **Web application**. Add these authorized redirect URIs:
-   - `http://localhost:8787/auth/callback` and `http://localhost:5173/auth/callback` for local use
+   - `http://localhost:8787/auth/callback` for local use
    - `https://<your-worker>.workers.dev/auth/callback` once deployed
 5. Put the client ID and secret in `.dev.vars`, set `ALLOWED_EMAIL` to your Gmail address and `DEMO_MODE=false`.
 
-While the consent screen is in Testing, Google makes you sign in again every 7 days. Settings shows a **Reconnect Gmail** button when that happens.
+While the consent screen is in Testing, Google makes you sign in again every 7 days. When that happens, sign out in the app and sign in again.
 
 Tern asks for `gmail.modify`, which covers reading, labeling and sending. It never deletes mail.
 
@@ -63,7 +62,7 @@ A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Cloudfla
 
 ## Connect an agent
 
-In Tern, open **Settings → Connect an agent** and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
+In the Mac app, open **Settings → Connect an agent** (on iPhone, **Settings → Agents**) and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
 
 ```bash
 claude mcp add --transport http tern https://<your-worker>.workers.dev/mcp \
@@ -86,7 +85,7 @@ The sorter files into Gmail labels, so the same labels show in Gmail. Every chan
 
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one bottom row with Review and your sections in a segmented control and search beside it, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the web app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one bottom row with Review and your sections in a segmented control and search beside it, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
 
 To run it you need a Mac with Xcode 26:
 
@@ -103,7 +102,7 @@ Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a privat
 
 ## The Mac app
 
-`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys match the web app: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **U** unread, **J** and **K** to move, **C** or **⌘N** to write, and **⌘,** for settings.
+`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **U** unread, **J** and **K** to move, **C** or **⌘N** to write, and **⌘,** for settings.
 
 Every push that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel. To install that build:
 
@@ -125,14 +124,13 @@ src/worker/   the Cloudflare Worker
   gmail.ts      a small Gmail REST client that refreshes its own token
   mime.ts       reading Gmail messages and writing outgoing mail
   demo.ts       the made-up inbox
-src/web/      the React app (Vite and Tailwind)
 ios/          the SwiftUI apps: Tern (iPhone) and Mac
 migrations/   D1 schema
-test/         unit tests, and UI tests that run the real app against the real Worker
+test/         unit tests, and API tests that sign in like the apps and run against the real Worker
 ```
 
 ```bash
-npm test          # 42 tests, including UI tests in jsdom
+npm test          # 39 tests
 npm run typecheck
 ```
 

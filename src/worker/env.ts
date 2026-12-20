@@ -1,6 +1,5 @@
 export interface Env {
   DB: D1Database;
-  ASSETS: Fetcher;
   DEMO_MODE?: string;
   ALLOWED_EMAIL?: string;
   GOOGLE_CLIENT_ID?: string;

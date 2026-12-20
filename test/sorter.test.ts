@@ -6,7 +6,7 @@ import * as mailbox from "../src/worker/mailbox";
 import { DemoProvider } from "../src/worker/provider";
 import type { Classifier, SortInput, Verdict } from "../src/worker/sorter";
 import { DemoClassifier, fromGmailTab, parseVerdict, runSorter, updateSorterSettings } from "../src/worker/sorter";
-import { app } from "../src/worker/index";
+import { signedInApp } from "./api";
 import { makeDb } from "./sqlite-db";
 
 let db: Db;
@@ -132,17 +132,11 @@ describe("reading verdicts", () => {
 
 describe("the sorter's settings over the API", () => {
   it("turns on, sorts the demo inbox at once, and reports its state", async () => {
-    const env = { DB: makeDb(), DEMO_MODE: "true" } as Record<string, unknown>;
-    const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
-    const login = await app.fetch(new Request("https://tern.test/auth/login", { redirect: "manual" }), env, ctx);
-    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
-    const call = (path: string, init: RequestInit = {}) =>
-      app.fetch(new Request(`https://tern.test${path}`, { ...init, headers: { cookie, "x-tern": "1", "content-type": "application/json" } }), env, ctx);
-
-    expect(await (await call("/api/sorter")).json()).toMatchObject({ enabled: false, claude: "demo" });
-    const on = await (await call("/api/sorter", { method: "POST", body: JSON.stringify({ enabled: true }) })).json();
+    const { call } = await signedInApp();
+    expect(await call("/api/sorter")).toMatchObject({ enabled: false, claude: "demo" });
+    const on = await call("/api/sorter", { body: { enabled: true } });
     expect(on).toMatchObject({ enabled: true, archiveNoise: false, lastError: null });
-    const actions = (await (await call("/api/actions?actor=agent")).json()) as { reason: string }[];
+    const actions = await call<{ reason: string }[]>("/api/actions?actor=agent");
     expect(actions.length).toBeGreaterThan(3);
     expect(actions.every((a) => a.reason.startsWith("Sorter: "))).toBe(true);
   });

@@ -1,18 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { app } from "../src/worker/index";
-import { makeDb } from "./sqlite-db";
+import { challengeFor, demoEnv as env, request as call } from "./api";
 
-/** The iPhone app signs in with a one-time code and a PKCE secret, then uses a bearer token. */
-const env = () => ({ DB: makeDb(), DEMO_MODE: "true" }) as Record<string, unknown>;
-const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as unknown as ExecutionContext;
-const call = (e: Record<string, unknown>, path: string, init?: RequestInit) => app.fetch(new Request(new URL(path, "https://tern.test"), init), e, ctx);
+/** The Mac and iPhone apps sign in with a one-time code and a PKCE secret, then use a bearer token. */
 
-async function challengeFor(verifier: string) {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-describe("signing in from the iPhone app", () => {
+describe("signing in from the apps", () => {
   it("hands back a one-time code that only the secret's holder can trade for a token", async () => {
     const e = env();
     const verifier = "a-long-random-secret-the-app-keeps-to-itself-0123456789";

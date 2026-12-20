@@ -7,7 +7,6 @@ import type { AppEnv } from "./env";
 import { isDemo } from "./env";
 import { GMAIL_SCOPES } from "./gmail";
 
-const SESSION_COOKIE = "tern_session";
 const STATE_COOKIE = "tern_oauth_state";
 const APP_COOKIE = "tern_app_challenge";
 const SESSION_DAYS = 30;
@@ -37,21 +36,9 @@ async function newSessionToken(db: Db, email: string): Promise<string> {
   return token;
 }
 
-export async function createSession(c: Context<AppEnv>, db: Db, email: string) {
-  const token = await newSessionToken(db, email);
-  setCookie(c, SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: secureCookies(c),
-    sameSite: "Lax",
-    path: "/",
-    maxAge: SESSION_DAYS * 86_400,
-  });
-}
-
-/** The session's token: the web app's cookie, or the iPhone app's bearer token. Agent tokens never count. */
+/** The Mac or iPhone app's bearer token. Agent tokens never count. */
 function sessionToken(c: Context<AppEnv>): string | undefined {
-  const bearer = c.req.header("authorization")?.match(/^Bearer\s+([0-9a-f]{64})$/i)?.[1];
-  return bearer ?? getCookie(c, SESSION_COOKIE);
+  return c.req.header("authorization")?.match(/^Bearer\s+([0-9a-f]{64})$/i)?.[1];
 }
 
 export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string | null> {
@@ -68,7 +55,19 @@ export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string |
 export async function endSession(c: Context<AppEnv>, db: Db) {
   const token = sessionToken(c);
   if (token) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
-  deleteCookie(c, SESSION_COOKIE, { path: "/" });
+}
+
+/** Where a sign-in started in a browser ends: Gmail is connected, and the apps sign in on their own. */
+function connectedPage(c: Context<AppEnv>, email: string) {
+  return c.html(
+    `<!doctype html><meta name="viewport" content="width=device-width"><title>Tern</title>` +
+      `<body style="font:16px -apple-system,system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem">` +
+      `<h1>Tern is connected</h1><p>${escapeHtml(email)} is ready. Open Tern on your Mac or iPhone and sign in there.</p>`,
+  );
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
 // ---------- Google sign-in ----------
@@ -114,8 +113,7 @@ export async function startLogin(c: Context<AppEnv>, db: Db) {
     await seedDemo(db);
     const email = (await getAccount(db))!.email;
     if (app) return appRedirect(c, db, email, app);
-    await createSession(c, db, email);
-    return c.redirect("/");
+    return connectedPage(c, email);
   }
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) {
     return c.text("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first. See the README.", 500);
@@ -201,8 +199,7 @@ export async function finishLogin(c: Context<AppEnv>, db: Db) {
     deleteCookie(c, APP_COOKIE, { path: "/auth" });
     return appRedirect(c, db, email, app);
   }
-  await createSession(c, db, email);
-  return c.redirect("/");
+  return connectedPage(c, email);
 }
 
 // ---------- agent tokens ----------

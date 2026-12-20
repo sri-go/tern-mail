@@ -1,4 +1,3 @@
-// Loaded through getBuiltinModule so the same helper also works in the jsdom test environment.
 const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 import type { Db, Stmt } from "../src/worker/db";
 import migration from "../migrations/0001_init.sql?raw";

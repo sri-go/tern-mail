@@ -20,9 +20,5 @@
     "src/worker",
     "src/shared",
     "test/**/*.ts"
-  ],
-  "exclude": [
-    "test/built.test.ts",
-    "test/support"
   ]
 }
