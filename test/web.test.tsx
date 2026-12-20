@@ -66,6 +66,11 @@ describe("the web app", () => {
     await waitFor(() => expect(rows().length).toBe(12));
     const row = rows()[0]!.querySelector(".swipe-row")!;
     const wrap = row.parentElement!;
+    // A real browser sends later pointer events only to the capturing element, so it
+    // has to be the row that holds the handlers.
+    const captured: Element[] = [];
+    const orig = Element.prototype.setPointerCapture;
+    Element.prototype.setPointerCapture = function (this: Element) { captured.push(this); };
     Object.defineProperty(wrap, "offsetWidth", { value: 400 });
     await act(async () => {
       fireEvent.pointerDown(row, { pointerId: 1, clientX: 40, clientY: 10, pointerType: "touch" });
@@ -73,6 +78,8 @@ describe("the web app", () => {
       fireEvent.pointerMove(row, { pointerId: 1, clientX: 170, clientY: 12, pointerType: "touch" });
     });
     expect(wrap.dataset.action).toBe("right-short");
+    Element.prototype.setPointerCapture = orig;
+    expect(captured).toEqual([row]);
     await act(async () => {
       fireEvent.pointerUp(row, { pointerId: 1, clientX: 170, clientY: 12, pointerType: "touch" });
       await new Promise((r) => setTimeout(r, 250));

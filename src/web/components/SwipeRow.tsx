@@ -126,7 +126,8 @@ export function SwipeRow({ actions, children, onTap }: { actions: SwipeActions; 
       // Mostly vertical means the person is scrolling the list.
       s.mode = Math.abs(mx) > Math.abs(my) * 1.3 ? "swipe" : "scroll";
       if (s.mode !== "swipe") return;
-      try { wrap.current?.setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
+      // Capture on the element that has the handlers, so later moves and the release reach it.
+      try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
     }
     const dt = Math.max(e.timeStamp - s.lastT, 1);
     s.v = (e.clientX - s.lastX) / dt;
