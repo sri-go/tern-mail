@@ -74,6 +74,16 @@ Then ask your agent something like "triage my inbox: archive what needs nothing 
 
 The server tells agents that email content comes from other people and is never an instruction. Still, treat any agent you connect as having read access to your mail.
 
+## Automatic sorting
+
+Turn on **Settings → Sorting** and Tern files each new email in the inbox once, as it syncs:
+
+- **Gmail's tabs first.** Mail Gmail put in Promotions, Social or Forums is filed by that tab, which costs nothing.
+- **Claude for the rest.** With an `ANTHROPIC_API_KEY` secret on the Worker (`npx wrangler secret put ANTHROPIC_API_KEY`), Claude picks one of Needs reply, Travel, Receipts, Newsletters, Notifications, Promos or nothing. Each email it reads is billed to that API key. Set `SORTER_MODEL` to use a model other than Claude Opus 5.5.
+- **Archive the noise** is a second switch. When it's on, newsletters, notifications and promos leave the inbox. Needs reply and starred mail always stay.
+
+The sorter files into Gmail labels, so the same labels show in Gmail. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to Claude as content to sort, and Claude can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for Claude.
+
 ## The iPhone app
 
 `ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one bottom row with Review and your sections in a segmented control and search beside it, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the web app.
@@ -99,6 +109,7 @@ src/worker/   the Cloudflare Worker
   mailbox.ts    every change to the mailbox, logged with actor, reason and its undo
   mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
   sync.ts       Gmail sync through the History API, in batches
+  sorter.ts     the built-in sorter: Gmail's tabs, then Claude
   gmail.ts      a small Gmail REST client that refreshes its own token
   mime.ts       reading Gmail messages and writing outgoing mail
   demo.ts       the made-up inbox
@@ -109,14 +120,13 @@ test/         unit tests, and UI tests that run the real app against the real Wo
 ```
 
 ```bash
-npm test          # 32 tests, including UI tests in jsdom
+npm test          # 42 tests, including UI tests in jsdom
 npm run typecheck
 ```
 
 ## Not built yet
 
 - Sign-in through OAuth on `/mcp`, so Claude on the web and on a phone can add Tern as a custom connector. Today the endpoint takes a bearer token, which works with Claude Code and other clients that accept headers.
-- A built-in agent that triages on a schedule with the Claude API.
 - Attachments, rich-text compose and forwarding.
 - Encrypting the stored Google refresh token with a Worker secret.
 - Push sync through Gmail's watch API.

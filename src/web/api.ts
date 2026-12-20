@@ -1,4 +1,4 @@
-import type { AccountStatus, ActionRecord, Draft, Label, Mailbox, Section, ThreadDetail, ThreadSummary } from "../shared/types";
+import type { AccountStatus, ActionRecord, Draft, Label, Mailbox, Section, SorterStatus, ThreadDetail, ThreadSummary } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -49,6 +49,8 @@ export const api = {
   sendDraft: (id: number) => post<{ messageId: string; threadId: string }>(`/api/drafts/${id}/send`),
   discardDraft: (id: number) => post<{ ok: true }>(`/api/drafts/${id}/discard`),
   sync: () => post<{ remaining?: number }>("/api/sync"),
+  sorter: () => call<SorterStatus>("/api/sorter"),
+  setSorter: (patch: { enabled?: boolean; archiveNoise?: boolean }) => post<SorterStatus>("/api/sorter", patch),
   rotateMcpToken: () => post<{ token: string }>("/api/settings/mcp-token"),
   logout: () => post<{ ok: true }>("/auth/logout"),
 };

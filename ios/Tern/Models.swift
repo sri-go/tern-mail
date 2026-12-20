@@ -124,6 +124,15 @@ struct AccountStatus: Codable {
     var mcpTokenSet: Bool
 }
 
+/// The built-in sorter's switches, and whether it can reach Claude ("connected", "missing" or "demo").
+struct SorterStatus: Codable {
+    var enabled: Bool
+    var archiveNoise: Bool
+    var claude: String
+    var lastRunAt: Double?
+    var lastError: String?
+}
+
 struct ActResult: Codable {
     var actionId: Int?
     var changed: Bool

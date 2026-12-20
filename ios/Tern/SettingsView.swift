@@ -30,6 +30,31 @@ struct SettingsView: View {
                     }
                 }
 
+                if let sorter = model.sorter {
+                    Section {
+                        Toggle("Sort new mail", isOn: Binding(
+                            get: { sorter.enabled },
+                            set: { on in Task { await model.setSorter(enabled: on) } }
+                        ))
+                        Toggle(isOn: Binding(
+                            get: { sorter.archiveNoise },
+                            set: { on in Task { await model.setSorter(archiveNoise: on) } }
+                        )) {
+                            Text("Archive the noise")
+                            Text("Newsletters, notifications and promos leave the inbox. Starred mail stays.")
+                        }
+                        if let problem = sorter.lastError {
+                            Text(problem)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    } header: {
+                        Text("Sorting")
+                    } footer: {
+                        Text(sorterFooter(sorter))
+                    }
+                }
+
                 Section {
                     if let newToken {
                         Text(newToken)
@@ -65,6 +90,7 @@ struct SettingsView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .task { await model.loadSorter() }
             .confirmationDialog("Make a new agent token?", isPresented: $confirmRotate, titleVisibility: .visible) {
                 Button("Make new token", role: .destructive) {
                     Task { newToken = await model.rotateAgentToken() }
@@ -77,6 +103,15 @@ struct SettingsView: View {
                     Task { await model.signOut() }
                 }
             }
+        }
+    }
+
+    private func sorterFooter(_ sorter: SorterStatus) -> String {
+        let what = "Tern labels new mail: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. Every change shows in Review, where you can undo it."
+        switch sorter.claude {
+        case "demo": return what + " In the demo, simple word rules stand in for Claude."
+        case "connected": return what + " Gmail's tabs settle what they can, and Claude sorts the rest."
+        default: return what + " For now only Gmail's tabs are used, because the server has no Claude key."
         }
     }
 }

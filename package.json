@@ -17,6 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "hono": "^5.0.3",
     "preact": "^11.3.0",
     "react": "^19.3.1",

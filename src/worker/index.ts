@@ -10,6 +10,7 @@ import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { handleRpc } from "./mcp";
 import { providerFor } from "./provider";
+import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
 import { syncGmail } from "./sync";
 
 type App = AppEnv;
@@ -170,8 +171,18 @@ app.post("/api/drafts/:id/discard", async (c) => {
 
 app.post("/api/sync", async (c) => {
   const woke = await mailbox.wakeSnoozed(db(c.env), providerFor(c.env, db(c.env)));
-  if (isDemo(c.env)) return c.json({ demo: true, woke });
-  return c.json({ ...(await syncGmail(c.env, db(c.env))), woke });
+  const synced = isDemo(c.env) ? { demo: true } : await syncGmail(c.env, db(c.env));
+  const sorted = await sortNewMail(c.env);
+  return c.json({ ...synced, woke, sorted: sorted.sorted });
+});
+
+app.get("/api/sorter", async (c) => c.json(await sorterStatus(c.env, db(c.env))));
+
+app.post("/api/sorter", async (c) => {
+  const body = await c.req.json<{ enabled?: boolean; archiveNoise?: boolean }>().catch(() => ({}) as { enabled?: boolean; archiveNoise?: boolean });
+  const settings = await updateSorterSettings(c.env, db(c.env), body);
+  if (settings.enabled) await sortNewMail(c.env, 25);
+  return c.json(await sorterStatus(c.env, db(c.env)));
 });
 
 app.post("/api/settings/mcp-token", async (c) => c.json({ token: await rotateMcpToken(db(c.env)) }));
@@ -200,6 +211,11 @@ app.post("/mcp", async (c) => {
   return out ? c.json(out) : c.body(null, 202);
 });
 
+/** Files new inbox mail when the sorter is on. Gmail's tabs are used even without a Claude key. */
+function sortNewMail(env: Env, limit = 10) {
+  return runSorter(db(env), providerFor(env, db(env)), classifierFor(env), { limit });
+}
+
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -207,6 +223,7 @@ export default {
       (async () => {
         await mailbox.wakeSnoozed(db(env), providerFor(env, db(env)));
         if (!isDemo(env)) await syncGmail(env, db(env));
+        await sortNewMail(env);
       })().catch((err) => console.error("scheduled sync failed", err)),
     );
   },

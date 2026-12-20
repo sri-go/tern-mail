@@ -98,6 +98,16 @@ export interface AccountStatus {
   mcpTokenSet: boolean;
 }
 
+/** The built-in sorter: whether it runs, and whether it can reach Claude. */
+export interface SorterStatus {
+  enabled: boolean;
+  archiveNoise: boolean;
+  /** "demo" sorts the made-up inbox with simple rules; "missing" means only Gmail's tabs are used. */
+  claude: "connected" | "missing" | "demo";
+  lastRunAt: number | null;
+  lastError: string | null;
+}
+
 export type BaseMailbox = "inbox" | "starred" | "snoozed" | "all" | "sent";
 /** A built-in mailbox, or one label's threads as `label:<label id>`. */
 export type Mailbox = BaseMailbox | `label:${string}`;

@@ -1,11 +1,25 @@
-import { useState } from "react";
-import type { AccountStatus } from "../../shared/types";
+import { useEffect, useState } from "react";
+import type { AccountStatus, SorterStatus } from "../../shared/types";
 import { api } from "../api";
 import { relative } from "../format";
 
 export function Settings({ me, onSync, onSignOut }: { me: AccountStatus; onSync: () => void; onSignOut: () => void }) {
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [sorter, setSorter] = useState<SorterStatus | null>(null);
+  const [savingSorter, setSavingSorter] = useState(false);
+  useEffect(() => {
+    api.sorter().then(setSorter, () => undefined);
+  }, []);
+  const changeSorter = async (patch: { enabled?: boolean; archiveNoise?: boolean }) => {
+    setSavingSorter(true);
+    try {
+      setSorter(await api.setSorter(patch));
+      onSync();
+    } finally {
+      setSavingSorter(false);
+    }
+  };
   const endpoint = `${window.location.origin}/mcp`;
   const claudeCode = `claude mcp add --transport http tern ${endpoint} --header "Authorization: Bearer ${token ?? "YOUR_TOKEN"}"`;
 
@@ -42,6 +56,50 @@ export function Settings({ me, onSync, onSignOut }: { me: AccountStatus; onSync:
               Sign out
             </button>
           </div>
+        </section>
+
+        <section className={section}>
+          <h2 className="font-semibold">Sorting</h2>
+          <p className="mt-1 text-sm text-muted">
+            Tern labels new mail as it arrives: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. Mail Gmail already put in a
+            tab is filed by that tab. Every change shows in Review, and you can undo it.
+          </p>
+          {sorter && (
+            <>
+              <label className="mt-3 flex items-center justify-between gap-3 text-sm">
+                <span>Sort new mail</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="h-5 w-5 accent-[var(--color-accent)]"
+                  checked={sorter.enabled}
+                  disabled={savingSorter}
+                  onChange={(e) => changeSorter({ enabled: e.target.checked })}
+                />
+              </label>
+              <label className="mt-2 flex items-center justify-between gap-3 text-sm">
+                <span>
+                  Archive the noise
+                  <span className="block text-faint">Newsletters, notifications and promos leave the inbox. Starred mail stays.</span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="h-5 w-5 accent-[var(--color-accent)]"
+                  checked={sorter.archiveNoise}
+                  disabled={savingSorter}
+                  onChange={(e) => changeSorter({ archiveNoise: e.target.checked })}
+                />
+              </label>
+              <p className="mt-3 text-sm text-faint">
+                {sorter.claude === "demo" && "In the demo, simple word rules stand in for Claude."}
+                {sorter.claude === "connected" && "Claude sorts the mail Gmail's tabs don't settle."}
+                {sorter.claude === "missing" &&
+                  "Only Gmail's tabs are used for now. Add an ANTHROPIC_API_KEY secret to the Worker to have Claude sort the rest."}
+                {sorter.lastError && <span className="block text-later">{sorter.lastError}</span>}
+              </p>
+            </>
+          )}
         </section>
 
         <section className={section}>

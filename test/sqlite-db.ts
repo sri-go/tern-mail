@@ -2,12 +2,14 @@
 const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 import type { Db, Stmt } from "../src/worker/db";
 import migration from "../migrations/0001_init.sql?raw";
+import sorterMigration from "../migrations/0002_sorter.sql?raw";
 
 /** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
 export function makeDb(): Db {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
   sqlite.exec(migration);
+  sqlite.exec(sorterMigration);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {
     const r = sqlite.prepare(sql).run(...(values as never[]));

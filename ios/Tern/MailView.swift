@@ -21,6 +21,16 @@ struct MailView: View {
                 }
             }
             .navigationTitle(reviewing ? "Review" : model.mailboxTitle)
+            .toolbarTitleMenu {
+                ForEach(model.sections) { section in
+                    Button {
+                        reviewing = false
+                        Task { await model.select(mailbox: section.id) }
+                    } label: {
+                        Text(section.count > 0 ? "\(section.name)  \(section.count)" : section.name)
+                    }
+                }
+            }
             .navigationDestination(for: ThreadSummary.self) { thread in
                 ThreadDetailView(thread: thread)
             }
@@ -82,7 +92,7 @@ struct MailView: View {
 }
 
 /// Review and the sections as Apple's segmented control, so the thumb, its glass, the drag
-/// between segments and the haptics are the system's own. Past five, Apple suggests a menu.
+/// between segments and the haptics are the system's own.
 struct SectionControl: View {
     @Environment(AppModel.self) private var model
     @Binding var reviewing: Bool
@@ -103,30 +113,17 @@ struct SectionControl: View {
             }
         )
         let reviewName = model.pendingCount > 0 ? "Review \(model.pendingCount)" : "Review"
-        Group {
-            if model.sections.count + 1 > 5 {
-                Picker("Section", selection: selection) {
-                    Text(reviewName).tag(Self.review)
-                    ForEach(model.sections) { section in
-                        Text("\(section.name) \(section.count)").tag(section.id)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .glassEffect(.regular.interactive(), in: .capsule)
-            } else {
-                Picker("Section", selection: selection) {
-                    Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
-                        .accessibilityLabel(reviewName)
-                        .tag(Self.review)
-                    ForEach(model.sections) { section in
-                        Text(section.name).tag(section.id)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.large)
+        // Five segments fit a phone. The rest of the sections are in the menu under the title.
+        Picker("Section", selection: selection) {
+            Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
+                .accessibilityLabel(reviewName)
+                .tag(Self.review)
+            ForEach(model.sections.prefix(4)) { section in
+                Text(section.name).tag(section.id)
             }
         }
+        .pickerStyle(.segmented)
+        .controlSize(.large)
         .sensoryFeedback(.selection, trigger: reviewing ? Self.review : model.mailbox)
     }
 }

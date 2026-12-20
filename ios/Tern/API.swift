@@ -144,6 +144,15 @@ struct API {
 
     // ---------- settings ----------
 
+    func sorter() async throws -> SorterStatus { try await call("/api/sorter") }
+
+    func setSorter(enabled: Bool? = nil, archiveNoise: Bool? = nil) async throws -> SorterStatus {
+        var body: [String: Any] = [:]
+        if let enabled { body["enabled"] = enabled }
+        if let archiveNoise { body["archiveNoise"] = archiveNoise }
+        return try await call("/api/sorter", method: "POST", json: body)
+    }
+
     func rotateAgentToken() async throws -> String {
         struct TokenReply: Decodable { let token: String }
         let reply: TokenReply = try await call("/api/settings/mcp-token", method: "POST")

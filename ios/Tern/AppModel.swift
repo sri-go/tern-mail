@@ -247,6 +247,20 @@ final class AppModel {
         return ComposeContext(threadId: threadId, to: info.to, cc: info.cc, subject: info.subject)
     }
 
+    var sorter: SorterStatus?
+
+    func loadSorter() async {
+        sorter = await guarded { try await api.sorter() }
+    }
+
+    /// Changes a sorter switch, then reloads the mail so new labels and sections show.
+    func setSorter(enabled: Bool? = nil, archiveNoise: Bool? = nil) async {
+        if let updated = await guarded({ try await api.setSorter(enabled: enabled, archiveNoise: archiveNoise) }) {
+            sorter = updated
+            await refreshAll()
+        }
+    }
+
     func rotateAgentToken() async -> String? {
         let t = await guarded { try await api.rotateAgentToken() }
         if t != nil, let me = await guarded({ try await api.me() }) { account = me }
