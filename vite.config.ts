@@ -19,10 +19,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Keys are path prefixes, so "/api" alone would also catch the web app's own /api.ts module.
     proxy: {
-      "/api": "http://127.0.0.1:8787",
-      "/auth": "http://127.0.0.1:8787",
-      "/mcp": "http://127.0.0.1:8787",
+      "/api/": "http://127.0.0.1:8787",
+      "/auth/": "http://127.0.0.1:8787",
+      "^/mcp(\\?|$)": "http://127.0.0.1:8787",
     },
   },
 });
