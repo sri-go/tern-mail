@@ -40,6 +40,9 @@ jobs:
           APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
           mkdir -p shots
           shoot() {
+            # An ad-hoc signed app can't reopen its own keychain item without a prompt that blocks
+            # the window, so start each shot signed out.
+            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
             "$APP" -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
             PID=$!
             sleep 12
