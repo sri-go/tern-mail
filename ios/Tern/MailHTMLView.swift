@@ -443,7 +443,7 @@ struct MailWebView: PlatformViewRepresentable {
                 measuring = false
                 if case .success(let value) = result, let h = value as? Double, h > 0, height.wrappedValue != CGFloat(h) {
                     // The first height opens up the room; later ones follow a resize as it happens.
-                    if painted.wrappedValue { height.wrappedValue = CGFloat(h) } else { withAnimation(Motion.move) { height.wrappedValue = CGFloat(h) } }
+                    withAnimation(painted.wrappedValue ? nil : Motion.move) { self.height.wrappedValue = CGFloat(h) }
                 }
                 guard let webView else { return }
                 if measureAgain {
