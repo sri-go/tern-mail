@@ -40,11 +40,14 @@ struct MacReadingPane: View {
                     ForEach(detail.messages) { message in
                         let many = detail.messages.count > 1
                         let open = opened[message.id] ?? startsOpen(message, in: detail)
-                        if open {
-                            MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
-                        } else {
-                            MacCollapsedMessage(message: message) { toggle(message, in: detail) }
+                        Group {
+                            if open {
+                                MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
+                            } else {
+                                MacCollapsedMessage(message: message) { toggle(message, in: detail) }
+                            }
                         }
+                        .id(message.id)
                     }
                     .transition(.opacity)
                     if ui.inlineReply?.threadId == threadId {
@@ -65,6 +68,13 @@ struct MacReadingPane: View {
         }
         .onChange(of: ui.replyFocus) {
             withAnimation(.snappy) { scroller.scrollTo("reply", anchor: .bottom) }
+        }
+        // Picking an email in an open conversation stack opens it here and folds the rest.
+        .onChange(of: ui.focusedMessage) {
+            opened = [:]
+            if let id = ui.focusedMessage {
+                withAnimation(.snappy) { scroller.scrollTo(id, anchor: .top) }
+            }
         }
         }
         .toolbar {
@@ -133,9 +143,12 @@ struct MacReadingPane: View {
 }
 
 extension MacReadingPane {
-    /// In a conversation, only the newest email starts open; older ones are a line each.
+    /// In a conversation, only the newest email starts open, or the one picked in the list;
+    /// the rest are a line each.
     fileprivate func startsOpen(_ message: Message, in detail: ThreadDetail) -> Bool {
-        detail.messages.count < 2 || message.id == detail.messages.last?.id
+        if detail.messages.count < 2 { return true }
+        if let picked = ui.focusedMessage, detail.messages.contains(where: { $0.id == picked }) { return message.id == picked }
+        return message.id == detail.messages.last?.id
     }
 
     fileprivate func toggle(_ message: Message, in detail: ThreadDetail) {

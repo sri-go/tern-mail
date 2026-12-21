@@ -7,8 +7,14 @@ import SwiftUI
 final class MacUI {
     var sidebar: String = debugStartScreen() == "review" ? "review" : "inbox"
     var selectedThread: String? {
-        didSet { if inlineReply?.threadId != selectedThread { inlineReply = nil } }
+        didSet {
+            if inlineReply?.threadId != selectedThread { inlineReply = nil }
+            if oldValue != selectedThread { focusedMessage = nil }
+        }
     }
+    /// The email picked inside an open conversation stack; the reading pane opens that one.
+    /// Nil means the conversation's newest. Set it after `selectedThread`, which clears it.
+    var focusedMessage: String?
     /// The reply being written in the box under the open thread, if any.
     var inlineReply: ComposeContext?
     var inlineReplyAll = false
@@ -148,13 +154,22 @@ final class MacUI {
     }
 
     func step(_ delta: Int, model: AppModel) {
-        let list = stops(visible(model))
+        let list = stops(visible(model), model: model)
         guard !list.isEmpty else { return }
-        guard let id = selectedThread, let i = list.firstIndex(of: id) else {
-            selectedThread = list.first
+        // Inside an open conversation the stop is "thread#message"; no message means its newest.
+        let here = selectedThread.map { id in focusedMessage.map { "\(id)#\($0)" } ?? id }
+        guard let id = selectedThread,
+              let i = list.firstIndex(where: { $0 == here }) ?? list.firstIndex(where: { $0.hasPrefix(id + "#") }) else {
+            go(to: list[0])
             return
         }
-        selectedThread = list[min(max(i + delta, 0), list.count - 1)]
+        go(to: list[min(max(i + delta, 0), list.count - 1)])
+    }
+
+    private func go(to stop: String) {
+        let parts = stop.split(separator: "#", maxSplits: 1).map(String.init)
+        selectedThread = parts[0]
+        focusedMessage = parts.count > 1 ? parts[1] : nil
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
@@ -176,8 +191,14 @@ final class MacUI {
         }
         guard let id = selectedThread, let t = summary(id, model: model) else { return .ignored }
         let list = visible(model)
-        if characters == "\r", foldedStack(at: id, in: list) != nil {
+        let conversation = MailStacks.oneSender(t)
+        if characters == "\r", foldedStack(at: id, in: list) != nil || (conversation && !openStacks.contains(id)) {
             withAnimation(.snappy) { _ = openStacks.insert(id) }
+            return .handled
+        }
+        if characters == "\u{1B}", conversation, openStacks.contains(id) {
+            withAnimation(.snappy) { _ = openStacks.remove(id) }
+            focusedMessage = nil
             return .handled
         }
         if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {

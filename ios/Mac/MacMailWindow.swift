@@ -144,6 +144,8 @@ struct MacThreadList: View {
                                 withAnimation(.snappy) { _ = ui.openStacks.insert(group[0].id) }
                             }
                         })
+                } else if group.count == 1, MailStacks.oneSender(group[0]), ui.openStacks.contains(group[0].id) {
+                    MacConversationRows(thread: group[0], cached: model.cachedDetail(group[0].id))
                 } else {
                     if group.count > 1 {
                         MacStackHeader(threads: group)
@@ -151,6 +153,12 @@ struct MacThreadList: View {
                     ForEach(group) { thread in
                         MacThreadRow(thread: thread)
                             .modifier(PaperStack(on: group.count == 1 && MailStacks.oneSender(thread)))
+                            // As with a stack of threads, a second click on a selected one opens it.
+                            .simultaneousGesture(TapGesture().onEnded {
+                                if group.count == 1, MailStacks.oneSender(thread), ui.selectedThread == thread.id {
+                                    withAnimation(.snappy) { _ = ui.openStacks.insert(thread.id) }
+                                }
+                            })
                             .padding(.leading, group.count > 1 ? 10 : 0)
                             .overlay(alignment: .leading) {
                                 if group.count > 1 {
