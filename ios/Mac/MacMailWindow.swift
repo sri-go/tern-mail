@@ -26,6 +26,8 @@ struct MacMailWindow: View {
         } detail: {
             if ui.sidebar == "review" {
                 MacDraftPane()
+            } else if ui.picking {
+                MacPickedPane()
             } else if let id = ui.selectedThread {
                 MacReadingPane(threadId: id, cached: model.cachedDetail(id))
                     .id(id)
@@ -150,20 +152,16 @@ struct MacThreadList: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        @Bindable var ui = ui
+        let selection = Binding(get: { ui.highlighted(in: threads) }, set: { ui.highlight($0, in: threads) })
         ScrollViewReader { scroller in
-        List(selection: $ui.selectedThread) {
+        List(selection: selection) {
             ForEach(MailStacks.group(threads), id: \.[0].id) { group in
                 if group.count > 1 && !ui.openStacks.contains(group[0].id) {
                     MacStackRow(threads: group)
                         .tag(group[0].id)
                         .contextMenu { menu(for: group[0], acting: group) }
                         // A second click on a selected stack opens it, as Return does.
-                        .simultaneousGesture(TapGesture().onEnded {
-                            if ui.selectedThread == group[0].id {
-                                withAnimation(Motion.move) { _ = ui.openStacks.insert(group[0].id) }
-                            }
-                        })
+                        .modifier(StackClick(on: true) { clicked(group[0].id) })
                 } else if group.count == 1, MailStacks.oneSender(group[0]), ui.openStacks.contains(group[0].id) {
                     MacConversationRows(thread: group[0], cached: model.cachedDetail(group[0].id))
                 } else {
@@ -174,11 +172,7 @@ struct MacThreadList: View {
                         MacThreadRow(thread: thread)
                             .modifier(PaperStack(on: group.count == 1 && MailStacks.oneSender(thread)))
                             // As with a stack of threads, a second click on a selected one opens it.
-                            .simultaneousGesture(TapGesture().onEnded {
-                                if group.count == 1, MailStacks.oneSender(thread), ui.selectedThread == thread.id {
-                                    withAnimation(Motion.move) { _ = ui.openStacks.insert(thread.id) }
-                                }
-                            })
+                            .modifier(StackClick(on: group.count == 1 && MailStacks.oneSender(thread)) { clicked(thread.id) })
                             .padding(.leading, group.count > 1 ? 10 : 0)
                             .overlay(alignment: .leading) {
                                 if group.count > 1 {
@@ -194,14 +188,18 @@ struct MacThreadList: View {
         .listStyle(.inset)
         .focused($focused)
         // The arrows move like J and K. The list's own arrow keys lose their place in an open stack
-        // and jump to the top, and can't select the emails of an open conversation at all.
+        // and jump to the top, and can't select the emails of an open conversation at all. With ⇧
+        // they select as they go.
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-            guard press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
-            ui.step(press.key == .downArrow ? 1 : -1, model: model)
+            guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+            let delta = press.key == .downArrow ? 1 : -1
+            if press.modifiers.contains(.shift) { ui.extendPick(delta, model: model) } else { ui.step(delta, model: model) }
             return .handled
         }
         .onKeyPress(phases: .down) { press in
-            ui.handleKey(press.characters, model: model)
+            // ⌘A is not A: with a modifier it's a menu's key, not one of ours.
+            guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+            return ui.handleKey(press.characters, model: model)
         }
         .overlay {
             if threads.isEmpty && !model.loading {
@@ -219,7 +217,11 @@ struct MacThreadList: View {
             try? await Task.sleep(for: .milliseconds(300))
             focused = true
         }
-        .onChange(of: threads.map(\.id)) { keepSelection() }
+        .onChange(of: threads.map(\.id)) {
+            keepSelection()
+            ui.keepPicked(in: threads)
+        }
+        .onChange(of: model.listMailbox) { ui.picked = [] }
         // Fetch the top of the list and the threads around the selection ahead of time,
         // so opening one (or moving with J and K) shows it at once.
         .task(id: threads.map(\.id)) { await model.preloadDetails(threads.prefix(10)) }
@@ -237,37 +239,64 @@ struct MacThreadList: View {
         }
     }
 
+    /// A click on a stack, which the list doesn't see: the first selects it and the next opens it,
+    /// with ⌘ and ⇧ selecting several as on any other row.
+    private func clicked(_ id: String) {
+        focused = true
+        let keys = MacUI.clickModifiers
+        if keys.contains(.shift) {
+            ui.extendPick(to: id, model: model)
+        } else if keys.contains(.command) {
+            ui.addPick(id, model: model)
+        } else if ui.picking || ui.selectedThread != id {
+            ui.picked = []
+            ui.selectedThread = id
+        } else {
+            withAnimation(Motion.move) { _ = ui.openStacks.insert(id) }
+        }
+    }
+
+    /// On a selected row the menu acts on the whole selection, on any other just on that row.
     @ViewBuilder
-    private func menu(for thread: ThreadSummary, acting threads: [ThreadSummary]) -> some View {
-        Button(thread.inInbox ? "Mark Done" : "Move to Inbox") {
-            ui.act({ $0.inInbox ? .archive : .unarchive }, on: threads, model: model)
-        }
-        Button(threads.allSatisfy(\.starred) ? "Unstar" : "Star") {
-            let star = !threads.allSatisfy(\.starred)
-            ui.act({ _ in star ? .star : .unstar }, on: threads, model: model)
-        }
-        Button(threads.contains(where: \.unread) ? "Mark Read" : "Mark Unread") {
-            let read = threads.contains(where: \.unread)
-            ui.act({ _ in read ? .read : .unread }, on: threads, model: model)
-        }
+    private func menu(for thread: ThreadSummary, acting row: [ThreadSummary]) -> some View {
+        let selected = ui.picked.contains(thread.id)
+        let threads = selected ? ui.pickedThreads(model) : row
+        Button(threads.contains(where: \.inInbox) ? "Mark Done" : "Move to Inbox") { ui.done(threads, model: model) }
+        Button(threads.allSatisfy(\.starred) ? "Unstar" : "Star") { ui.toggleStar(threads, model: model) }
+        Button(threads.contains(where: \.unread) ? "Mark Read" : "Mark Unread") { ui.toggleRead(threads, model: model) }
         Menu("Snooze") {
             ForEach(Snooze.options()) { option in
                 Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: threads, model: model) }
             }
         }
-        if threads.count > 1 {
+        Divider()
+        Button(selected ? "Deselect" : "Select") { ui.togglePick(thread.id, model: model) }
+        if row.count > 1 {
             Button("Open Stack") { withAnimation(Motion.move) { _ = ui.openStacks.insert(thread.id) } }
         }
-        Divider()
-        Button("Reply") { ui.reply(thread.id, all: false, model: model) }
-        Button("Reply All") { ui.reply(thread.id, all: true, model: model) }
-        Button("Forward") { ui.forward(thread.id, model: model) }
+        if !selected {
+            Divider()
+            Button("Reply") { ui.reply(thread.id, all: false, model: model) }
+            Button("Reply All") { ui.reply(thread.id, all: true, model: model) }
+            Button("Forward") { ui.forward(thread.id, model: model) }
+        }
     }
 
     /// On a Mac something is always open: keep the selection on a thread that's in the list.
     private func keepSelection() {
         if let id = ui.selectedThread, threads.contains(where: { $0.id == id }) { return }
         ui.selectedThread = threads.first?.id
+    }
+}
+
+/// Clicks on a stack's row. Only stacks have this: a tap gesture on a row takes clicks on its text
+/// away from the list, so on any other row they'd select nothing.
+private struct StackClick: ViewModifier {
+    let on: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if on { content.contentShape(.rect).onTapGesture(perform: action) } else { content }
     }
 }
 
@@ -279,9 +308,19 @@ struct MacThreadRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
+            // Selected with others, the row has a check where the unread dot goes.
             Circle()
-                .fill(unread ? Color.accentColor : Color.clear)
+                .fill(unread && !picked ? Color.accentColor : Color.clear)
                 .frame(width: 7, height: 7)
+                .overlay {
+                    if picked {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.primary)
+                            .fixedSize()
+                            .accessibilityLabel("Selected")
+                    }
+                }
                 .padding(.top, 6)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -326,6 +365,18 @@ struct MacThreadRow: View {
             }
         }
         .padding(.vertical, 4)
+        // While several are selected, the highlight shows those, so where J and K are needs its own mark.
+        .overlay {
+            if ui.picking, ui.selectedThread == thread.id {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.primary.opacity(0.3))
+                    .padding(.horizontal, -5)
+            }
+        }
+    }
+
+    private var picked: Bool {
+        stack.isEmpty ? ui.picked.contains(thread.id) : stack.contains { ui.picked.contains($0.id) }
     }
 
     /// How many emails this row stands for when it's drawn as a stack: the threads in a stack
