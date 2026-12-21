@@ -1,0 +1,101 @@
+import type { Split, SplitTab } from "../shared/types";
+import type { Db } from "./db";
+
+// The split inbox: tabs the person defines, each one the inbox threads that carry any of its labels.
+// A thread shows in the first split it matches, so every inbox thread is in exactly one tab, and
+// "Other" holds the ones that match none. Splits are settings, not mailbox changes: no label moves.
+
+const KEY = "splits";
+export const OTHER = "other";
+const MAX_SPLITS = 8;
+const MAX_LABELS = 10;
+
+/** The inbox itself, as `MAILBOX_WHERE.inbox` in db.ts. */
+const INBOX = "in_inbox = 1";
+
+export async function getSplits(db: Db): Promise<Split[]> {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(KEY).first<{ value: string }>();
+  try {
+    const parsed = row ? (JSON.parse(row.value) as Split[]) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export class SplitError extends Error {}
+
+/** Checks what the apps send and stores it in order. Labels must be ones Tern knows about. */
+export async function saveSplits(db: Db, input: unknown): Promise<Split[]> {
+  if (!Array.isArray(input)) throw new SplitError("Send splits as a list.");
+  if (input.length > MAX_SPLITS) throw new SplitError(`Tern keeps up to ${MAX_SPLITS} splits.`);
+  const { results } = await db.prepare("SELECT id FROM labels").all<{ id: string }>();
+  const known = new Set(results.map((r) => r.id));
+  known.delete("INBOX");
+  const seen = new Set<string>();
+  const splits: Split[] = input.map((raw: Partial<Split>) => {
+    const name = String(raw?.name ?? "").trim().slice(0, 40);
+    if (!name) throw new SplitError("Every split needs a name.");
+    const labels = [...new Set(Array.isArray(raw.labels) ? raw.labels.map(String) : [])];
+    if (!labels.length) throw new SplitError(`Pick at least one label for “${name}”.`);
+    if (labels.length > MAX_LABELS) throw new SplitError(`“${name}” can use up to ${MAX_LABELS} labels.`);
+    const unknown = labels.find((l) => !known.has(l));
+    if (unknown) throw new SplitError(`Tern doesn't know the label ${unknown}.`);
+    let id = typeof raw.id === "string" && /^[a-z0-9-]{1,40}$/.test(raw.id) && raw.id !== OTHER ? raw.id : crypto.randomUUID().slice(0, 8);
+    while (seen.has(id)) id = crypto.randomUUID().slice(0, 8);
+    seen.add(id);
+    return { id, name, labels };
+  });
+  await db
+    .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    .bind(KEY, JSON.stringify(splits))
+    .run();
+  return splits;
+}
+
+/** SQL that matches a thread carrying any of these labels, with its binds. */
+function anyLabel(labels: string[]): { sql: string; binds: string[] } {
+  return {
+    sql: `(${labels.map(() => "label_ids LIKE ?").join(" OR ")})`,
+    binds: labels.map((l) => `%${JSON.stringify(l)}%`),
+  };
+}
+
+/**
+ * The WHERE clause for one tab: `id` is a split's id or "other". Null when there's no such split.
+ * A split takes the inbox threads that match it and none of the splits before it.
+ */
+export function splitWhere(splits: Split[], id: string): { sql: string; binds: string[] } | null {
+  const at = id === OTHER ? splits.length : splits.findIndex((s) => s.id === id);
+  if (at < 0) return null;
+  const parts = [INBOX];
+  const binds: string[] = [];
+  if (at < splits.length) {
+    const match = anyLabel(splits[at]!.labels);
+    parts.push(match.sql);
+    binds.push(...match.binds);
+  }
+  for (const earlier of splits.slice(0, at)) {
+    const skip = anyLabel(earlier.labels);
+    parts.push(`NOT ${skip.sql}`);
+    binds.push(...skip.binds);
+  }
+  return { sql: parts.join(" AND "), binds };
+}
+
+/** The tabs as the apps show them, each with its counts. None until the person adds a split. */
+export async function listSplitTabs(db: Db): Promise<SplitTab[]> {
+  const splits = await getSplits(db);
+  if (!splits.length) return [];
+  const tabs = [...splits, { id: OTHER, name: "Other", labels: [] }];
+  return Promise.all(
+    tabs.map(async (s) => {
+      const where = splitWhere(splits, s.id)!;
+      const r = await db
+        .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(unread), 0) AS u FROM threads WHERE ${where.sql}`)
+        .bind(...where.binds)
+        .first<{ n: number; u: number }>();
+      return { ...s, count: Number(r?.n ?? 0), unread: Number(r?.u ?? 0) };
+    }),
+  );
+}

@@ -15,8 +15,11 @@ final class MacUI {
     /// What's in the toolbar's search field.
     var query = ""
     var paletteOpen = false
-    /// Whether the sidebar shows. ⌃⌘S and ⌘K's Toggle sidebar both change it.
-    var columns: NavigationSplitViewVisibility = .all
+    /// Whether the sidebar shows. ⌃⌘S and ⌘K's Toggle sidebar both change it. It starts hidden, since
+    /// the inbox's tabs do its job, and Tern remembers when you show it.
+    var columns: NavigationSplitViewVisibility = UserDefaults.standard.bool(forKey: "sidebarShown") ? .all : .doubleColumn {
+        didSet { UserDefaults.standard.set(columns != .doubleColumn && columns != .detailOnly, forKey: "sidebarShown") }
+    }
 
     static let mailboxes: [(id: String, name: String, icon: String)] = [
         ("inbox", "Inbox", "tray"),

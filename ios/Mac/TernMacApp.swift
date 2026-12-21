@@ -44,6 +44,13 @@ struct TernMacApp: App {
                     .keyboardShortcut("2")
                 Button("Starred") { ui.choose("starred", model: model) }
                     .keyboardShortcut("3")
+                // With the sidebar hidden, the rest of the mailboxes are here.
+                Button("Snoozed") { ui.choose("snoozed", model: model) }
+                    .keyboardShortcut("4")
+                Button("Sent") { ui.choose("sent", model: model) }
+                    .keyboardShortcut("5")
+                Button("All Mail") { ui.choose("all", model: model) }
+                    .keyboardShortcut("6")
             }
         }
 

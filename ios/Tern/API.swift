@@ -114,6 +114,19 @@ struct API {
 
     func labels() async throws -> [MailLabel] { try await call("/api/labels") }
 
+    /// The split inbox's tabs, each with its counts. Empty until the person adds a split.
+    func splits() async throws -> [SplitTab] { try await call("/api/splits") }
+
+    /// Replaces the splits, in order. A split without an id gets one from the server.
+    func saveSplits(_ splits: [SplitDraft]) async throws -> [SplitTab] {
+        let body: [[String: Any]] = splits.map { d in
+            var item: [String: Any] = ["name": d.name, "labels": d.labels]
+            if let id = d.serverId { item["id"] = id }
+            return item
+        }
+        return try await call("/api/splits", method: "PUT", json: ["splits": body])
+    }
+
     func threads(mailbox: String, query: String? = nil) async throws -> [ThreadSummary] {
         var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }

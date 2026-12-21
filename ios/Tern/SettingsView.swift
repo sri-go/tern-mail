@@ -55,6 +55,16 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        SplitsEditor()
+                    } label: {
+                        LabeledContent("Inbox splits", value: splitsSummary)
+                    }
+                } footer: {
+                    Text("Split the inbox into tabs by label, like Important or Newsletters.")
+                }
+
                 if let on = model.readStatusOn {
                     Section {
                         Toggle("Read status", isOn: Binding(
@@ -117,6 +127,11 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var splitsSummary: String {
+        let n = model.splits.filter { !$0.isOther }.count
+        return n == 0 ? "Off" : "\(n)"
     }
 
     private func sorterFooter(_ sorter: SorterStatus) -> String {

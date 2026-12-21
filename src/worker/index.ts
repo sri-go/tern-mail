@@ -14,6 +14,7 @@ import { handleRpc } from "./mcp";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
+import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { syncGmail } from "./sync";
 
 type App = AppEnv;
@@ -145,6 +146,19 @@ app.post("/api/threads/:id/actions", async (c) => {
 });
 
 app.get("/api/sections", async (c) => c.json(await listSections(db(c.env))));
+
+app.get("/api/splits", async (c) => c.json(await listSplitTabs(db(c.env))));
+
+app.put("/api/splits", async (c) => {
+  const body = await c.req.json<{ splits?: unknown }>().catch(() => ({}) as { splits?: unknown });
+  try {
+    await saveSplits(db(c.env), body.splits);
+  } catch (err) {
+    if (err instanceof SplitError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
+  return c.json(await listSplitTabs(db(c.env)));
+});
 
 app.get("/api/labels", async (c) => c.json(await listLabels(db(c.env))));
 
