@@ -31,16 +31,31 @@ struct MailHTMLView: View {
     /// in at its real size instead of popping in and jumping to its height.
     @State private var height: CGFloat?
     @State private var painted = false
+    /// The page the web view shows, built off the main thread once per email and theme.
+    @State private var page: MailHTML.Page?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        // In dark mode, mostly-text email turns dark too; designed email keeps its own colors.
-        let dark = scheme == .dark && !MailHTML.isDesigned(html)
-        MailWebView(document: MailHTML.document(html, dark: dark), dark: dark, api: api, height: $height, painted: $painted)
-            .frame(maxWidth: .infinity)
-            .frame(height: height ?? 80)
-            .opacity(painted ? 1 : 0)
-            .animation(.easeOut(duration: 0.2), value: painted)
+        let darkMode = scheme == .dark
+        Group {
+            if let page {
+                MailWebView(document: page.document, dark: page.dark, api: api, height: $height, painted: $painted)
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height ?? 80)
+        .opacity(painted ? 1 : 0)
+        .animation(.easeOut(duration: 0.2), value: painted)
+        .task(id: darkMode) {
+            if let hit = MailHTML.cachedPage(html, darkMode: darkMode) {
+                page = hit
+                return
+            }
+            let html = html
+            page = await Task.detached(priority: .userInitiated) { MailHTML.page(html, darkMode: darkMode) }.value
+        }
     }
 }
 
@@ -58,9 +73,66 @@ struct LoadingIndicator: View {
     }
 }
 
-enum MailHTML {
+/// Turns an email's HTML into the page the web view shows. Pure string work, safe off the main
+/// thread; each regex is compiled once.
+nonisolated enum MailHTML {
     /// The private scheme the web view uses for images; MailImageLoader answers it.
     static let imageScheme = "tern-img"
+
+    /// One email's page, and whether it was set dark.
+    struct Page: Sendable, Equatable {
+        let document: String
+        let dark: Bool
+    }
+
+    private final class PageBox {
+        let page: Page
+        init(_ page: Page) { self.page = page }
+    }
+
+    /// Built pages, so redraws, reopening an email and the other open message cards don't redo
+    /// the regex passes. NSCache is thread-safe; the cost is the HTML's size.
+    nonisolated(unsafe) private static let pages: NSCache<NSString, PageBox> = {
+        let cache = NSCache<NSString, PageBox>()
+        cache.totalCostLimit = 24 << 20
+        return cache
+    }()
+
+    private static func key(_ html: String, _ darkMode: Bool) -> NSString { ((darkMode ? "d" : "l") + html) as NSString }
+
+    static func cachedPage(_ html: String, darkMode: Bool) -> Page? {
+        pages.object(forKey: key(html, darkMode))?.page
+    }
+
+    /// The page for this email: in dark mode, mostly-text email turns dark too; designed email
+    /// keeps its own colors.
+    static func page(_ html: String, darkMode: Bool) -> Page {
+        if let hit = cachedPage(html, darkMode: darkMode) { return hit }
+        let dark = darkMode && !isDesigned(html)
+        let page = Page(document: document(html, dark: dark), dark: dark)
+        pages.setObject(PageBox(page), forKey: key(html, darkMode), cost: html.utf16.count * 4)
+        return page
+    }
+
+    private static func regex(_ pattern: String) -> NSRegularExpression {
+        // The patterns are fixed, so a bad one is a programming error caught on first use.
+        try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    private static let backgroundImage = regex(#"background-image\s*:|\sbackground\s*=\s*["']|background\s*:[^;"'}]*url\("#)
+    private static let bgcolor = regex(#"\bbgcolor\s*=\s*["']?([^"'\s>]+)"#)
+    private static let blockBackground = regex(#"<(?:body|table|thead|tbody|tr|td|th|div|center|section|header|footer|main)\b[^>]*?\sstyle\s*=\s*(?:"[^"]*?|'[^']*?)\bbackground(?:-color)?\s*:\s*([^;"'!]+)"#)
+    private static let styleSheet = regex(#"<style\b[^>]*>([\s\S]*?)</style>"#)
+    private static let sheetBackground = regex(#"\bbackground(?:-color)?\s*:\s*([^;}!]+)"#)
+    private static let tinyImage = regex(#"<img\b(?=[^>]*\bwidth\s*=\s*["']?[01](?:px)?["'\s/>])(?=[^>]*\bheight\s*=\s*["']?[01](?:px)?["'\s/>])[^>]*>"#)
+    private static let ourPixel = regex(#"<img[^>]+/t/[0-9a-f]{32}\.gif[^>]*>"#)
+    private static let srcset = regex(#"\ssrcset\s*=\s*("[^"]*"|'[^']*')"#)
+    private static let sourceAttribute = regex(#"(\s(?:src|background)\s*=\s*)(["'])\s*((?:https?:)?//[^"']+?)\s*\2"#)
+    private static let cssURL = regex(#"(url\(\s*)(["']?)((?:https?:)?//[^"')\s]+)\2"#)
+
+    private static func removing(_ regex: NSRegularExpression, from text: String) -> String {
+        regex.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")
+    }
 
     /// The email wrapped in a page whose Content-Security-Policy allows inline styles and images
     /// through Tern's proxy only: no scripts, frames, forms, fonts or direct network requests.
@@ -94,28 +166,24 @@ enum MailHTML {
     /// light in dark mode, since recoloring them breaks the design. Pale panels, highlighted
     /// words and button links don't count; everything else can safely go dark.
     static func isDesigned(_ html: String) -> Bool {
-        if html.range(of: #"background-image\s*:|\sbackground\s*=\s*["']|background\s*:[^;"'}]*url\("#, options: [.regularExpression, .caseInsensitive]) != nil {
+        let ns = html as NSString
+        if backgroundImage.firstMatch(in: html, range: NSRange(location: 0, length: ns.length)) != nil {
             return true
         }
         // bgcolor only ever sits on the page and on table parts.
-        let found = values(in: html, #"\bbgcolor\s*=\s*["']?([^"'\s>]+)"#)
+        let found = values(in: html, bgcolor)
             // Inline styles on layout blocks.
-            + values(in: html, #"<(?:body|table|thead|tbody|tr|td|th|div|center|section|header|footer|main)\b[^>]*?\sstyle\s*=\s*(?:"[^"]*?|'[^']*?)\bbackground(?:-color)?\s*:\s*([^;"'!]+)"#)
+            + values(in: html, blockBackground)
             // Style sheets, whose rules may paint anything.
-            + styleSheets(html).flatMap { values(in: $0, #"\bbackground(?:-color)?\s*:\s*([^;}!]+)"#) }
+            + values(in: html, styleSheet).flatMap { values(in: $0, sheetBackground) }
         return found.contains { !isPale($0) }
     }
 
-    private static func values(in text: String, _ pattern: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+    private static func values(in text: String, _ regex: NSRegularExpression) -> [String] {
         let ns = text as NSString
         return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map {
             ns.substring(with: $0.range(at: 1)).trimmingCharacters(in: .whitespaces).lowercased()
         }
-    }
-
-    private static func styleSheets(_ html: String) -> [String] {
-        values(in: html, #"<style\b[^>]*>([\s\S]*?)</style>"#)
     }
 
     /// White, near-white tints and the like: backgrounds that read as "the page" and can go dark.
@@ -149,24 +217,16 @@ enum MailHTML {
     /// Drops 1×1 (or 0×0) images, which exist only to report that you opened the email, and Tern's
     /// own read-status pixel, which would count you reading your sent copy as the recipient opening it.
     static func withoutTrackingPixels(_ html: String) -> String {
-        let tiny = #"<img\b(?=[^>]*\bwidth\s*=\s*["']?[01](?:px)?["'\s/>])(?=[^>]*\bheight\s*=\s*["']?[01](?:px)?["'\s/>])[^>]*>"#
-        let ours = #"<img[^>]+/t/[0-9a-f]{32}\.gif[^>]*>"#
-        return html
-            .replacingOccurrences(of: tiny, with: "", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: ours, with: "", options: [.regularExpression, .caseInsensitive])
+        removing(ourPixel, from: removing(tinyImage, from: html))
     }
 
     /// Points every image and background at the private scheme, so the web view can't reach senders.
     /// srcset is dropped because a blocked srcset would hide the image instead of falling back to src.
     static func proxyingImages(_ html: String) -> String {
-        var s = html.replacingOccurrences(of: #"\ssrcset\s*=\s*("[^"]*"|'[^']*')"#, with: "", options: [.regularExpression, .caseInsensitive])
-        s = rewrite(s, pattern: #"(\s(?:src|background)\s*=\s*)(["'])\s*((?:https?:)?//[^"']+?)\s*\2"#)
-        s = rewrite(s, pattern: #"(url\(\s*)(["']?)((?:https?:)?//[^"')\s]+)\2"#)
-        return s
+        rewrite(rewrite(removing(srcset, from: html), sourceAttribute), cssURL)
     }
 
-    private static func rewrite(_ html: String, pattern: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return html }
+    private static func rewrite(_ html: String, _ regex: NSRegularExpression) -> String {
         let ns = html as NSString
         var out = ""
         var last = 0
