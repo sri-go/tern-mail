@@ -84,8 +84,9 @@ struct MacSidebar: View {
                 .badge(model.pendingCount)
                 .tag("review")
 
+            // Inbox has the tabs, and Starred and Snoozed are in the Go menu (⌘3, ⌘4) and ⌘K.
             Section("Mail") {
-                ForEach(MacUI.mailboxes, id: \.id) { box in
+                ForEach(MacUI.mailboxes.filter { !["inbox", "starred", "snoozed"].contains($0.id) }, id: \.id) { box in
                     Label(box.name, systemImage: box.icon)
                         .badge(count(box.id))
                         .tag(box.id)
