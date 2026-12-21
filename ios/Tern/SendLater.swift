@@ -64,7 +64,7 @@ extension AppModel {
 
     /// Undo on the bar, or Edit on a scheduled message: stops the send and opens it to write.
     func takeBack(_ id: Int) async {
-        withAnimation(Motion.move) { toast = nil }
+        withAnimation(Motion.bar) { toast = nil }
         do {
             reopened = ComposeContext(try await api.cancelSend(id))
         } catch {

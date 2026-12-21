@@ -249,16 +249,16 @@ final class MacUI {
         let list = visible(model)
         let conversation = MailStacks.oneSender(t)
         if characters == "\r", foldedStack(at: id, in: list) != nil || (conversation && !openStacks.contains(id)) {
-            withAnimation(Motion.move) { _ = openStacks.insert(id) }
+            openStacks.insert(id)
             return .handled
         }
         if characters == "\u{1B}", conversation, openStacks.contains(id) {
-            withAnimation(Motion.move) { _ = openStacks.remove(id) }
+            openStacks.remove(id)
             focusedMessage = nil
             return .handled
         }
         if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {
-            withAnimation(Motion.move) { _ = openStacks.remove(stack[0].id) }
+            openStacks.remove(stack[0].id)
             selectedThread = stack[0].id
             return .handled
         }

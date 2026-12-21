@@ -51,6 +51,7 @@ struct MacReadingPane: View {
                                 ZStack(alignment: .topLeading) {
                                     if open {
                                         MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
+                                            .environment(\.mailUnfolds, opened[message.id] == true)
                                             .transition(.opacity)
                                     } else {
                                         MacCollapsedMessage(message: message) { toggle(message, in: detail) }
@@ -68,7 +69,6 @@ struct MacReadingPane: View {
                         MacInlineReply(writer: reply)
                             .padding(.horizontal, 16)
                             .id("reply")
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -79,17 +79,15 @@ struct MacReadingPane: View {
             }
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(Motion.move, value: ui.inlineReply?.threadId)
-            .animation(Motion.move, value: ui.focusedMessage)
         }
         .onChange(of: ui.replyFocus) {
-            withAnimation(Motion.move) { scroller.scrollTo("reply", anchor: .bottom) }
+            scroller.scrollTo("reply", anchor: .bottom)
         }
         // Picking an email in an open conversation stack opens it here and folds the rest.
         .onChange(of: ui.focusedMessage) {
             opened = [:]
             if let id = ui.focusedMessage {
-                withAnimation(Motion.move) { scroller.scrollTo(id, anchor: .top) }
+                scroller.scrollTo(id, anchor: .top)
             }
         }
         }
@@ -209,7 +207,7 @@ struct MacCollapsedMessage: View {
             .padding(.vertical, 12)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(shrinks: false))
         .help("Show this email")
     }
 }
@@ -244,7 +242,7 @@ struct MacMessageCard: View {
                                 .frame(width: 20, height: 20)
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressStyle())
                         .help("Fold this email")
                         .accessibilityLabel("Fold this email")
                     }
