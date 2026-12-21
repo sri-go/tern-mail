@@ -66,15 +66,9 @@ jobs:
           shoot inbox ""
           shoot invoice "-startTab invoice"
           shoot forward "-startTab forward"
-          # After the forward, so its saved draft is there.
-          shoot review "-startTab review"
-          shoot scheduled "-startTab scheduled"
-          shoot undo "-startTab undo"
-          shoot inbox-dark "-snapshotDark YES"
           shoot conversation "-startTab conversation"
-          shoot conversation-dark "-startTab conversation -snapshotDark YES"
-          shoot update "-demoUpdateReady YES"
-          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          shoot palette "-startTab palette"
+          shoot problem "-startTab problem"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do

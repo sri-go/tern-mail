@@ -54,11 +54,11 @@ export function demoFile(messageId: string, partId: string): Uint8Array | null {
 const threads: DemoThread[] = [
   {
     id: "demo-dinner",
-    subject: "Dinner Thursday?",
-    labels: ["INBOX", "UNREAD", "IMPORTANT"],
+    subject: "Benachrichtigungseinstellungen für Paramètres de confidentialité et de sécurité 🦊",
+    labels: ["INBOX", "UNREAD", "Label_travel", "Label_receipts", "Label_hiring", "Label_a", "Label_b", "Label_c"],
     messages: [
       {
-        from: { name: "Maya Brooks", email: "maya@example.org" },
+        from: { name: "Aleksandra Wiśniewska-Kowalczyk, Platform Infrastructure", email: "bartholomew.fitzgerald.billing-notifications@northwind-industries-holdings.example.com" },
         ago: 0.4 * H,
         body: "Hey! Are you free Thursday for dinner? Thinking that new noodle place on 2nd Ave around 7:30. Let me know and I'll book it.",
       },
@@ -70,8 +70,8 @@ const threads: DemoThread[] = [
     labels: ["INBOX", "UNREAD"],
     messages: [
       {
-        from: { name: "Lumen Studio Billing", email: "billing@lumen-studio.example" },
-        ago: 1.5 * H,
+        from: { name: "Jo", email: "bartholomew.fitzgerald.billing-notifications@northwind-industries-holdings.finance.example.com" },
+        ago: 9500 * H,
         body: "Hi,\n\nYour invoice #1042 for $480.00 is ready. Payment is due by January 5.\n\nThanks for working with us,\nLumen Studio",
         attachments: [{ partId: "1", filename: "Invoice 1042.pdf", mimeType: "application/pdf", size: invoicePdf().length, contentId: null, inline: false }],
       },
@@ -138,7 +138,7 @@ const threads: DemoThread[] = [
         labels: ["SENT"],
       },
       {
-        from: { name: "Leo Martin", email: "leo@northpeak.example" },
+        from: { name: "Christopher Alexander Montgomery III of the Northwind Industries Holdings Platform Infrastructure Group", email: "leo@northpeak.example" },
         to: "You <you@example.com>",
         cc: "Ana Ruiz <ana@northpeak.example>",
         ago: 11 * H,
@@ -238,6 +238,9 @@ export async function seedDemo(db: Db) {
   await upsertLabel(db, { id: "Label_travel", name: "Travel", type: "user" });
   await upsertLabel(db, { id: "Label_receipts", name: "Receipts", type: "user" });
   await upsertLabel(db, { id: "Label_hiring", name: "Hiring", type: "user" });
+  await upsertLabel(db, { id: "Label_a", name: "Customer-feedback-from-enterprise-onboarding", type: "user" });
+  await upsertLabel(db, { id: "Label_b", name: "Clients/Northwind/Q3", type: "user" });
+  await upsertLabel(db, { id: "Label_c", name: "Zzz", type: "user" });
 
   const now = Date.now();
   for (const t of threads) {
