@@ -87,14 +87,14 @@ struct MacRootView: View {
         .task { await debugDemoSignIn(model) }
         .task { await macSnapshotIfAsked() }
         .task {
-            try? await Task.sleep(for: .seconds(7))
+            try? await Task.sleep(for: .seconds(5))
             var out = ""
-            func log(_ s: String) { out += "CHECK \(s) n=\(model.threads.count) first=\(model.threads.prefix(3).map(\.id)) sel=\(ui.selectedThread ?? "-") toast=\(model.toast?.text ?? "-") star=\(model.threads.first?.starred ?? false)\n" }
+            func log(_ s: String) { out += "CHECK \(s) n=\(model.threads.count) first=\(model.threads.prefix(3).map(\.id)) sel=\(ui.selectedThread ?? "-") toast=\(model.toast?.text ?? "-") star=\(model.threads.first?.starred ?? false)\n"; try? out.write(toFile: "/tmp/tern-check.txt", atomically: true, encoding: .utf8) }
             log("start")
             let three = Array(model.threads.prefix(3))
             ui.act({ _ in .archive }, on: three, model: model); log("archive3 same frame")
             await model.undoToast(); log("undo while pending")
-            try? await Task.sleep(for: .seconds(4)); log("undo settled")
+            try? await Task.sleep(for: .seconds(3)); log("undo settled")
             ui.act(.archive, on: model.threads[0], model: model); log("archive1")
             try? await Task.sleep(for: .milliseconds(700)); let t = Task { await model.undoToast() }
             try? await Task.sleep(for: .milliseconds(100)); log("undo confirmed, before server"); await t.value
