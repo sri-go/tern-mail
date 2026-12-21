@@ -120,6 +120,26 @@ To build it yourself, open `ios/Tern.xcodeproj` in Xcode 26, pick the **TernMac*
 
 Or run `npm run mac`: it builds a Release copy, quits Tern, replaces `/Applications/Tern.app` and opens it, keeping your sign-in. If Xcode has your free Apple Development certificate (**Xcode → Settings → Accounts**), the script signs with it, so after you click **Always Allow** once, macOS stops asking for your keychain password after each build.
 
+### Updates
+
+Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed hourly and install updates in the background; **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from your Mac.
+
+Releases are signed with your Apple Development certificate, so they install on your own Macs; other Macs warn that the app isn't notarized. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
+
+One-time setup for the workflow. Run these yourself, so the secrets never pass through anyone else:
+
+1. Make the Sparkle key once: `ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account tern-mail` (after any Mac build). It keeps the private key in your login keychain; put a copy in 1Password, because losing it means no more updates for installed copies.
+2. In **Keychain Access → My Certificates**, export **Apple Development: …** as a `.p12` with a password.
+3. Add the three repository secrets (`gh secret set` reads each from stdin, so nothing is echoed):
+
+```bash
+base64 -i ~/Desktop/cert.p12 | gh secret set MAC_CERT_P12
+gh secret set MAC_CERT_PASSWORD
+ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account tern-mail -x /tmp/sparkle.key && gh secret set SPARKLE_PRIVATE_KEY < /tmp/sparkle.key && rm /tmp/sparkle.key
+```
+
+Then delete the `.p12`. Until the secrets exist, the workflow skips with a notice instead of failing.
+
 ## How it fits together
 
 ```

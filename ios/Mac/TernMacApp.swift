@@ -6,6 +6,7 @@ import SwiftUI
 struct TernMacApp: App {
     @State private var model = AppModel()
     @State private var ui = MacUI()
+    @StateObject private var updater = MacUpdater()
 
     var body: some Scene {
         WindowGroup("Tern", id: "main") {
@@ -18,6 +19,9 @@ struct TernMacApp: App {
         .commands {
             // View → Show/Hide Sidebar, on ⌃⌘S like Mail and Finder.
             SidebarCommands()
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updater: updater)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Message") { ui.compose = ComposeContext() }
                     .keyboardShortcut("n")

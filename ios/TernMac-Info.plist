@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Sparkle: where Tern for Mac looks for updates (published by scripts/release-mac.sh). -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/sri-go/tern-mail/releases/latest/download/appcast.xml</string>
+	<!-- Only updates signed with the matching private key are installed. -->
+	<key>SUPublicEDKey</key>
+	<string>3Ce97vwSu0NsnGyRfeycxxRZfV+mGxDqe73aEP93KUA=</string>
+	<!-- Check hourly and install updates in the background, without asking first. -->
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>3600</integer>
+</dict>
+</plist>

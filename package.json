@@ -12,7 +12,8 @@
     "deploy": "wrangler d1 migrations apply tern --remote && wrangler deploy",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit",
     "test": "vitest run",
-    "mac": "sh scripts/install-mac.sh"
+    "mac": "sh scripts/install-mac.sh",
+    "release": "sh scripts/release-mac.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

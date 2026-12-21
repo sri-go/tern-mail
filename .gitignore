@@ -7,3 +7,4 @@ dist
 xcuserdata/
 *.xcuserstate
 DerivedData/
+ios/build/
