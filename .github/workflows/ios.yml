@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -33,47 +33,35 @@ jobs:
           xcrun simctl boot "$UDID"
       - name: Build for the simulator
         run: |
-          git fetch -q --depth 1 origin main
-          git worktree add -q ../base FETCH_HEAD
-          for d in . ../base; do
-            (cd $d && xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
-              -configuration Debug CODE_SIGNING_ALLOWED=NO build > build.log 2>&1; grep -E "error:|BUILD" build.log)
-          done
-          grep -q "BUILD SUCCEEDED" build.log && grep -q "BUILD SUCCEEDED" ../base/build.log
+          set -o pipefail
+          xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
       - name: Screenshots in the simulator
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -x
-          set +x
-          PR=$(find ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
-          BASE=$(find ../base/ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          APP=$(find ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
+          xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
+          xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
-          size() { xcrun simctl io "$UDID" screenshot "$1" >/dev/null 2>&1; stat -f %z "$1"; }
           shoot() {
-            xcrun simctl terminate "$UDID" dev.tern.mail.ios 2>/dev/null || true
-            PID=$(xcrun simctl launch "$UDID" dev.tern.mail.ios -demoSignIn YES $2 | sed 's/.*: //')
+            xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
+            xcrun simctl launch "$UDID" dev.tern.mail.ios -demoSignIn YES $2
             sleep 12
-            N=$(size shots/a.png)
-            echo "PROBE $WHO round=$R $1 at12=$N load=$(sysctl -n vm.loadavg) ps=$(ps -o %cpu=,stat=,time= -p $PID)"
-            if [ "$N" -lt 200000 ]; then
-              sample $PID 2 -file s.txt >/dev/null 2>&1 || true
-              echo "PROBE-STACK $WHO $R $1"; sed -n '/Call graph/,/Total number/p' s.txt | head -70
-              for t in 1 2 3; do sleep 8; echo "PROBE-LATER $WHO $R $1 +$t bytes=$(size shots/b.png) ps=$(ps -o %cpu=,stat=,time= -p $PID)"; done
-            fi
+            xcrun simctl io "$UDID" screenshot "shots/$1.png"
           }
-          for R in 1 2 3 4; do
-            for WHO in $([ $((R % 2)) = 1 ] && echo BASE PR || echo PR BASE); do
-              xcrun simctl install "$UDID" "${!WHO}"
-              xcrun simctl ui "$UDID" appearance light
-              shoot inbox ""
-              shoot review "-startTab review"
-              shoot settings "-startTab settings"
-              shoot search "-startTab search"
-              xcrun simctl ui "$UDID" appearance dark
-              shoot inbox-dark ""
-            done
+          xcrun simctl ui "$UDID" appearance light
+          shoot inbox ""
+          shoot review "-startTab review"
+          shoot settings "-startTab settings"
+          shoot search "-startTab search"
+          xcrun simctl ui "$UDID" appearance dark
+          shoot inbox-dark ""
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
