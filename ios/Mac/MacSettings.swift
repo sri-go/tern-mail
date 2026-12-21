@@ -7,11 +7,8 @@ struct MacSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var newToken: String?
     @State private var editingSplits = false
-<<<<<<< HEAD
     @State private var signature = RichTextControl()
-=======
     @State private var confirmRotate = false
->>>>>>> origin/main
 
     var body: some View {
         Form {

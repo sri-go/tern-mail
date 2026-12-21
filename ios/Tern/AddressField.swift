@@ -80,6 +80,8 @@ struct AddressField<Trailing: View>: View {
     let label: String
     @Binding var text: String
     let writer: DraftWriter
+    /// Takes the cursor when it comes on screen.
+    var startsFocused = false
     /// Goes at the end of the line, such as the button that adds Bcc.
     @ViewBuilder let trailing: Trailing
     @State private var choice = 0
@@ -126,6 +128,7 @@ struct AddressField<Trailing: View>: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .onSubmit { accept(matches) }
+                .onAppear { if startsFocused { focused = true } }
             trailing
         }
         ForEach(matches) { contact in
@@ -197,8 +200,8 @@ struct AddressField<Trailing: View>: View {
 }
 
 extension AddressField where Trailing == EmptyView {
-    init(label: String, text: Binding<String>, writer: DraftWriter) {
-        self.init(label: label, text: text, writer: writer) { EmptyView() }
+    init(label: String, text: Binding<String>, writer: DraftWriter, startsFocused: Bool = false) {
+        self.init(label: label, text: text, writer: writer, startsFocused: startsFocused) { EmptyView() }
     }
 }
 
@@ -223,6 +226,8 @@ struct ContactLabel: View {
 /// To, Cc, Bcc and Subject. Bcc stays out of the way until you ask for it or it has someone in it.
 struct RecipientFields: View {
     @Bindable var writer: DraftWriter
+    /// On the phone, whether the cursor starts in To.
+    var startsInTo = false
     @State private var addingBcc = false
 
     var body: some View {
@@ -255,7 +260,7 @@ struct RecipientFields: View {
             }
         }
         #else
-        AddressField(label: "To", text: $writer.fields.to, writer: writer)
+        AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo)
         AddressField(label: "Cc", text: $writer.fields.cc, writer: writer) {
             if !bcc { bccButton }
         }
