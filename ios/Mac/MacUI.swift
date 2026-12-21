@@ -49,7 +49,7 @@ final class MacUI {
     /// Whether the sidebar shows. ⌘B and ⌘K's Toggle sidebar both change it. It starts hidden, since
     /// the inbox's tabs do its job, and Tern remembers when you show it.
     var columns: NavigationSplitViewVisibility = UserDefaults.standard.bool(forKey: "sidebarShown") ? .all : .doubleColumn {
-        didSet { NSLog("DBG columns \(oldValue) -> \(columns)"); UserDefaults.standard.set(columns != .doubleColumn && columns != .detailOnly, forKey: "sidebarShown") }
+        didSet { UserDefaults.standard.set(columns != .doubleColumn && columns != .detailOnly, forKey: "sidebarShown") }
     }
 
     static let mailboxes: [(id: String, name: String, icon: String)] = [

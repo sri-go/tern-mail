@@ -22,7 +22,7 @@ struct MacHoverSidebar: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             // Wider than the panel while it's out, so grazing its border doesn't close it.
-            HoverArea(onChange: hover)
+            HoverArea(sidebarHidden: ui.columns != .all, onChange: hover)
                 .frame(width: shown ? Self.width + 28 : Self.edge)
             if shown {
                 panel.transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
@@ -51,7 +51,6 @@ struct MacHoverSidebar: View {
 
     /// Waits a moment both ways: passing over the edge shouldn't open it, nor a slip close it.
     private func hover(_ inside: Bool) {
-        NSLog("DBG hover inside=\(inside) shown=\(shown) available=\(available) active=\(windowActive) columns=\(ui.columns)")
         pending?.cancel()
         guard inside != shown else { return }
         pending = Task {
@@ -64,20 +63,30 @@ struct MacHoverSidebar: View {
     }
 
     private func show(_ visible: Bool) {
-        NSLog("DBG show \(visible)")
         withAnimation(.smooth(duration: 0.2)) { shown = visible }
     }
 }
 
 /// Reports the pointer coming and going, and lets every click through to what's under it.
+///
+/// It also turns off macOS's own version of this. That one widens the split view under the pointer
+/// after a second, and through `columnVisibility` leaves the sidebar open for good.
 private struct HoverArea: NSViewRepresentable {
+    let sidebarHidden: Bool
     let onChange: (Bool) -> Void
 
     func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) { view.onChange = onChange }
+    func updateNSView(_ view: Area, context: Context) {
+        view.onChange = onChange
+        view.sidebarHidden = sidebarHidden
+        // After SwiftUI has finished with the split view in this update.
+        Task { view.holdSidebar() }
+    }
 
     final class Area: NSView {
         var onChange: (Bool) -> Void = { _ in }
+        var sidebarHidden = false
+        private weak var sidebar: NSSplitViewItem?
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -89,8 +98,25 @@ private struct HoverArea: NSViewRepresentable {
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func mouseEntered(with event: NSEvent) { report() }
+        override func mouseEntered(with event: NSEvent) {
+            holdSidebar()
+            report()
+        }
         override func mouseExited(with event: NSEvent) { report() }
+
+        /// macOS opens a hidden sidebar at the edge only if you could collapse it again. ⌘B and the
+        /// toolbar button open it either way.
+        func holdSidebar() {
+            if sidebar == nil, let content = window?.contentView { sidebar = Self.sidebar(in: content) }
+            guard let sidebar, sidebar.canCollapse == sidebarHidden else { return }
+            sidebar.canCollapse = !sidebarHidden
+        }
+
+        private static func sidebar(in view: NSView) -> NSSplitViewItem? {
+            if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController,
+               let item = controller.splitViewItems.first(where: { $0.behavior == .sidebar }) { return item }
+            return view.subviews.lazy.compactMap { sidebar(in: $0) }.first
+        }
 
         // Resizing the area sends stray events, so go by where the pointer is.
         private func report() {

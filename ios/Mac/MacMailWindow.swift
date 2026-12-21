@@ -73,7 +73,7 @@ struct MacMailWindow: View {
                 Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
             }
         }
-        .overlay(alignment: .leading) { SplitTrace().frame(width: 1, height: 1); if !UserDefaults.standard.bool(forKey: "hoverOff") { MacHoverSidebar() } }
+        .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
             if ui.paletteOpen { MacCommandPalette() }
