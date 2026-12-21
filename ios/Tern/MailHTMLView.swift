@@ -5,7 +5,7 @@ import WebKit
 struct MessageBodyView: View {
     @Environment(AppModel.self) private var model
     let message: Message
-    /// The HTML's corner radius; 0 where it runs to the edges of its card.
+    /// The HTML's corner radius; 0 where it runs edge to edge.
     var cornerRadius: CGFloat = 8
 
     var body: some View {
