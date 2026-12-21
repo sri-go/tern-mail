@@ -12,6 +12,11 @@ final class MacUI {
     var snoozing: ThreadSummary?
     var labels: [MailLabel] = []
     var searchResults: [ThreadSummary]?
+    /// What's in the toolbar's search field.
+    var query = ""
+    var paletteOpen = false
+    /// Whether the sidebar shows. ⌃⌘S and ⌘K's Toggle sidebar both change it.
+    var columns: NavigationSplitViewVisibility = .all
 
     static let mailboxes: [(id: String, name: String, icon: String)] = [
         ("inbox", "Inbox", "tray"),
@@ -66,6 +71,18 @@ final class MacUI {
             } else {
                 await model.select(mailbox: id)
             }
+        }
+    }
+
+    /// Searches all mail for what's in the search field and shows the matches in the list.
+    func runSearch(model: AppModel) {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        Task {
+            let found = await model.search(q)
+            selectedThread = nil
+            searchResults = found
+            if sidebar == "review" { sidebar = "inbox" }
         }
     }
 

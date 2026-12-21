@@ -4,11 +4,10 @@ import SwiftUI
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
-    @State private var query = ""
 
     var body: some View {
         @Bindable var ui = ui
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $ui.columns) {
             MacSidebar()
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
         } content: {
@@ -31,19 +30,10 @@ struct MacMailWindow: View {
                 ContentUnavailableView("No message selected", systemImage: "envelope")
             }
         }
-        .searchable(text: $query, placement: .toolbar, prompt: "Search mail")
-        .onSubmit(of: .search) {
-            let q = query.trimmingCharacters(in: .whitespaces)
-            guard !q.isEmpty else { return }
-            Task {
-                let found = await model.search(q)
-                ui.selectedThread = nil
-                ui.searchResults = found
-                if ui.sidebar == "review" { ui.sidebar = "inbox" }
-            }
-        }
-        .onChange(of: query) {
-            if query.isEmpty { ui.searchResults = nil }
+        .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
+        .onSubmit(of: .search) { ui.runSearch(model: model) }
+        .onChange(of: ui.query) {
+            if ui.query.isEmpty { ui.searchResults = nil }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -68,6 +58,9 @@ struct MacMailWindow: View {
             }
         }
         .overlay(alignment: .bottom) { MacToast() }
+        .overlay {
+            if ui.paletteOpen { MacCommandPalette() }
+        }
         .task { await loadLabels() }
         .onChange(of: model.sections) { Task { await loadLabels() } }
     }
@@ -177,6 +170,8 @@ struct MacThreadList: View {
             focused = true
         }
         .onChange(of: threads.map(\.id)) { keepSelection() }
+        // Give the keys back to the list when ⌘K closes.
+        .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
     }
 
     /// On a Mac something is always open: keep the selection on a thread that's in the list.
