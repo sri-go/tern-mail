@@ -43,7 +43,9 @@ export class GmailClient {
   constructor(
     private env: Env,
     private db: Db,
-    private fetchImpl: typeof fetch = fetch,
+    // Wrapped so `this.fetchImpl(...)` doesn't call the global fetch with the client as `this`:
+    // the Workers runtime rejects that with "Illegal invocation".
+    private fetchImpl: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
   private async accessToken(force = false): Promise<string> {

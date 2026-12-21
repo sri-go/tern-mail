@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/worker/db";
 import { getAccount, getThreadRow } from "../src/worker/db";
 import type { Env } from "../src/worker/env";
@@ -120,5 +120,20 @@ describe("syncGmail", () => {
     expect(t.snoozedUntil).toBeNull();
     expect(t.labels).not.toContain("Label_snooze");
     expect(gmail.calls).toContain("POST /gmail/v1/users/me/threads/a/modify");
+  });
+});
+
+describe("GmailClient's default fetch", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("calls the global fetch the way the Workers runtime requires", async () => {
+    // Workers throw "Illegal invocation" when fetch is called with another object as `this`.
+    const fake = fakeGmail({ threads: { a: gmailThread("a", ["INBOX"]) } });
+    vi.stubGlobal("fetch", function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return fake.impl(input, init);
+    });
+    const res = await syncGmail(env, db);
+    expect(res.fetched).toBe(1);
   });
 });
