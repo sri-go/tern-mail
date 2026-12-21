@@ -24,29 +24,19 @@ jobs:
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
-      # Swift files that haven't changed since this branch's last build come from here, not the compiler.
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ios/CompilationCache
-            ios/DerivedData/SourcePackages
-          key: mac-compile-${{ runner.arch }}-${{ github.run_id }}
-          restore-keys: mac-compile-${{ runner.arch }}-
       - name: Build the app (Debug, for screenshots)
         run: |
           set -o pipefail
-          xcodebuild -showBuildTimingSummary COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$PWD/ios/CompilationCache" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD|[Cc]ach(e|ing)|cacheable|^[A-Za-z]+ .*seconds" | cut -c1-300 || true
+          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
-      - name: Build the app to download (Release, Apple silicon and Intel)
+      - name: Start building the app to download (Release, Apple silicon and Intel)
+        # Runs alongside the screenshots, which mostly wait for the app to load.
         run: |
-          set -o pipefail
-          xcodebuild -showBuildTimingSummary COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$PWD/ios/CompilationCache" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee release.log | grep -E "error:|BUILD|cacheable|^[A-Za-z]+ .*seconds" | cut -c1-300 || true
-          grep -q "BUILD SUCCEEDED" release.log
-          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
-          ls -la Tern-mac.zip
+          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
+          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -87,6 +77,13 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
+      - name: Finish the app to download
+        run: |
+          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
+          grep -E "error:|BUILD" release.log || true
+          grep -q "BUILD SUCCEEDED" release.log
+          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
+          ls -la Tern-mac.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Tern-mac
