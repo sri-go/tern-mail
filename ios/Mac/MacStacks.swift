@@ -46,10 +46,16 @@ extension MacUI {
         return MailStacks.group(threads).first { $0.count > 1 && openStacks.contains($0[0].id) && $0.contains { $0.id == id } }
     }
 
-    /// The rows J and K move through: a folded stack is one stop, its newest email.
-    func stops(_ threads: [ThreadSummary]) -> [String] {
-        MailStacks.group(threads).flatMap { group in
-            group.count > 1 && !openStacks.contains(group[0].id) ? [group[0].id] : group.map(\.id)
+    /// The rows J and K move through: a folded stack is one stop, its newest email. In an open
+    /// conversation each email is a stop, "thread#message", newest first.
+    func stops(_ threads: [ThreadSummary], model: AppModel? = nil) -> [String] {
+        MailStacks.group(threads).flatMap { group -> [String] in
+            if group.count > 1 { return openStacks.contains(group[0].id) ? group.map(\.id) : [group[0].id] }
+            let id = group[0].id
+            if MailStacks.oneSender(group[0]), openStacks.contains(id), let detail = model?.cachedDetail(id) {
+                return detail.messages.reversed().map { "\(id)#\($0.id)" }
+            }
+            return [id]
         }
     }
 
@@ -130,11 +136,14 @@ struct PaperStack: ViewModifier {
 struct MacStackHeader: View {
     @Environment(MacUI.self) private var ui
     let threads: [ThreadSummary]
+    /// How many emails it holds, when that isn't one per thread (an open conversation).
+    var count: Int? = nil
 
     var body: some View {
         Button {
             withAnimation(.snappy) { _ = ui.openStacks.remove(threads[0].id) }
             ui.selectedThread = threads[0].id
+            ui.focusedMessage = nil
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.up")
@@ -143,7 +152,7 @@ struct MacStackHeader: View {
                 Text(threads[0].sender)
                     .fontWeight(.semibold)
                     .lineLimit(1)
-                Text("\(threads.count) emails")
+                Text("\(count ?? threads.count) emails")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
@@ -156,5 +165,75 @@ struct MacStackHeader: View {
         .buttonStyle(.plain)
         .help("Fold this stack (Esc)")
         .selectionDisabled()
+    }
+}
+
+/// An open conversation stack: its header, then one row per email, newest first. Picking a row
+/// opens that email in the reading pane with the others folded.
+struct MacConversationRows: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+    let thread: ThreadSummary
+    @State private var detail: ThreadDetail?
+
+    init(thread: ThreadSummary, cached: ThreadDetail?) {
+        self.thread = thread
+        _detail = State(initialValue: cached)
+    }
+
+    var body: some View {
+        MacStackHeader(threads: [thread], count: detail?.messages.count ?? thread.messageCount)
+            .task(id: thread.id) {
+                if let fresh = try? await model.detail(thread.id) { detail = fresh }
+            }
+        if let detail {
+            let newest = detail.messages.last?.id
+            ForEach(detail.messages.reversed()) { message in
+                let picked = ui.selectedThread == thread.id && (ui.focusedMessage ?? newest) == message.id
+                MacConversationMessageRow(message: message, picked: picked)
+                    .onTapGesture {
+                        ui.selectedThread = thread.id
+                        ui.focusedMessage = message.id
+                    }
+                    .selectionDisabled()
+            }
+        } else {
+            LoadingIndicator()
+                .frame(maxWidth: .infinity)
+                .selectionDisabled()
+        }
+    }
+}
+
+/// One email of an open conversation, drawn like a thread row inside its stack.
+struct MacConversationMessageRow: View {
+    let message: Message
+    let picked: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(message.sender)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(Fmt.short(message.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Text(message.subject.isEmpty ? "(no subject)" : message.subject)
+                .lineLimit(1)
+            Text(message.snippet)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(picked ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 6))
+        .contentShape(.rect)
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) {
+            Capsule().fill(Color(nsColor: .separatorColor)).frame(width: 2)
+        }
     }
 }
