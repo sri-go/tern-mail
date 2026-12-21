@@ -212,11 +212,13 @@ app.post("/api/drafts/:id/discard", async (c) => {
   return c.json({ ok: true });
 });
 
-// What the apps check every few seconds: when mail last changed, by sync or by an action.
+// What the apps check every few seconds: when sync last stored changed mail, and when the
+// last change was made. Kept apart so an app can skip reloading for its own change.
 app.get("/api/changes", async (c) => {
-  const synced = Number(await getSetting(db(c.env), MAIL_CHANGED_KEY)) || 0;
+  const syncedAt = Number(await getSetting(db(c.env), MAIL_CHANGED_KEY)) || 0;
   const acted = await db(c.env).prepare("SELECT MAX(created_at) AS t FROM actions").first<{ t: number | null }>();
-  return c.json({ changedAt: Math.max(synced, Number(acted?.t ?? 0)) });
+  const actedAt = Number(acted?.t ?? 0);
+  return c.json({ changedAt: Math.max(syncedAt, actedAt), syncedAt, actedAt });
 });
 
 app.post("/api/sync", async (c) => {

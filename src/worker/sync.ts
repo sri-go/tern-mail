@@ -2,7 +2,7 @@ import type { Db } from "./db";
 import { getAccount, getSetting, getThreadRow, getThreadRows, listLabels, setSetting, SNOOZE_LABEL_NAME, upsertLabel, upsertThread } from "./db";
 import type { Env } from "./env";
 import { GmailClient, GmailError } from "./gmail";
-import { parseGmailMessage } from "./mime";
+import { parseGmailMessage, type ParsedMessage } from "./mime";
 
 /**
  * Cloudflare limits how many outbound requests one Worker run can make, so sync works
@@ -53,14 +53,16 @@ export async function syncLabels(gmail: GmailClient, db: Db) {
 }
 
 /** Fetches one thread from Gmail and stores it, keeping a local snooze unless new mail arrived. */
-export async function refreshThread(gmail: GmailClient, db: Db, threadId: string) {
+/** Stores Gmail's copy of a thread. Returns whether anything stored changed, so a label change
+ * Tern already made (and applied locally) doesn't rewrite the thread or wake the apps again. */
+export async function refreshThread(gmail: GmailClient, db: Db, threadId: string): Promise<boolean> {
   let thread;
   try {
     thread = await gmail.getThread(threadId);
   } catch (err) {
     if (err instanceof GmailError && err.status === 404) {
-      await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
-      return;
+      const gone = await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
+      return (gone.meta?.changes ?? 1) > 0;
     }
     throw err;
   }
@@ -77,7 +79,21 @@ export async function refreshThread(gmail: GmailClient, db: Db, threadId: string
       for (const m of messages) m.labelIds = m.labelIds.filter((l) => l !== snoozeLabel.id);
     }
   }
+  if (existing && snoozedUntil === existing.snoozedUntil && (await unchanged(db, threadId, messages, existing.labels))) {
+    return false;
+  }
   await upsertThread(db, threadId, messages, snoozedUntil);
+  return true;
+}
+
+/** Same messages (Gmail never edits a message in place; a changed draft gets a new id) and the
+ * same thread labels as stored. */
+async function unchanged(db: Db, threadId: string, messages: ParsedMessage[], storedLabels: string[]) {
+  const labels = new Set(messages.flatMap((m) => m.labelIds));
+  if (labels.size !== new Set(storedLabels).size || storedLabels.some((l) => !labels.has(l))) return false;
+  const stored = await db.prepare("SELECT id FROM messages WHERE thread_id = ?").bind(threadId).all<{ id: string }>();
+  const ids = new Set(stored.results.map((r) => r.id));
+  return ids.size === messages.length && messages.every((m) => ids.has(m.id));
 }
 
 export interface SyncResult {
@@ -149,12 +165,14 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
 
     queue = [...new Set(queue)];
     const batch = queue.slice(0, THREADS_PER_RUN);
+    let changed = 0;
     for (let i = 0; i < batch.length; i += 5) {
-      await Promise.all(batch.slice(i, i + 5).map((id) => refreshThread(gmail, db, id)));
+      const results = await Promise.all(batch.slice(i, i + 5).map((id) => refreshThread(gmail, db, id)));
+      changed += results.filter(Boolean).length;
     }
     queue = queue.slice(batch.length);
     await writeQueue(db, queue);
-    if (batch.length) await setSetting(db, MAIL_CHANGED_KEY, String(Date.now()));
+    if (changed) await setSetting(db, MAIL_CHANGED_KEY, String(Date.now()));
     await db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL WHERE id = 1").bind(Date.now()).run();
     return { queued: queue.length - before + batch.length, fetched: batch.length, remaining: queue.length, fullResync };
   } catch (err) {

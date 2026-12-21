@@ -113,4 +113,14 @@ describe("GET /api/changes", () => {
     await call("/api/threads/demo-dinner/actions", { body: { action: "read" } });
     expect((await call<{ changedAt: number }>("/api/changes")).changedAt).toBeGreaterThan(before);
   });
+
+  it("reports an action apart from synced mail", async () => {
+    const { call } = await signedInApp();
+    const before = await call<{ syncedAt: number; actedAt: number }>("/api/changes");
+    await new Promise((r) => setTimeout(r, 5));
+    await call("/api/threads/demo-dinner/actions", { body: { action: "read" } });
+    const after = await call<{ syncedAt: number; actedAt: number }>("/api/changes");
+    expect(after.actedAt).toBeGreaterThan(before.actedAt);
+    expect(after.syncedAt).toBe(before.syncedAt);
+  });
 });
