@@ -38,6 +38,8 @@ final class AppModel {
     var threads: [ThreadSummary] = []
     /// Each split's last list, so switching tabs shows mail at once while the fresh list loads.
     @ObservationIgnored private var splitLists: [String: [ThreadSummary]] = [:]
+    /// Threads' full contents, so opening one shows it at once; each open still fetches it fresh.
+    @ObservationIgnored private var details: [String: ThreadDetail] = [:]
     var loading = false
     var drafts: [Draft] = []
     var agentActions: [ActionRecord] = []
@@ -80,6 +82,7 @@ final class AppModel {
         account = nil
         threads = []
         splitLists = [:]
+        details = [:]
         sections = []
         splits = []
         drafts = []
@@ -210,7 +213,22 @@ final class AppModel {
     }
 
     func detail(_ id: String) async throws -> ThreadDetail {
-        try await api.thread(id)
+        let fresh = try await api.thread(id)
+        details[id] = fresh
+        return fresh
+    }
+
+    func cachedDetail(_ id: String) -> ThreadDetail? { details[id] }
+
+    /// Fetches these threads ahead of time, skipping ones already held with all their messages.
+    func preloadDetails(_ threads: some Sequence<ThreadSummary>) async {
+        if details.count > 300 { details = [:] }
+        let api = self.api
+        let missing = threads.filter { details[$0.id]?.messages.count != $0.messageCount }.map(\.id)
+        await withTaskGroup(of: ThreadDetail?.self) { group in
+            for id in missing { group.addTask { try? await api.thread(id) } }
+            for await d in group { if let d { details[d.id] = d } }
+        }
     }
 
     // ---------- changing mail ----------
