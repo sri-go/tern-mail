@@ -1,0 +1,90 @@
+name: Worker
+
+# Checks the Worker on every change to it, and deploys each merge to main to Cloudflare: the
+# tests, then any new D1 migrations, then the Worker itself. Needs three repository secrets (see
+# README, "Deploy from GitHub"): CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and WRANGLER_CONFIG
+# (the Wrangler config of the Worker to deploy, which stays out of this public repository).
+# Without them the deploy skips instead of failing.
+#
+# Pull requests only ever run the tests. GitHub gives a fork's pull request no secrets, and the
+# deploy job runs on main alone; keep it that way (no `pull_request_target`).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/**"
+      - "migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "scripts/mask-worker-config.mjs"
+      - ".github/workflows/worker.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "test/**"
+      - "migrations/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+      - "scripts/mask-worker-config.mjs"
+      - ".github/workflows/worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One deploy at a time, in order; a newer merge waits for the one before it.
+    concurrency:
+      group: worker-deploy
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_CONFIG: ${{ secrets.WRANGLER_CONFIG }}
+      READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' && secrets.WRANGLER_CONFIG != '' }}
+    steps:
+      - name: Check for deploy secrets
+        if: env.READY != 'true'
+        run: echo "::notice::Deploy secrets aren't set, so the Worker wasn't deployed. See README, Deploy from GitHub."
+      - uses: actions/checkout@v4
+        if: env.READY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.READY == 'true'
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+        if: env.READY == 'true'
+      - name: Write the Worker's settings and hide them from this log
+        if: env.READY == 'true'
+        run: |
+          printf '%s' "$WRANGLER_CONFIG" > wrangler.deploy.jsonc
+          node scripts/mask-worker-config.mjs wrangler.deploy.jsonc
+      - name: Apply new database migrations
+        if: env.READY == 'true'
+        run: npx wrangler d1 migrations apply DB --remote -c wrangler.deploy.jsonc
+      - name: Deploy the Worker
+        if: env.READY == 'true'
+        run: npx wrangler deploy -c wrangler.deploy.jsonc
