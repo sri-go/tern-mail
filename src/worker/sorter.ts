@@ -6,6 +6,7 @@ import type { Db } from "./db";
 import { getMessages, getSetting, getThreadRow, setSetting } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
+import { exclusively } from "./lease";
 import * as mailbox from "./mailbox";
 import type { MailProvider } from "./provider";
 
@@ -231,37 +232,48 @@ export async function runSorter(
 ): Promise<SortRun> {
   const settings = await getSorterSettings(db);
   if (!settings.enabled) return { sorted: 0 };
-  const { results } = await db
-    .prepare(
-      "SELECT id FROM threads WHERE in_inbox = 1 AND sorted_at IS NULL AND last_message_at >= ? ORDER BY last_message_at DESC LIMIT ?",
-    )
-    .bind(settings.since, Math.min(Math.max(opts.limit ?? 10, 1), 50))
-    .all<{ id: string }>();
+  const unsorted = () =>
+    db
+      .prepare(
+        "SELECT id FROM threads WHERE in_inbox = 1 AND sorted_at IS NULL AND last_message_at >= ? ORDER BY last_message_at DESC LIMIT ?",
+      )
+      .bind(settings.since, Math.min(Math.max(opts.limit ?? 10, 1), 50))
+      .all<{ id: string }>();
   let sorted = 0;
   let stoppedBy: string | undefined;
-  for (const { id } of results) {
-    const thread = await getThreadRow(db, id);
-    if (!thread) continue;
-    let verdict = fromGmailTab(thread.labels);
-    if (!verdict && classifier) {
-      const messages = await getMessages(db, id);
-      const latest = [...messages].reverse().find((m) => m.fromEmail) ?? messages[messages.length - 1];
-      try {
-        verdict = await classifier.classify({
-          from: latest ? `${latest.fromName} <${latest.fromEmail}>` : thread.fromEmail,
-          subject: thread.subject,
-          text: latest?.bodyText || thread.snippet,
-          gmailTab: gmailTab(thread.labels),
-        });
-      } catch (err) {
-        // A bad key or a rate limit stops this run; the thread stays unsorted for the next one.
-        stoppedBy = describeError(err);
-        break;
+  // Usually there is nothing to sort, so a run only takes its turn when there is.
+  if ((await unsorted()).results.length) {
+    // One run sorts at a time: two at once would ask Claude about the same emails and file them twice.
+    const ran = await exclusively(db, "sort", async () => {
+      if (stoppedBy) return;
+      // Read the list again inside the turn: another run may have sorted these meanwhile.
+      const { results } = await unsorted();
+      for (const { id } of results) {
+        const thread = await getThreadRow(db, id);
+        if (!thread) continue;
+        let verdict = fromGmailTab(thread.labels);
+        if (!verdict && classifier) {
+          const messages = await getMessages(db, id);
+          const latest = [...messages].reverse().find((m) => m.fromEmail) ?? messages[messages.length - 1];
+          try {
+            verdict = await classifier.classify({
+              from: latest ? `${latest.fromName} <${latest.fromEmail}>` : thread.fromEmail,
+              subject: thread.subject,
+              text: latest?.bodyText || thread.snippet,
+              gmailTab: gmailTab(thread.labels),
+            });
+          } catch (err) {
+            // A bad key or a rate limit stops this run; the thread stays unsorted for the next one.
+            stoppedBy = describeError(err);
+            break;
+          }
+        }
+        if (verdict) await file(db, provider, id, verdict, settings.archiveNoise);
+        await db.prepare("UPDATE threads SET sorted_at = ? WHERE id = ?").bind(Date.now(), id).run();
+        sorted++;
       }
-    }
-    if (verdict) await file(db, provider, id, verdict, settings.archiveNoise);
-    await db.prepare("UPDATE threads SET sorted_at = ? WHERE id = ?").bind(Date.now(), id).run();
-    sorted++;
+    });
+    if (!ran) return { sorted: 0 };
   }
   await setSetting(db, "sorter_last_run", String(Date.now()));
   await setSetting(db, "sorter_error", stoppedBy ?? "");

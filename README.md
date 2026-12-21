@@ -59,7 +59,7 @@ In `wrangler.jsonc`, set `ALLOWED_EMAIL` to your Gmail address and keep `DEMO_MO
 npm run deploy
 ```
 
-A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
+A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Only one sync runs at a time: a push or refresh that arrives while one is running is picked up by that run when it finishes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
 
 ### Instant mail (optional)
 
@@ -164,6 +164,7 @@ src/worker/   the Cloudflare Worker
   mailbox.ts    every change to the mailbox, logged with actor, reason and its undo
   mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
   sync.ts       Gmail sync through the History API, in batches
+  lease.ts      one sync (and one sorter run) at a time; a second caller is picked up by the first
   sorter.ts     the built-in sorter: Gmail's tabs, then Claude
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
