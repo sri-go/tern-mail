@@ -153,11 +153,15 @@ export async function getThreadRow(db: Db, id: string): Promise<ThreadSummary | 
   return r ? rowToThread(r) : null;
 }
 
-/** The stored threads among these ids, in no particular order. */
+/** The stored threads among these ids, in no particular order. D1 binds at most 100 values a query. */
 export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummary[]> {
-  if (!ids.length) return [];
-  const { results } = await db.prepare(`SELECT * FROM threads WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
-  return results.map(rowToThread);
+  const found: ThreadSummary[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { results } = await db.prepare(`SELECT * FROM threads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all();
+    found.push(...results.map(rowToThread));
+  }
+  return found;
 }
 
 export async function getMessages(db: Db, threadId: string): Promise<Message[]> {

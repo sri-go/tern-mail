@@ -3,7 +3,7 @@ import type { Db } from "../src/worker/db";
 import { getAccount, getThreadRow } from "../src/worker/db";
 import type { Env } from "../src/worker/env";
 import { GmailClient } from "../src/worker/gmail";
-import { syncGmail, THREADS_PER_RUN } from "../src/worker/sync";
+import { PRIORITY_QUERY, RECENT_QUERY, refreshThread, syncGmail, THREADS_PER_RUN } from "../src/worker/sync";
 import { fakeGmail, gmailThread } from "./fake-gmail";
 import { makeDb } from "./sqlite-db";
 
@@ -85,5 +85,36 @@ describe("GmailClient's default fetch", () => {
     });
     const res = await syncGmail(env, db);
     expect(res.fetched).toBe(1);
+  });
+});
+
+describe("syncGmail's inbox and starred coverage", () => {
+  it("queues every inbox and starred thread before recent mail", async () => {
+    const recent = Array.from({ length: 60 }, (_, i) => `r${i}`);
+    const kept = ["inbox-old", "starred-old"];
+    const threads = Object.fromEntries([...recent, ...kept].map((id) => [id, gmailThread(id, id === "inbox-old" ? ["INBOX"] : ["STARRED"])]));
+    const client = new GmailClient(env, db, fakeGmail({ threads, search: { [PRIORITY_QUERY]: kept, [RECENT_QUERY]: recent } }).impl);
+
+    await syncGmail(env, db, client);
+    expect((await getThreadRow(db, "inbox-old"))!.inInbox).toBe(true);
+    expect((await getThreadRow(db, "starred-old"))!.starred).toBe(true);
+  });
+
+  it("catches up an account that synced before, once", async () => {
+    const state = {
+      threads: { a: gmailThread("a", ["INBOX"]), missed: gmailThread("missed", ["STARRED"]) },
+      search: { [PRIORITY_QUERY]: ["a", "missed"] } as Record<string, string[]>,
+    };
+    const gmail = fakeGmail(state);
+    const client = new GmailClient(env, db, gmail.impl);
+    await refreshThread(client, db, "a");
+    await db.prepare("UPDATE account SET history_id = '100'").run();
+
+    await syncGmail(env, db, client);
+    expect((await getThreadRow(db, "missed"))!.starred).toBe(true);
+
+    gmail.calls.length = 0;
+    await syncGmail(env, db, client);
+    expect(gmail.calls).not.toContain("GET /gmail/v1/users/me/threads");
   });
 });
