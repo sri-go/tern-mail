@@ -121,13 +121,14 @@ struct SplitsEditor: View {
     @State private var labels: [MailLabel] = []
     @State private var problem: String?
     @State private var saving = false
+    @State private var loaded = false
 
     var body: some View {
         Form {
             Section {
-                ForEach($drafts) { $draft in
+                ForEach(drafts) { draft in
                     NavigationLink {
-                        SplitDetail(draft: $draft, labels: labels) {
+                        SplitDetail(draft: binding(draft), labels: labels) {
                             drafts.removeAll { $0.id == draft.id }
                         }
                     } label: {
@@ -171,9 +172,23 @@ struct SplitsEditor: View {
             }
         }
         .task {
+            // Runs again each time a split's screen closes; only the first time sets up the list.
+            guard !loaded else { return }
+            loaded = true
             drafts = model.splits.filter { !$0.isOther }.map { SplitDraft(serverId: $0.id, name: $0.name, labels: $0.labels) }
             labels = (try? await model.api.labels()) ?? []
         }
+    }
+
+    /// A split's binding by id, not by position, so it stays safe while the list changes under it
+    /// (a delete, a move) and the split's screen is still on its way out.
+    private func binding(_ draft: SplitDraft) -> Binding<SplitDraft> {
+        Binding(
+            get: { drafts.first { $0.id == draft.id } ?? draft },
+            set: { new in
+                if let i = drafts.firstIndex(where: { $0.id == draft.id }) { drafts[i] = new }
+            }
+        )
     }
 
     private func summary(_ draft: SplitDraft) -> String {
