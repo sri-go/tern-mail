@@ -51,6 +51,7 @@ struct MacHoverSidebar: View {
 
     /// Waits a moment both ways: passing over the edge shouldn't open it, nor a slip close it.
     private func hover(_ inside: Bool) {
+        NSLog("DBG hover inside=\(inside) shown=\(shown) available=\(available) active=\(windowActive) columns=\(ui.columns)")
         pending?.cancel()
         guard inside != shown else { return }
         pending = Task {
@@ -63,6 +64,7 @@ struct MacHoverSidebar: View {
     }
 
     private func show(_ visible: Bool) {
+        NSLog("DBG show \(visible)")
         withAnimation(.smooth(duration: 0.2)) { shown = visible }
     }
 }

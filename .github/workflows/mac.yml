@@ -26,15 +26,6 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
-      - name: Build the app to download (Release, Apple silicon and Intel)
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee release.log | grep -E "error:|BUILD" || true
-          grep -q "BUILD SUCCEEDED" release.log
-          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
-          ls -la Tern-mac.zip
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -61,16 +52,7 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot inbox ""
-          shoot invoice "-startTab invoice"
-          shoot forward "-startTab forward"
           # After the forward, so its saved draft is there.
-          shoot review "-startTab review"
-          shoot scheduled "-startTab scheduled"
-          shoot undo "-startTab undo"
-          shoot inbox-dark "-snapshotDark YES"
-          shoot update "-demoUpdateReady YES"
-          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           # The hidden sidebar, with a real pointer: rest on the left edge, pick All mail, press J, move away.
           cat > pointer.swift <<'SWIFT'
           import CoreGraphics
@@ -93,25 +75,25 @@ jobs:
           }
           SWIFT
           swiftc pointer.swift -o pointer
+          for off in YES NO; do
           security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO
+          ./pointer move 500 400
+          open -n --stderr "$PWD/err-$off.log" ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -hoverOff $off -SUEnableAutomaticChecks NO
           sleep 12
           osascript -e 'tell application "System Events" to tell process "Tern" to get {position, size} of window 1' || true
-          ./pointer move 500 400; sleep 1; screencapture -x shots/screen-hover-1-before.png
-          ./pointer move 5 400; sleep 1; screencapture -x shots/screen-hover-2-edge.png
-          ./pointer click 90 299; sleep 2; screencapture -x shots/screen-hover-3-all-mail.png
-          ./pointer key 38; sleep 1; ./pointer move 500 400; sleep 1; screencapture -x shots/screen-hover-4-away.png
-          pkill -x Tern || true
+          ./pointer move 5 400
+          for i in 1 2 3 4; do screencapture -x shots/screen-hover-$off-1edge-$i.png; sleep 0.7; done
+          ./pointer move 500 400
+          for i in 1 2 3 4; do screencapture -x shots/screen-hover-$off-2away-$i.png; sleep 0.7; done
+          pkill -x Tern || true; sleep 1
+          echo "== $off"; grep DBG err-$off.log | cut -c1-300 || true
+          done
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tern-mac
-          path: Tern-mac.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
