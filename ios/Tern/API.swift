@@ -139,10 +139,19 @@ struct API {
         return try await call("/api/threads", query: items)
     }
 
-    func thread(_ id: String) async throws -> ThreadDetail { try await call("/api/threads/\(Self.path(id))") }
+    func thread(_ id: String) async throws -> ThreadDetail {
+        var d: ThreadDetail = try await call("/api/threads/\(Self.path(id))")
+        guard let m = d.messages.last else { return d }
+        d.messages = (1...3).map { n in
+            Message(id: "\(m.id)-\(n)", threadId: m.threadId, fromName: m.fromName, fromEmail: m.fromEmail, to: m.to, cc: m.cc, replyTo: m.replyTo, subject: m.subject, date: m.date, snippet: m.snippet, bodyText: m.bodyText, bodyHtml: "<h2>HTML email \(n)</h2><table bgcolor='#ddeeff' width='100%'><tr><td>Cell<br>two<br>three</td></tr></table><p>Paragraph of text.</p><p>LAST LINE</p>", readStatus: nil)
+        }
+        return d
+    }
 
     func act(_ id: String, _ action: ThreadAction) async throws -> ActResult {
-        try await call("/api/threads/\(Self.path(id))/actions", method: "POST", json: action.payload)
+        try await Task.sleep(for: .milliseconds(400))
+        if case .star = action { throw APIError(message: "refused", status: 500) }
+        return ActResult(actionId: 1, changed: true, thread: nil)
     }
 
     func replyInfo(_ id: String, all: Bool) async throws -> ReplyInfo {
@@ -170,7 +179,7 @@ struct API {
         try await call("/api/actions", query: actor.map { [URLQueryItem(name: "actor", value: $0)] } ?? [])
     }
 
-    func undo(_ actionId: Int) async throws { let _: Empty = try await call("/api/actions/\(actionId)/undo", method: "POST") }
+    func undo(_ actionId: Int) async throws { try await Task.sleep(for: .milliseconds(400)) }
 
     func drafts() async throws -> [Draft] { try await call("/api/drafts") }
 

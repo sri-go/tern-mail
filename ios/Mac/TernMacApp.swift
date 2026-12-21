@@ -86,6 +86,25 @@ struct MacRootView: View {
         .animation(Motion.move, value: model.signedIn)
         .task { await debugDemoSignIn(model) }
         .task { await macSnapshotIfAsked() }
+        .task {
+            try? await Task.sleep(for: .seconds(7))
+            var out = ""
+            func log(_ s: String) { out += "CHECK \(s) n=\(model.threads.count) first=\(model.threads.prefix(3).map(\.id)) sel=\(ui.selectedThread ?? "-") toast=\(model.toast?.text ?? "-") star=\(model.threads.first?.starred ?? false)\n" }
+            log("start")
+            let three = Array(model.threads.prefix(3))
+            ui.act({ _ in .archive }, on: three, model: model); log("archive3 same frame")
+            await model.undoToast(); log("undo while pending")
+            try? await Task.sleep(for: .seconds(4)); log("undo settled")
+            ui.act(.archive, on: model.threads[0], model: model); log("archive1")
+            try? await Task.sleep(for: .milliseconds(700)); let t = Task { await model.undoToast() }
+            try? await Task.sleep(for: .milliseconds(100)); log("undo confirmed, before server"); await t.value
+            ui.act(.star, on: model.threads[0], model: model); log("star, will be refused")
+            try? await Task.sleep(for: .seconds(1)); log("after refusal")
+            ui.choose("starred", model: model); log("choose starred, uncached loading=\(model.loading)")
+            try? await Task.sleep(for: .seconds(1)); log("starred loaded loading=\(model.loading)")
+            ui.choose("inbox", model: model); log("back to inbox, cached loading=\(model.loading)")
+            try? out.write(toFile: "/tmp/tern-check.txt", atomically: true, encoding: .utf8)
+        }
     }
 }
 
