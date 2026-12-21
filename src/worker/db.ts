@@ -1,5 +1,6 @@
 import type { ActionRecord, BaseMailbox, Draft, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
+import { CATEGORY_LABEL } from "./sorter";
 
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
 export interface Db {
@@ -262,7 +263,9 @@ export async function listSections(db: Db): Promise<Section[]> {
     { id: "inbox", name: "Inbox", count: await count(MAILBOX_WHERE.inbox) },
     { id: "starred", name: "Starred", count: await count(MAILBOX_WHERE.starred) },
   ];
-  const labels = (await listLabels(db)).filter((l) => l.type === "user" && !l.name.startsWith("Tern/"));
+  // Only the sorter's own labels: labels from other mail apps would crowd the sections.
+  const sorted = new Set<string>(Object.values(CATEGORY_LABEL));
+  const labels = (await listLabels(db)).filter((l) => l.type === "user" && sorted.has(l.name));
   const withCounts = await Promise.all(
     labels.map(async (l) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: await count(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`, `%${JSON.stringify(l.id)}%`) })),
   );

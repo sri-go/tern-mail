@@ -97,9 +97,9 @@ struct MacSidebar: View {
                 }
             }
 
-            if !ui.userLabels.isEmpty {
+            if !ui.sortedLabels.isEmpty {
                 Section("Sorted") {
-                    ForEach(ui.userLabels) { label in
+                    ForEach(ui.sortedLabels) { label in
                         Label(label.name, systemImage: icon(for: label.name))
                             .badge(count("label:\(label.id)"))
                             .tag("label:\(label.id)")

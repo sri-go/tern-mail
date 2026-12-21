@@ -151,4 +151,11 @@ describe("sections", () => {
     await mailbox.snooze(agent(), "demo-dinner", Date.now() + 60_000);
     expect((await listSections(db)).at(-1)).toMatchObject({ id: "snoozed", count: 1 });
   });
+
+  it("leaves out labels the sorter didn't make, even ones with mail", async () => {
+    const { listSections, upsertLabel } = await import("../src/worker/db");
+    await upsertLabel(db, { id: "Label_other", name: "[Superhuman]/AI/Marketing", type: "user" });
+    await db.prepare("UPDATE threads SET label_ids = ? WHERE id = ?").bind(JSON.stringify(["INBOX", "Label_other"]), "demo-dinner").run();
+    expect((await listSections(db)).map((s) => s.name)).not.toContain("[Superhuman]/AI/Marketing");
+  });
 });

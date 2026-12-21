@@ -26,6 +26,14 @@ final class MacUI {
         labels.filter { $0.type == "user" && !$0.name.hasPrefix("Tern/") }.sorted { $0.name < $1.name }
     }
 
+    /// The sorter's labels, in its own order. Labels from other mail apps stay on threads but
+    /// out of the sidebar.
+    static let sorterLabels = ["Needs reply", "Travel", "Receipts", "Newsletters", "Notifications", "Promos"]
+
+    var sortedLabels: [MailLabel] {
+        Self.sorterLabels.compactMap { name in userLabels.first { $0.name == name } }
+    }
+
     func labelName(_ id: String) -> String? {
         userLabels.first { $0.id == id }?.name
     }
