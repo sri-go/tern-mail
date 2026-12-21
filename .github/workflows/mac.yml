@@ -69,7 +69,7 @@ jobs:
           shoot inbox-dark "-snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
-          # The hidden sidebar, with a real pointer: rest on the left edge, pick Sent, press J, move away.
+          # The hidden sidebar, with a real pointer: rest on the left edge, pick All mail, press J, move away.
           cat > pointer.swift <<'SWIFT'
           import CoreGraphics
           import Foundation
@@ -92,12 +92,12 @@ jobs:
           SWIFT
           swiftc pointer.swift -o pointer
           security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO
+          open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO
           sleep 12
           osascript -e 'tell application "System Events" to tell process "Tern" to get {position, size} of window 1' || true
           ./pointer move 500 400; sleep 1; screencapture -x shots/screen-hover-1-before.png
           ./pointer move 5 400; sleep 1; screencapture -x shots/screen-hover-2-edge.png
-          ./pointer click 90 270; sleep 2; screencapture -x shots/screen-hover-3-sent.png
+          ./pointer click 90 299; sleep 2; screencapture -x shots/screen-hover-3-all-mail.png
           ./pointer key 38; sleep 1; ./pointer move 500 400; sleep 1; screencapture -x shots/screen-hover-4-away.png
           pkill -x Tern || true
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
