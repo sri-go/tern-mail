@@ -118,7 +118,9 @@ The sorter files into Gmail labels, so the same labels show in Gmail. Every chan
 
 Mail you send from Tern carries a hidden 1×1 image with its own address on your Worker (`/t/<token>.gif`). When a recipient's mail app loads it, the sent message shows "Opened" with the time and count. Turn it off in **Settings → Sent mail → Read status**; mail sent while it's off has no image.
 
-It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, a message to several people can't say who opened it, and looking at your own sent copy in Gmail counts too.
+It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, and a message to several people can't say who opened it.
+
+Your own views are left out where Tern can tell: the apps never load the image, and a load from a network the signed-in apps used in the last 24 hours isn't counted (so neither is someone on the same Wi-Fi). Looking at your sent copy in Gmail still counts, because Gmail loads images from Google's servers for you and recipients alike. Apple Mail's Mail Privacy Protection hides your address in the same way. The Worker keeps your apps' recent addresses for this and never stores recipients'.
 
 ## The iPhone app
 
