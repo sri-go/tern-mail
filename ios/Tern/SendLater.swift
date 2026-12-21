@@ -189,6 +189,8 @@ struct ScheduledRow: View {
                 Label("Scheduled message options", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
             }
+            .menuIndicator(.hidden)
+            .buttonStyle(.borderless)
             .fixedSize()
         }
         .padding(.vertical, 4)
