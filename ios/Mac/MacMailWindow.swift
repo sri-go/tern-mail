@@ -4,6 +4,7 @@ import SwiftUI
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
+    @EnvironmentObject private var updater: MacUpdater
 
     var body: some View {
         @Bindable var ui = ui
@@ -44,6 +45,14 @@ struct MacMailWindow: View {
                     Label("New Message", systemImage: "square.and.pencil")
                 }
                 .help("New message (C)")
+            }
+            // The sidebar has this at its foot; it starts hidden, so show it here then.
+            if ui.columns != .all, let relaunch = updater.relaunch {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Relaunch to update", action: relaunch)
+                        .disabled(ui.hasUnsentText)
+                        .help(ui.relaunchHelp)
+                }
             }
         }
         .sheet(item: $ui.compose) { writer in
@@ -103,6 +112,7 @@ struct MacSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) { MacRelaunchRow() }
     }
 
     private func count(_ id: String) -> Int {

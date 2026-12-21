@@ -67,6 +67,8 @@ jobs:
           # After the forward, so its saved draft is there.
           shoot review "-startTab review"
           shoot inbox-dark "-snapshotDark YES"
+          shoot update "-demoUpdateReady YES"
+          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do

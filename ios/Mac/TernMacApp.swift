@@ -29,7 +29,7 @@ struct TernMacApp: App {
                     .disabled(!model.signedIn || ui.compose != nil)
             }
             CommandGroup(after: .appInfo) {
-                CheckForUpdatesButton(updater: updater)
+                CheckForUpdatesButton(updater: updater, ui: ui)
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Message") { ui.write(model: model) }
