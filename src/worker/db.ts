@@ -274,21 +274,30 @@ export async function applyLabelsLocally(db: Db, threadId: string, add: string[]
  * mail, then Snoozed when anything is snoozed.
  */
 export async function listSections(db: Db): Promise<Section[]> {
-  const count = async (where: string, ...binds: unknown[]) =>
-    Number((await db.prepare(`SELECT COUNT(*) AS n FROM threads WHERE ${where}`).bind(...binds).first<{ n: number }>())?.n ?? 0);
-  const sections: Section[] = [
-    { id: "inbox", name: "Inbox", count: await count(MAILBOX_WHERE.inbox) },
-    { id: "starred", name: "Starred", count: await count(MAILBOX_WHERE.starred) },
-  ];
   // Only the sorter's own labels: labels from other mail apps would crowd the sections.
   const sorted = new Set<string>(Object.values(CATEGORY_LABEL));
   const labels = (await listLabels(db)).filter((l) => l.type === "user" && sorted.has(l.name));
-  const withCounts = await Promise.all(
-    labels.map(async (l) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: await count(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`, `%${JSON.stringify(l.id)}%`) })),
-  );
+  // Every count in one pass over the threads, instead of a query (and a scan) for each.
+  const sum = (where: string, as: string) => `COALESCE(SUM(CASE WHEN ${where} THEN 1 ELSE 0 END), 0) AS ${as}`;
+  const columns = [
+    sum(MAILBOX_WHERE.inbox, "inbox"),
+    sum(MAILBOX_WHERE.starred, "starred"),
+    sum(MAILBOX_WHERE.snoozed, "snoozed"),
+    ...labels.map((_, i) => sum(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`, `l${i}`)),
+  ];
+  const n =
+    (await db
+      .prepare(`SELECT ${columns.join(", ")} FROM threads`)
+      .bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`))
+      .first<Record<string, number>>()) ?? {};
+  const count = (key: string) => Number(n[key] ?? 0);
+  const sections: Section[] = [
+    { id: "inbox", name: "Inbox", count: count("inbox") },
+    { id: "starred", name: "Starred", count: count("starred") },
+  ];
+  const withCounts = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: count(`l${i}`) }));
   sections.push(...withCounts.filter((s) => s.count > 0).sort((a, b) => b.count - a.count).slice(0, 4));
-  const snoozed = await count(MAILBOX_WHERE.snoozed);
-  if (snoozed > 0) sections.push({ id: "snoozed", name: "Snoozed", count: snoozed });
+  if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", count: count("snoozed") });
   return sections;
 }
 

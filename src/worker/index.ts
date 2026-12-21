@@ -78,8 +78,11 @@ app.use("/api/*", async (c, next) => {
 });
 
 app.get("/api/me", async (c) => {
-  const account = await getAccount(db(c.env));
-  const pending = await db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending'").first<{ n: number }>();
+  const [account, pending, mcpTokenSet] = await Promise.all([
+    getAccount(db(c.env)),
+    db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending'").first<{ n: number }>(),
+    hasMcpToken(db(c.env)),
+  ]);
   const status: AccountStatus = {
     email: c.get("email"),
     demo: isDemo(c.env),
@@ -87,7 +90,7 @@ app.get("/api/me", async (c) => {
     lastSyncAt: account?.last_sync_at ?? null,
     lastSyncError: account?.last_sync_error ?? null,
     pendingDrafts: Number(pending?.n ?? 0),
-    mcpTokenSet: await hasMcpToken(db(c.env)),
+    mcpTokenSet,
   };
   return c.json(status);
 });

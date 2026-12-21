@@ -48,10 +48,23 @@ export class GmailClient {
     private fetchImpl: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
+  /** The current access token, kept for this client's life so a sync's dozens of Gmail calls
+   * don't each read the account row; one refresh is shared by calls made at the same time. */
+  private token?: { value: string; expiresAt: number };
+  private refreshing?: Promise<string>;
+
   private async accessToken(force = false): Promise<string> {
+    if (!force && this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
+    if (this.refreshing) return this.refreshing;
+    this.refreshing = this.loadToken(force).finally(() => (this.refreshing = undefined));
+    return this.refreshing;
+  }
+
+  private async loadToken(force: boolean): Promise<string> {
     const account = await getAccount(this.db);
     if (!account?.refresh_token) throw new GmailError("Gmail is not connected", 401);
     if (!force && account.access_token && (account.access_expires_at ?? 0) > Date.now() + 60_000) {
+      this.token = { value: account.access_token, expiresAt: account.access_expires_at ?? 0 };
       return account.access_token;
     }
     const res = await this.fetchImpl(TOKEN_URL, {
@@ -73,6 +86,7 @@ export class GmailClient {
       .prepare("UPDATE account SET access_token = ?, access_expires_at = ? WHERE id = 1")
       .bind(data.access_token, Date.now() + (data.expires_in ?? 3600) * 1000)
       .run();
+    this.token = { value: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 };
     return data.access_token;
   }
 
