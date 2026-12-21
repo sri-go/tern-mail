@@ -39,6 +39,13 @@ describe("the image proxy", () => {
     expect((await proxyImage("https://example.com/gone.png", upstream("", { "content-type": "image/png" }, 404).impl)).status).toBe(502);
   });
 
+  it("answers Tern's own read-status pixel without loading it, so you aren't counted", async () => {
+    const fake = upstream("GIF89a", { "content-type": "image/gif" });
+    const res = await proxyImage(`https://tern.test/t/${"a1".repeat(16)}.gif`, fake.impl);
+    expect(res.headers.get("content-type")).toBe("image/gif");
+    expect(fake.calls).toHaveLength(0);
+  });
+
   it("refuses images over the size cap", async () => {
     const res = await proxyImage("https://example.com/huge.png", upstream("", { "content-type": "image/png", "content-length": String(50 * 1024 * 1024) }).impl);
     expect(res.status).toBe(413);
