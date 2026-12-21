@@ -98,6 +98,8 @@ export function rowToDraft(r: Row, attachments: DraftAttachment[] = []): Draft {
     status: r.status as Draft["status"],
     forwardOfMessageId: r.forward_message_id == null ? null : String(r.forward_message_id),
     attachments,
+    sendAt: r.send_at == null ? null : Number(r.send_at),
+    sendError: r.send_error == null ? null : String(r.send_error),
   };
 }
 

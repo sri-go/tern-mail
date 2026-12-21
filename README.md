@@ -77,7 +77,7 @@ gh secret set WRANGLER_CONFIG < wrangler.personal.jsonc
 
 Set `WRANGLER_CONFIG` again whenever that file changes. CI logs of a public repository are public, so the workflow hides the config's values (`scripts/mask-worker-config.mjs`) before Wrangler prints them. Worker secrets such as `GOOGLE_CLIENT_ID` stay on the Worker and aren't touched by a deploy.
 
-A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Only one sync runs at a time: a push or refresh that arrives while one is running is picked up by that run when it finishes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
+A cron trigger syncs Gmail, sends scheduled mail and wakes snoozed threads every two minutes. Only one sync runs at a time: a push or refresh that arrives while one is running is picked up by that run when it finishes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
 
 ### Instant mail (optional)
 
@@ -124,6 +124,14 @@ Mail you send from Tern carries a hidden 1×1 image with its own address on your
 It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, and a message to several people can't say who opened it.
 
 Your own views are left out where Tern can tell: the apps never load the image, and a load from a network the signed-in apps used in the last 24 hours isn't counted (so neither is someone on the same Wi-Fi). Looking at your sent copy in Gmail still counts, because Gmail loads images from Google's servers for you and recipients alike. Apple Mail's Mail Privacy Protection hides your address in the same way. The Worker keeps your apps' recent addresses for this and never stores recipients'.
+
+## Undo Send and Send Later
+
+When you press Send, the Worker holds the message for a few seconds and the apps show **Undo**, which stops it and opens it again. Pick 5, 10 (the default) or 20 seconds, or turn it off, in **Settings → Undo send**.
+
+The clock beside Send picks a time instead. The Worker sends the message then, even if the apps are closed; it checks every two minutes, so a message can go out up to two minutes after its time. Messages that are waiting show in **Review → Scheduled**, where you can edit, send or cancel them.
+
+If a held or scheduled message can't be sent, for example because Google needs you to sign in again, it comes back to your drafts with the reason. If the connection drops while Gmail is taking it, Tern doesn't try again by itself, because it may have gone out: it asks you to check Sent first. Agents can't schedule, cancel or send anything.
 
 ## The iPhone app
 
@@ -186,6 +194,7 @@ src/worker/   the Cloudflare Worker
   sync.ts       Gmail sync through the History API, in batches
   lease.ts      one sync (and one sorter run) at a time; a second caller is picked up by the first
   sorter.ts     the built-in sorter: Gmail's tabs, then Claude
+  undosend.ts   the Undo Send setting
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
   mime.ts       reading Gmail messages and writing outgoing mail

@@ -20,6 +20,11 @@ struct MacReviewList: View {
                     ForEach(model.yourDrafts) { row($0) }
                 }
             }
+            if !model.scheduled.isEmpty {
+                Section("Scheduled") {
+                    ForEach(model.scheduled) { ScheduledRow(draft: $0) }
+                }
+            }
             Section("What agents did") {
                 if model.agentActions.isEmpty {
                     Text("Nothing yet.")
@@ -83,6 +88,7 @@ struct MacReviewList: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+            SendProblem(draft: draft)
         }
         .padding(.vertical, 4)
         .tag(draft.id)
@@ -124,6 +130,7 @@ struct MacDraftEditor: View {
                 Label(draft.reason, systemImage: "sparkles")
                     .foregroundStyle(.secondary)
             }
+            SendProblem(draft: draft)
             MacDraftForm(writer: writer)
             HStack {
                 Button("Discard", role: .destructive) {
@@ -178,11 +185,17 @@ struct MacDraftForm: View {
     }
 }
 
+/// Send, with Send Later beside it.
 struct MacSendButton: View {
     let writer: DraftWriter
     let sent: () -> Void
 
     var body: some View {
+        SendLaterMenu { date in
+            Task { if await writer.send(at: date) { sent() } }
+        }
+        .menuStyle(.borderlessButton)
+        .disabled(!writer.canSend)
         Button {
             Task { if await writer.send() { sent() } }
         } label: {
