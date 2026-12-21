@@ -257,8 +257,8 @@ struct MacMessageCard: View {
                 .contextMenu {
                     Button("Forward This Email") { ui.forward(message.threadId, messageId: message.id, model: model) }
                 }
-                if !message.to.isEmpty {
-                    Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
+                if let recipients = message.recipients {
+                    Text(recipients)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -306,10 +306,10 @@ struct MacDraftCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text(draft.to.isEmpty ? "No recipient yet" : "To \(draft.to)")
+            Text(draft.recipients)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(draft.body)
+            Text(draft.content.attributed)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             DraftExtras(draft: draft)
@@ -321,11 +321,11 @@ struct MacDraftCard: View {
                     BusyLabel(title: "Send", busy: sending)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(sending || draft.to.isEmpty)
+                .disabled(sending || !draft.hasRecipient)
 
                 SendLaterMenu { send(at: $0) }
                     .menuStyle(.borderlessButton)
-                    .disabled(sending || draft.to.isEmpty)
+                    .disabled(sending || !draft.hasRecipient)
 
                 Button("Edit") {
                     ui.compose = DraftWriter(ComposeContext(draft), model: model)
@@ -360,7 +360,7 @@ struct MacInlineReply: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Bindable var writer: DraftWriter
-    @FocusState private var focused: Bool
+    @State private var control = RichTextControl()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -369,13 +369,12 @@ struct MacInlineReply: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            TextEditor(text: $writer.fields.body)
-                .font(.body)
-                .scrollContentBackground(.hidden)
+            RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: ui.leaveReply)
+                // A text view keeps 5 points clear on each side; the lines around it don't.
+                .padding(.horizontal, -5)
                 .frame(minHeight: 110, maxHeight: 360)
-                .focused($focused)
-                .onExitCommand { ui.leaveReply() }
                 .disabled(writer.sending)
+            SignaturePreview(writer: writer)
             DraftFiles(writer: writer)
             if let error = writer.error {
                 Text(error)
@@ -389,6 +388,7 @@ struct MacInlineReply: View {
                     BusyLabel(title: "Send", busy: writer.sending)
                 }
                 .buttonStyle(.borderedProminent)
+                .fixedSize()
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!writer.canSend)
                 .help("Send (⌘Return)")
@@ -399,40 +399,49 @@ struct MacInlineReply: View {
 
                 MacAttachButton(writer: writer)
 
+                FormatMenu(control: control)
+                    .menuStyle(.borderlessButton)
+
                 Button(ui.inlineReplyAll ? "Reply to sender only" : "Reply all") {
                     if let id = writer.threadId { ui.reply(id, all: !ui.inlineReplyAll, model: model) }
                 }
                 .buttonStyle(.borderless)
+                .lineLimit(1)
 
-                Button("Open in window") {
+                Button("Open in window", systemImage: "macwindow") {
                     // The same draft moves to the window, so nothing is saved twice.
                     ui.inlineReply = nil
                     ui.compose = writer
                 }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
+                .help("Open in a window, to change who it's to")
 
-                Spacer()
-                Text("Esc to go back")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                // Only where there's room for it.
+                ViewThatFits(in: .horizontal) {
+                    Text("Esc to go back")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize()
+                    Color.clear.frame(width: 0, height: 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(16)
         .background(.background, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(control.focused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
         .macFileDrop(writer)
         .task(id: writer.id) { await writer.start() }
         // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.
         .task(id: ui.replyFocus) {
             try? await Task.sleep(for: .milliseconds(60))
-            focused = true
+            control.focus()
         }
     }
 
     private var recipients: String {
-        let fields = writer.fields
-        if fields.to.isEmpty { return "Reply" }
-        return fields.cc.isEmpty ? "To \(fields.to)" : "To \(fields.to), cc \(fields.cc)"
+        Recipients.line(to: writer.fields.to, cc: writer.fields.cc, bcc: writer.fields.bcc) ?? "Reply"
     }
 
     private func send(at: Date? = nil) {

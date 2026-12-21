@@ -77,7 +77,7 @@ struct MacReviewList: View {
             Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
                 .fontWeight(.medium)
                 .lineLimit(1)
-            Text(draft.to.isEmpty ? "No recipient yet" : "To \(draft.to)")
+            Text(draft.recipients)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -131,7 +131,7 @@ struct MacDraftEditor: View {
                     .foregroundStyle(.secondary)
             }
             SendProblem(draft: draft)
-            MacDraftForm(writer: writer)
+            MacDraftForm(writer: writer, onEscape: nil)
             HStack {
                 Button("Discard", role: .destructive) {
                     Task { await writer.discard() }
@@ -159,16 +159,24 @@ struct MacDraftEditor: View {
 /// The parts every full-size composer shares: who it's to, the text, its files and what went wrong.
 struct MacDraftForm: View {
     @Bindable var writer: DraftWriter
+    let onEscape: (() -> Void)?
+    @State private var control = RichTextControl()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            MacAddressFields(to: $writer.fields.to, cc: $writer.fields.cc, subject: $writer.fields.subject)
-            TextEditor(text: $writer.fields.body)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+            // Above the text, so the choices for an address drop down over it.
+            RecipientFields(writer: writer).zIndex(1)
+            VStack(alignment: .leading, spacing: 8) {
+                RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: onEscape)
+                    .frame(minHeight: 80)
+                SignaturePreview(writer: writer)
+                    .padding(.horizontal, 5)
+                Divider()
+                FormatBar(control: control)
+            }
+            .padding(8)
+            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
             if writer.forwardOf != nil {
                 Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
                     .font(.caption)
@@ -244,29 +252,6 @@ extension View {
     }
 }
 
-struct MacAddressFields: View {
-    @Binding var to: String
-    @Binding var cc: String
-    @Binding var subject: String
-
-    var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-            GridRow {
-                Text("To").foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-                TextField("name@example.com", text: $to).textFieldStyle(.roundedBorder)
-            }
-            GridRow {
-                Text("Cc").foregroundStyle(.secondary)
-                TextField("", text: $cc).textFieldStyle(.roundedBorder)
-            }
-            GridRow {
-                Text("Subject").foregroundStyle(.secondary)
-                TextField("", text: $subject).textFieldStyle(.roundedBorder)
-            }
-        }
-    }
-}
-
 /// Writing a new message, a reply or a forward. Closing it keeps what you wrote as a draft.
 struct MacComposer: View {
     @Environment(\.dismiss) private var dismiss
@@ -276,7 +261,7 @@ struct MacComposer: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(writer.title)
                 .font(.title3.weight(.semibold))
-            MacDraftForm(writer: writer)
+            MacDraftForm(writer: writer, onEscape: close)
             HStack {
                 Button("Discard", role: .destructive) {
                     Task {
@@ -286,7 +271,7 @@ struct MacComposer: View {
                 }
                 MacAttachButton(writer: writer)
                 Spacer()
-                Button("Close") { dismiss() }
+                Button("Close") { close() }
                     .keyboardShortcut(.cancelAction)
                     .help("Close and keep the draft (Esc)")
                 MacSendButton(writer: writer) { dismiss() }
@@ -294,9 +279,14 @@ struct MacComposer: View {
             .disabled(writer.sending)
         }
         .padding(20)
-        .frame(width: 640, height: 520)
+        .frame(width: 640, height: 560)
         .macFileDrop(writer)
         .task { await writer.start() }
         .onDisappear { writer.close() }
+    }
+
+    /// Esc first puts away the people being offered for an address.
+    private func close() {
+        if writer.completing { writer.completing = false } else { dismiss() }
     }
 }

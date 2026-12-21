@@ -249,6 +249,7 @@ export async function seedDemo(db: Db) {
       fromEmail: m.from.email,
       to: m.to ?? `${ME.name} <${ME.email}>`,
       cc: m.cc ?? "",
+      bcc: "",
       replyTo: "",
       subject: i === 0 ? t.subject : `Re: ${t.subject.replace(/^Re:\s*/i, "")}`,
       date: now - m.ago,

@@ -213,9 +213,15 @@ struct DraftFiles: View {
 
 /// Says that a draft carries more than its text shows.
 struct DraftExtras: View {
+    @Environment(AppModel.self) private var model
     let draft: Draft
 
     var body: some View {
+        if draft.signature == true, model.signature?.isBlank == false {
+            Label("Your signature goes below this", systemImage: "signature")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
         if draft.forwardOfMessageId != nil {
             Label("The forwarded email goes below this", systemImage: "arrowshape.turn.up.right")
                 .font(.caption)

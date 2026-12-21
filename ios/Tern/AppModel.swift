@@ -72,6 +72,11 @@ final class AppModel {
     /// A message just taken back, for the window to open in the composer.
     var reopened: ComposeContext?
     var undoSend: UndoSendSetting?
+    /// The people in your mail, those you write to most first, for completing addresses.
+    private(set) var contacts: [Contact] = []
+    @ObservationIgnored private var contactsLoaded = Date.distantPast
+    /// What goes below the mail you send. Nil until it loads.
+    private(set) var signature: RichText?
     var agentActions: [ActionRecord] = []
     let calendar = CalendarStore()
     var toast: Toast?
@@ -129,6 +134,9 @@ final class AppModel {
         scheduled = []
         reopened = nil
         agentActions = []
+        contacts = []
+        contactsLoaded = .distantPast
+        signature = nil
         calendar.clear()
     }
 
@@ -606,6 +614,8 @@ final class AppModel {
             if drafts != ds { withAnimation(Motion.move) { drafts = ds } }
             if agentActions != acts { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = acts } }
         }
+        // Drafts say when your signature goes below them.
+        if signature == nil { await loadWritingHelp() }
     }
 
     func discardDraft(_ id: Int) async {
@@ -645,6 +655,24 @@ final class AppModel {
     func replyContext(for threadId: String, all: Bool) async throws -> ComposeContext {
         let info = try await api.replyInfo(threadId, all: all)
         return ComposeContext(threadId: threadId, to: info.to, cc: info.cc, subject: info.subject)
+    }
+
+    /// What a composer needs besides the email itself. The people are fetched again now and then.
+    func loadWritingHelp() async {
+        if let latest = try? await api.signature(), signature != latest { signature = latest }
+        guard Date.now.timeIntervalSince(contactsLoaded) > 600 else { return }
+        contactsLoaded = .now
+        if let people = try? await api.contacts() { contacts = people } else { contactsLoaded = .distantPast }
+    }
+
+    /// Returns what went wrong, or nil once it's saved.
+    func setSignature(_ new: RichText) async -> String? {
+        do {
+            signature = try await api.setSignature(new)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     var sorter: SorterStatus?

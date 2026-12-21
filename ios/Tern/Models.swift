@@ -28,6 +28,8 @@ nonisolated struct Message: Codable, Identifiable, Hashable {
     var fromEmail: String
     var to: String
     var cc: String
+    /// Only on mail you sent.
+    var bcc: String?
     var replyTo: String
     var subject: String
     var date: Double
@@ -40,6 +42,7 @@ nonisolated struct Message: Codable, Identifiable, Hashable {
     var attachments: [MailAttachment]?
 
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
+    var recipients: String? { Recipients.line(to: to, cc: cc, bcc: bcc) }
 
     /// Whether the message has HTML for MessageBodyView to render.
     var hasHTML: Bool { bodyHtml.contains { !$0.isWhitespace } }
@@ -49,6 +52,15 @@ nonisolated struct Message: Codable, Identifiable, Hashable {
         let text = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { return text }
         return PlainText.fromHTML(bodyHtml)
+    }
+}
+
+nonisolated enum Recipients {
+    /// "To Ana, cc Leo, bcc Sam", or nil when there's nobody.
+    static func line(to: String, cc: String, bcc: String?) -> String? {
+        let parts = [("to", to), ("cc", cc), ("bcc", bcc ?? "")].filter { !$0.1.isEmpty }.map { "\($0.0) \($0.1)" }
+        guard let first = parts.first else { return nil }
+        return ([first.prefix(1).uppercased() + first.dropFirst()] + parts.dropFirst()).joined(separator: ", ")
     }
 }
 
@@ -122,8 +134,13 @@ nonisolated struct Draft: Codable, Identifiable, Hashable {
     var threadSubject: String?
     var to: String
     var cc: String
+    var bcc: String?
     var subject: String
     var body: String
+    /// The body's formatting. Nil from a server that doesn't have it yet.
+    var marks: [Mark]?
+    /// Whether your signature goes below it.
+    var signature: Bool?
     var reason: String
     var status: String
     /// Set while the server holds a message you've sent: when it goes out.
@@ -135,6 +152,11 @@ nonisolated struct Draft: Codable, Identifiable, Hashable {
 
     /// Written by you, and saved until you finish it, rather than by an agent.
     var isMine: Bool { createdBy == "human" }
+
+    var content: RichText { RichText(text: body, marks: marks ?? []) }
+    var hasRecipient: Bool { !(to + cc + (bcc ?? "")).isEmpty }
+    /// Everyone it goes to, so nobody is on it unseen.
+    var recipients: String { Recipients.line(to: to, cc: cc, bcc: bcc) ?? "No recipient yet" }
 }
 
 nonisolated struct ActionRecord: Codable, Identifiable, Hashable {

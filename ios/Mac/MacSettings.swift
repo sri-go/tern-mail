@@ -7,6 +7,7 @@ struct MacSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var newToken: String?
     @State private var editingSplits = false
+    @State private var signature = RichTextControl()
     @State private var confirmRotate = false
 
     var body: some View {
@@ -64,6 +65,15 @@ struct MacSettingsView: View {
                 NavigationStack { SplitsEditor() }
                     .environment(model)
                     .frame(width: 520, height: 560)
+            }
+
+            Section {
+                if model.signedIn { SignatureEditor(control: signature) }
+            } header: {
+                Text("Signature")
+            } footer: {
+                Text(SignatureEditor.help)
+                    .foregroundStyle(.secondary)
             }
 
             Section {

@@ -2,7 +2,7 @@ import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|settings|search` to open on another tab.
+/// and `-startTab review|settings|search|compose` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")
@@ -26,6 +26,27 @@ func debugDemoSignIn(_ model: AppModel) async {
         try await model.signIn(code: code, verifier: pkce.verifier)
     } catch {
         return
+    }
+    #endif
+}
+
+/// A message with a signature, Bcc and formatting, for the composer's screenshots.
+func debugCompose(_ model: AppModel, open: @escaping (DraftWriter) -> Void) {
+    #if DEBUG
+    Task {
+        _ = await model.setSignature(RichText(text: "Sam Rivera\nNorthpeak", marks: [Mark(start: 0, end: 10, style: .bold), Mark(start: 11, end: 20, style: .link, href: "https://northpeak.example")]))
+        let body = "Hi Ana,\n\nTwo things before Friday:\n• Send Leo the new estimates for the mobile work, with the extra week he asked about\n• Book the room\n\nThe plan is here."
+        func mark(_ text: String, _ style: Mark.Style, _ href: String? = nil) -> Mark {
+            let range = (body as NSString).range(of: text)
+            return Mark(start: range.location, end: NSMaxRange(range), style: style, href: href)
+        }
+        var context = ComposeContext()
+        context.to = "Ana Ruiz <ana@northpeak.example>"
+        context.bcc = "Leo Martin <leo@northpeak.example>"
+        context.subject = "Before Friday"
+        context.body = body
+        context.marks = [mark("before Friday", .bold), mark("new", .italic), mark("here", .link, "https://northpeak.example/plan")]
+        open(DraftWriter(context, model: model))
     }
     #endif
 }

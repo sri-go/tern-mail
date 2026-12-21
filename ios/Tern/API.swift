@@ -196,15 +196,15 @@ struct API {
 
     func draft(_ id: Int) async throws -> Draft { try await call("/api/drafts/\(id)") }
 
-    func createDraft(threadId: String?, forwardOf: String? = nil, to: String, cc: String, subject: String, body: String) async throws -> Draft {
-        var json: [String: Any] = ["to": to, "cc": cc, "subject": subject, "body": body]
+    func createDraft(threadId: String?, forwardOf: String? = nil, _ fields: DraftWriter.Fields) async throws -> Draft {
+        var json = fields.json
         if let threadId { json["threadId"] = threadId }
         if let forwardOf { json["forwardOf"] = forwardOf }
         return try await call("/api/drafts", method: "POST", json: json)
     }
 
-    func updateDraft(_ id: Int, to: String, cc: String, subject: String, body: String) async throws -> Draft {
-        try await call("/api/drafts/\(id)", method: "PATCH", json: ["to": to, "cc": cc, "subject": subject, "body": body])
+    func updateDraft(_ id: Int, _ fields: DraftWriter.Fields) async throws -> Draft {
+        try await call("/api/drafts/\(id)", method: "PATCH", json: fields.json)
     }
 
     /// Only a person can send. The server refuses this from agents, and agents have no way to call it.
@@ -287,6 +287,14 @@ struct API {
 
     func setUndoSend(_ seconds: Int) async throws -> UndoSendSetting {
         try await call("/api/undo-send", method: "POST", json: ["seconds": seconds])
+    }
+
+    func contacts() async throws -> [Contact] { try await call("/api/contacts") }
+
+    func signature() async throws -> RichText { try await call("/api/signature") }
+
+    func setSignature(_ signature: RichText) async throws -> RichText {
+        try await call("/api/signature", method: "PUT", json: ["text": signature.text, "marks": signature.marks.map(\.json)])
     }
 
     func rotateAgentToken() async throws -> String {

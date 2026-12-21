@@ -6,6 +6,7 @@ import readStatusMigration from "../migrations/0003_read_status.sql?raw";
 import attachmentsMigration from "../migrations/0004_attachments.sql?raw";
 import sendLaterMigration from "../migrations/0005_send_later.sql?raw";
 import ownAddressesMigration from "../migrations/0006_own_addresses.sql?raw";
+import composeMigration from "../migrations/0007_compose_basics.sql?raw";
 
 /** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
 export function makeDb(): Db {
@@ -17,6 +18,7 @@ export function makeDb(): Db {
   sqlite.exec(attachmentsMigration);
   sqlite.exec(sendLaterMigration);
   sqlite.exec(ownAddressesMigration);
+  sqlite.exec(composeMigration);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {
     const r = sqlite.prepare(sql).run(...(values as never[]));

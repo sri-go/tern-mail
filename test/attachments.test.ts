@@ -160,7 +160,7 @@ describe("forwarding", () => {
 
   it("keeps the original's HTML and styles, and drops Tern's own pixel", () => {
     const pixel = `<img src="https://t.test/t/${"a".repeat(32)}.gif" width="1">`;
-    const { html, body } = forwardBody("a < b", {
+    const { html, body } = forwardBody("a < b", "<div>a &lt; b</div>", {
       fromName: "Eve", fromEmail: "eve@x.example", to: "me@x.example", cc: "", subject: "<b>S</b>", date: 0, bodyText: "",
       bodyHtml: `<html><head><style>p{color:red}</style></head><body class="x"><p>Hi</p>${pixel}</body></html>`,
     });

@@ -10,8 +10,11 @@ struct ComposeContext {
     var forwardOf: String?
     var to = ""
     var cc = ""
+    var bcc = ""
     var subject = ""
     var body = ""
+    var marks: [Mark] = []
+    var signature = true
     var files: [DraftAttachment] = []
     /// Files to copy over from the email being forwarded. Nil when Tern couldn't list them.
     var filesToCopy: [MailAttachment]? = []
@@ -19,8 +22,8 @@ struct ComposeContext {
 
 extension ComposeContext {
     init(_ draft: Draft) {
-        self.init(threadId: draft.threadId, draftId: draft.id, forwardOf: draft.forwardOfMessageId, to: draft.to, cc: draft.cc,
-                  subject: draft.subject, body: draft.body, files: draft.attachments ?? [])
+        self.init(threadId: draft.threadId, draftId: draft.id, forwardOf: draft.forwardOfMessageId, to: draft.to, cc: draft.cc, bcc: draft.bcc ?? "",
+                  subject: draft.subject, body: draft.body, marks: draft.marks ?? [], signature: draft.signature ?? true, files: draft.attachments ?? [])
     }
 
     init(forwarding message: Message) {
@@ -38,8 +41,25 @@ final class DraftWriter: Identifiable {
     struct Fields: Equatable {
         var to = ""
         var cc = ""
+        var bcc = ""
         var subject = ""
         var body = ""
+        /// The body's formatting.
+        var marks: [Mark] = []
+        /// Whether your signature goes below it.
+        var signature = true
+
+        var content: RichText {
+            get { RichText(text: body, marks: marks) }
+            set { (body, marks) = (newValue.text, newValue.marks) }
+        }
+
+        var hasRecipient: Bool { [to, cc, bcc].contains { !Addresses.trimmed($0).isEmpty } }
+
+        var json: [String: Any] {
+            ["to": Addresses.trimmed(to), "cc": Addresses.trimmed(cc), "bcc": Addresses.trimmed(bcc), "subject": subject, "body": body,
+             "marks": marks.map(\.json), "signature": signature]
+        }
     }
 
     /// A file on its way up. It joins `files` once the server has all of it.
@@ -63,6 +83,8 @@ final class DraftWriter: Identifiable {
     private(set) var uploads: [Upload] = []
     private(set) var sending = false
     var error: String?
+    /// Whether an address field is offering people to pick from.
+    var completing = false
 
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private let filesToCopy: [MailAttachment]?
@@ -81,7 +103,8 @@ final class DraftWriter: Identifiable {
     private var jobs = 0
 
     init(_ context: ComposeContext, model: AppModel) {
-        let start = Fields(to: context.to, cc: context.cc, subject: context.subject, body: context.body)
+        let start = Fields(to: context.to, cc: context.cc, bcc: context.bcc, subject: context.subject, body: context.body,
+                           marks: context.marks, signature: context.signature)
         self.model = model
         threadId = context.threadId
         forwardOf = context.forwardOf
@@ -108,14 +131,15 @@ final class DraftWriter: Identifiable {
 
     var canSend: Bool {
         let something = !Self.blank(fields.body) || forwardOf != nil || !files.isEmpty || (threadId == nil && !Self.blank(fields.subject))
-        return !sending && !busy && !Self.blank(fields.to) && something
+        return !sending && !busy && fields.hasRecipient && something
     }
 
     private static func blank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Whether you've put anything in worth saving. A reply opened and left alone isn't a draft.
     private var worthKeeping: Bool {
-        if resumed || !Self.blank(fields.body) || files.contains(where: { !copied.contains($0.id) }) { return true }
+        // Nobody but you puts people in Bcc.
+        if resumed || !Self.blank(fields.body) || !Self.blank(fields.bcc) || files.contains(where: { !copied.contains($0.id) }) { return true }
         // A reply fills in its own recipients and subject, so those alone don't count.
         let addressed = threadId == nil || forwardOf != nil
         return addressed && (fields.to != initial.to || fields.cc != initial.cc || fields.subject != initial.subject)
@@ -127,10 +151,13 @@ final class DraftWriter: Identifiable {
     func start() async {
         guard !started else { return }
         started = true
+        Task { await model.loadWritingHelp() }
         if let draftId {
             // Another device may have carried on with it since this list was loaded.
             guard let fresh = try? await model.api.draft(draftId), fields == saved else { return }
-            let latest = Fields(to: fresh.to, cc: fresh.cc, subject: fresh.subject, body: fresh.body)
+            let context = ComposeContext(fresh)
+            let latest = Fields(to: context.to, cc: context.cc, bcc: context.bcc, subject: context.subject, body: context.body,
+                                marks: context.marks, signature: context.signature)
             saved = latest
             fields = latest
             if jobs == 0 { files = fresh.attachments ?? [] }
@@ -144,6 +171,12 @@ final class DraftWriter: Identifiable {
         fields.to = to
         fields.cc = cc
         fields.subject = subject
+    }
+
+    /// People who fit what's being typed in one address field, leaving out those already on the email.
+    func suggestions(for text: String, from contacts: [Contact], limit: Int) -> [Contact] {
+        let used = Set([fields.to, fields.cc, fields.bcc].flatMap(Addresses.emails))
+        return Addresses.matches(Addresses.typing(text), in: contacts, without: used, limit: limit)
     }
 
     // ---------- saving ----------
@@ -171,9 +204,9 @@ final class DraftWriter: Identifiable {
             let now = fields
             let draft: Draft
             if let draftId {
-                draft = try await model.api.updateDraft(draftId, to: now.to, cc: now.cc, subject: now.subject, body: now.body)
+                draft = try await model.api.updateDraft(draftId, now)
             } else {
-                draft = try await model.api.createDraft(threadId: threadId, forwardOf: forwardOf, to: now.to, cc: now.cc, subject: now.subject, body: now.body)
+                draft = try await model.api.createDraft(threadId: threadId, forwardOf: forwardOf, now)
                 draftId = draft.id
             }
             saved = now

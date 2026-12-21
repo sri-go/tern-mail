@@ -1,0 +1,762 @@
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+typealias PlatformFont = NSFont
+typealias PlatformColor = NSColor
+typealias PlatformTextView = NSTextView
+#else
+import UIKit
+typealias PlatformFont = UIFont
+typealias PlatformColor = UIColor
+typealias PlatformTextView = UITextView
+#endif
+
+/// Where you write an email: a text box that can hold bold, italics, underline, links and lists.
+/// `control` runs it from outside: the format buttons, and putting the cursor in it.
+struct RichTextEditor: View {
+    @Binding var content: RichText
+    @Bindable var control: RichTextControl
+    /// Files dropped on the text.
+    var onFiles: (([URL]) -> Void)?
+    var onEscape: (() -> Void)?
+    /// On the phone, which gives it room to tap before there's much in it. The Mac uses a frame.
+    var minHeight: CGFloat = 0
+
+    var body: some View {
+        RichTextView(content: $content, control: control, onFiles: onFiles, onEscape: onEscape, minHeight: minHeight)
+            .alert(control.editingLink ? "Edit link" : "Add link", isPresented: $control.asking) {
+                TextField("example.com", text: $control.address)
+                    #if os(iOS)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                Button("Save") { control.saveLink() }
+                    .keyboardShortcut(.defaultAction)
+                if control.editingLink { Button("Remove link", role: .destructive) { control.removeLink() } }
+                Button("Cancel", role: .cancel) { control.focus() }
+            }
+    }
+}
+
+/// How the text looks while you write it, and how to read the marks back out of it.
+private enum Styling {
+    static var base: PlatformFont { .preferredFont(forTextStyle: .body) }
+    #if os(macOS)
+    static let color = NSColor.textColor
+    #else
+    static let color = UIColor.label
+    #endif
+    static var plain: [NSAttributedString.Key: Any] { [.font: base, .foregroundColor: color] }
+
+    /// What the system swaps in for characters the font lacks, such as emoji, is kept under `font`;
+    /// the font that was asked for is here.
+    private static let askedFont = NSAttributedString.Key("NSOriginalFont")
+    /// What text pasted from elsewhere can bring that an email here doesn't keep.
+    private static let unwanted: [NSAttributedString.Key] = [.backgroundColor, .shadow, .kern, .baselineOffset, .strokeWidth, .strokeColor, .attachment]
+
+    static func font(bold: Bool, italic: Bool) -> PlatformFont {
+        guard bold || italic else { return base }
+        #if os(macOS)
+        var traits: NSFontDescriptor.SymbolicTraits = []
+        if bold { traits.insert(.bold) }
+        if italic { traits.insert(.italic) }
+        return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(traits), size: 0) ?? base
+        #else
+        var traits: UIFontDescriptor.SymbolicTraits = []
+        if bold { traits.insert(.traitBold) }
+        if italic { traits.insert(.traitItalic) }
+        return base.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? base
+        #endif
+    }
+
+    static func has(_ style: Mark.Style, _ attributes: [NSAttributedString.Key: Any]) -> Bool {
+        switch style {
+        case .bold, .italic:
+            guard let used = (attributes[askedFont] ?? attributes[.font]) as? PlatformFont else { return false }
+            let traits = used.fontDescriptor.symbolicTraits
+            #if os(macOS)
+            return traits.contains(style == .bold ? .bold : .italic)
+            #else
+            // With Bold Text on in the phone's settings, ordinary text is bold too.
+            return traits.contains(style == .bold ? .traitBold : .traitItalic) && used.fontName != base.fontName
+            #endif
+        case .underline: return (attributes[.underlineStyle] as? Int ?? 0) != 0
+        case .strike: return (attributes[.strikethroughStyle] as? Int ?? 0) != 0
+        case .link: return attributes[.link] != nil
+        }
+    }
+
+    static func setting(_ style: Mark.Style, _ on: Bool, href: String? = nil, in attributes: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+        var out = attributes
+        switch style {
+        case .bold, .italic:
+            out[.font] = font(bold: style == .bold ? on : has(.bold, attributes), italic: style == .italic ? on : has(.italic, attributes))
+            out[askedFont] = nil
+        case .underline: out[.underlineStyle] = on ? NSUnderlineStyle.single.rawValue : nil
+        case .strike: out[.strikethroughStyle] = on ? NSUnderlineStyle.single.rawValue : nil
+        case .link: out[.link] = on ? href.flatMap(URL.init(string:)) : nil
+        }
+        return out
+    }
+
+    static func styled(_ content: RichText) -> NSAttributedString {
+        let out = NSMutableAttributedString(string: content.text, attributes: plain)
+        for mark in content.marks {
+            let range = NSIntersectionRange(NSRange(location: mark.start, length: max(0, mark.end - mark.start)), NSRange(location: 0, length: out.length))
+            if range.length > 0 { set(mark.style, true, href: mark.href, in: out, range) }
+        }
+        tidy(out)
+        return out
+    }
+
+    static func set(_ style: Mark.Style, _ on: Bool, href: String? = nil, in text: NSMutableAttributedString, _ range: NSRange) {
+        var changes: [(NSRange, [NSAttributedString.Key: Any])] = []
+        text.enumerateAttributes(in: range) { attributes, part, _ in
+            changes.append((part, setting(style, on, href: href, in: attributes)))
+        }
+        for (part, attributes) in changes { text.setAttributes(attributes, range: part) }
+    }
+
+    static func read(_ text: NSAttributedString) -> RichText {
+        var marks: [Mark] = []
+        /// Each style's latest mark, by its place in `marks`, so that neighbours join up.
+        var latest: [Mark.Style: Int] = [:]
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            for style in [Mark.Style.bold, .italic, .underline, .strike, .link] where has(style, attributes) {
+                var href: String?
+                if style == .link {
+                    href = (attributes[.link] as? URL)?.absoluteString ?? attributes[.link] as? String
+                    guard href != nil else { continue }
+                }
+                if let i = latest[style], marks[i].end == range.location, marks[i].href == href {
+                    marks[i].end = NSMaxRange(range)
+                } else {
+                    latest[style] = marks.count
+                    marks.append(Mark(start: range.location, end: NSMaxRange(range), style: style, href: href))
+                }
+            }
+        }
+        return RichText(text: text.string, marks: marks)
+    }
+
+    /// Brings pasted text into line with the rest, and hangs list items off their bullets. It only
+    /// touches what's out of line, so typing changes nothing here.
+    static func tidy(_ text: NSMutableAttributedString) {
+        var changes: [(NSRange, [NSAttributedString.Key: Any])] = []
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            let wanted = font(bold: has(.bold, attributes), italic: has(.italic, attributes))
+            let used = (attributes[askedFont] ?? attributes[.font]) as? PlatformFont
+            let linked = attributes[.link] != nil
+            // Links are underlined anyway, so one that was pasted with an underline doesn't keep it.
+            guard used != wanted || (attributes[.foregroundColor] as? PlatformColor) != color || unwanted.contains(where: { attributes[$0] != nil })
+                || (linked && has(.underline, attributes)) else { return }
+            var next = attributes
+            for key in unwanted { next[key] = nil }
+            if linked { next[.underlineStyle] = nil }
+            next[askedFont] = nil
+            next[.font] = wanted
+            next[.foregroundColor] = color
+            changes.append((range, next))
+        }
+        for (range, attributes) in changes { text.setAttributes(attributes, range: range) }
+
+        let string = text.string as NSString
+        var at = 0
+        while at < string.length {
+            let line = string.lineRange(for: NSRange(location: at, length: 0))
+            at = NSMaxRange(line)
+            let indent = ListPrefix(string.substring(with: line)).map { width(of: string.substring(with: NSRange(location: line.location, length: $0.length))) } ?? 0
+            let now = (text.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0
+            guard abs(now - indent) > 0.5 else { continue }
+            let style = NSMutableParagraphStyle()
+            style.headIndent = indent
+            text.addAttribute(.paragraphStyle, value: style, range: line)
+        }
+    }
+
+    private static func width(of prefix: String) -> CGFloat {
+        ceil((prefix as NSString).size(withAttributes: [.font: base]).width)
+    }
+}
+
+/// Runs one RichTextEditor from outside it.
+@Observable
+final class RichTextControl {
+    /// The styles at the cursor, or across everything selected.
+    private(set) var active: Set<Mark.Style> = []
+    private(set) var list: ListPrefix.Kind?
+    fileprivate(set) var focused = false
+    /// Asking where a link should go.
+    var asking = false
+    var address = ""
+    private(set) var editingLink = false
+
+    @ObservationIgnored fileprivate weak var view: PlatformTextView?
+    @ObservationIgnored fileprivate var changed: () -> Void = {}
+    @ObservationIgnored fileprivate var wantsFocus = false
+    @ObservationIgnored private var linkRange = NSRange()
+
+    /// Puts the cursor in the text, as soon as it's on screen.
+    func focus() {
+        guard let view, view.window != nil else {
+            wantsFocus = true
+            return
+        }
+        wantsFocus = false
+        #if os(macOS)
+        view.window?.makeFirstResponder(view)
+        #else
+        view.becomeFirstResponder()
+        #endif
+    }
+
+    // ---------- styles ----------
+
+    func toggle(_ style: Mark.Style) {
+        guard let view else { return }
+        let on = !active.contains(style)
+        let range = selection
+        if range.length == 0 {
+            // Nothing selected: it applies to what you type next.
+            view.typingAttributes = Styling.setting(style, on, in: view.typingAttributes)
+        } else {
+            restyle(range) { Styling.set(style, on, in: $0, range) }
+        }
+        refresh()
+    }
+
+    private func restyle(_ range: NSRange, _ work: (NSMutableAttributedString) -> Void) {
+        guard let view, let storage else { return }
+        #if os(macOS)
+        // Asking first is what lets ⌘Z take the change back.
+        guard view.shouldChangeText(in: range, replacementString: nil) else { return }
+        #endif
+        storage.beginEditing()
+        work(storage)
+        storage.endEditing()
+        #if os(macOS)
+        view.didChangeText()
+        #else
+        changed()
+        #endif
+    }
+
+    /// Reads the styles at the cursor again, for the buttons.
+    fileprivate func refresh() {
+        guard let view, let storage else { return }
+        let range = selection
+        var styles = Set<Mark.Style>([.bold, .italic, .underline, .strike, .link])
+        if range.length == 0 {
+            styles = styles.filter { Styling.has($0, view.typingAttributes) }
+            styles.remove(.link)
+            if link(at: range.location) != nil { styles.insert(.link) }
+        } else {
+            storage.enumerateAttributes(in: range) { attributes, _, _ in styles = styles.filter { Styling.has($0, attributes) } }
+        }
+        if active != styles { active = styles }
+        let kind = ListPrefix(line(at: range.location).text)?.kind
+        if list != kind { list = kind }
+    }
+
+    /// Typing right after a link shouldn't make the link longer.
+    fileprivate func leaveLink() {
+        guard let view, view.typingAttributes[.link] != nil else { return }
+        let range = selection
+        if range.length == 0, link(at: range.location) == nil { view.typingAttributes[.link] = nil }
+    }
+
+    // ---------- links ----------
+
+    /// The link the cursor is inside of, not just at the edge of.
+    private func link(at position: Int) -> NSRange? {
+        guard let storage, position > 0, position < storage.length else { return nil }
+        var range = NSRange()
+        guard storage.attribute(.link, at: position, longestEffectiveRange: &range, in: NSRange(location: 0, length: storage.length)) != nil,
+              range.location < position else { return nil }
+        return range
+    }
+
+    func askForLink() {
+        guard let storage else { return }
+        let range = selection
+        linkRange = range.length == 0 ? link(at: range.location) ?? range : range
+        let current = linkRange.length > 0 ? storage.attribute(.link, at: linkRange.location, effectiveRange: nil) : nil
+        editingLink = current != nil
+        address = (current as? URL)?.absoluteString ?? current as? String ?? ""
+        // Text that is an address already is most likely where it should go.
+        if current == nil, linkRange.length > 0 {
+            let text = (storage.string as NSString).substring(with: linkRange)
+            if RichText.link(text) != nil { address = text }
+        }
+        asking = true
+    }
+
+    func saveLink() {
+        defer { focus() }
+        guard let storage, let href = RichText.link(address), NSMaxRange(linkRange) <= storage.length else { return }
+        var range = linkRange
+        if range.length == 0 {
+            let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            replace(range, with: text)
+            range.length = (text as NSString).length
+        }
+        restyle(range) { Styling.set(.link, true, href: href, in: $0, range) }
+        select(NSRange(location: NSMaxRange(range), length: 0))
+    }
+
+    func removeLink() {
+        defer { focus() }
+        guard let storage, NSMaxRange(linkRange) <= storage.length else { return }
+        let range = linkRange
+        restyle(range) { Styling.set(.link, false, in: $0, range) }
+    }
+
+    // ---------- lists ----------
+
+    /// Makes the selected lines a list, or plain lines again if they all are one already.
+    func toggle(_ kind: ListPrefix.Kind) {
+        guard let storage else { return }
+        let string = storage.string as NSString
+        let selected = selection
+        var starts: [Int] = []
+        var at = string.lineRange(for: NSRange(location: selected.location, length: 0)).location
+        repeat {
+            starts.append(at)
+            at = NSMaxRange(string.lineRange(for: NSRange(location: at, length: 0)))
+        } while at < NSMaxRange(selected) && at < string.length
+        let old = starts.map { ListPrefix(line(at: $0).text) }
+        let removing = old.allSatisfy { $0?.kind == kind }
+        var first = 0, total = 0
+        // From the bottom up, so the lines still to do stay where they were.
+        for (i, start) in starts.enumerated().reversed() {
+            let prefix = removing ? "" : kind == .bullet ? ListPrefix.bullet : "\(i + 1). "
+            let length = old[i]?.length ?? 0
+            replace(NSRange(location: start, length: length), with: prefix)
+            first = (prefix as NSString).length - length
+            total += first
+        }
+        let start = max(starts[0], selected.location + first)
+        select(NSRange(location: start, length: max(0, NSMaxRange(selected) + total - start)))
+        refresh()
+    }
+
+    /// Steps in as you type: "- " starts a list, Return carries it on, and Return on an empty item
+    /// or Delete right after a bullet ends it. Returns whether it took care of the edit.
+    fileprivate func intercept(_ range: NSRange, _ typed: String) -> Bool {
+        guard let view, let storage, view.undoManager?.isUndoing != true, view.undoManager?.isRedoing != true, NSMaxRange(range) <= storage.length else { return false }
+        let line = line(at: range.location)
+        let before = range.location - line.start
+        let prefix = ListPrefix(line.text)
+        switch typed {
+        case " ":
+            guard range.length == 0, before == 1, line.text.hasPrefix("-") || line.text.hasPrefix("*") else { return false }
+            replace(NSRange(location: line.start, length: 1), with: ListPrefix.bullet)
+            return true
+        case "\n":
+            guard let prefix, before >= prefix.length else { return false }
+            if range.length == 0, (line.text as NSString).substring(from: prefix.length).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                replace(NSRange(location: line.start, length: prefix.length), with: "")
+            } else {
+                replace(range, with: "\n" + prefix.next)
+            }
+            return true
+        case "":
+            guard let prefix, range.length == 1, NSMaxRange(range) == line.start + prefix.length, selection.length == 0 else { return false }
+            replace(NSRange(location: line.start, length: prefix.length), with: "")
+            return true
+        default:
+            return false
+        }
+    }
+
+    // ---------- the text view ----------
+
+    private func line(at position: Int) -> (start: Int, text: String) {
+        guard let string = storage?.string as NSString?, position <= string.length else { return (0, "") }
+        let range = string.lineRange(for: NSRange(location: position, length: 0))
+        return (range.location, string.substring(with: range))
+    }
+
+    private var storage: NSTextStorage? { view?.textStorage }
+
+    #if os(macOS)
+    private var selection: NSRange { view?.selectedRange() ?? NSRange() }
+
+    private func select(_ range: NSRange) { view?.setSelectedRange(range) }
+
+    private func replace(_ range: NSRange, with text: String) { view?.insertText(text, replacementRange: range) }
+    #else
+    private var selection: NSRange { view?.selectedRange ?? NSRange() }
+
+    private func select(_ range: NSRange) { view?.selectedRange = range }
+
+    private func replace(_ range: NSRange, with text: String) {
+        guard let view, let from = view.position(from: view.beginningOfDocument, offset: range.location),
+              let to = view.position(from: from, offset: range.length), let place = view.textRange(from: from, to: to) else { return }
+        view.replace(place, withText: text)
+        changed()
+    }
+    #endif
+}
+
+/// What both platforms' text views share: passing edits on to SwiftUI, and changes from it back.
+fileprivate class RichTextCoordinator: NSObject {
+    fileprivate var parent: RichTextView
+    /// What the view holds, as SwiftUI last knew it.
+    private var current = RichText()
+    fileprivate var loading = false
+
+    fileprivate init(_ parent: RichTextView) { self.parent = parent }
+
+    /// Shows `content` if it isn't what's there already, such as a draft that has just arrived.
+    fileprivate func load(_ content: RichText, into view: PlatformTextView, first: Bool = false) {
+        guard first || content != current else { return }
+        loading = true
+        current = content
+        let storage: NSTextStorage? = view.textStorage
+        storage?.setAttributedString(Styling.styled(content))
+        view.typingAttributes = Styling.plain
+        // Undo would put back pieces of text that are no longer there.
+        if let storage { view.undoManager?.removeAllActions(withTarget: storage) }
+        view.undoManager?.removeAllActions(withTarget: view)
+        loading = false
+    }
+
+    fileprivate func edited(_ view: PlatformTextView, composing: Bool) {
+        // Mid-way through an accent or a Japanese word the text isn't final, and touching it would break it off.
+        guard !loading, !composing else { return }
+        let storage: NSTextStorage? = view.textStorage
+        guard let storage else { return }
+        storage.beginEditing()
+        Styling.tidy(storage)
+        storage.endEditing()
+        let now = Styling.read(storage)
+        guard now != current else { return }
+        current = now
+        parent.content = now
+    }
+
+    fileprivate func moved() {
+        guard !loading else { return }
+        parent.control.leaveLink()
+        parent.control.refresh()
+    }
+}
+
+#if os(macOS)
+private struct RichTextView: NSViewRepresentable {
+    @Binding var content: RichText
+    let control: RichTextControl
+    let onFiles: (([URL]) -> Void)?
+    let onEscape: (() -> Void)?
+    let minHeight: CGFloat
+
+    func makeCoordinator() -> MacCoordinator { MacCoordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let view = WritingView(frame: .zero)
+        view.control = control
+        view.delegate = context.coordinator
+        view.minSize = .zero
+        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        view.isVerticallyResizable = true
+        view.isHorizontallyResizable = false
+        view.autoresizingMask = [.width]
+        view.textContainer?.widthTracksTextView = true
+        view.drawsBackground = false
+        view.isRichText = true
+        view.importsGraphics = false
+        view.usesFontPanel = false
+        view.usesRuler = false
+        view.allowsUndo = true
+        view.isContinuousSpellCheckingEnabled = true
+        view.allowedWritingToolsResultOptions = .plainText
+        view.setAccessibilityLabel("Message")
+        let scroll = NSScrollView()
+        scroll.documentView = view
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        control.view = view
+        context.coordinator.load(content, into: view, first: true)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? WritingView else { return }
+        context.coordinator.parent = self
+        view.onFiles = onFiles
+        control.view = view
+        context.coordinator.load(content, into: view)
+        view.isEditable = context.environment.isEnabled
+    }
+
+    /// As tall as its text when it's up to it to decide, which is how the reply box grows.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        if let height = proposal.height { return CGSize(width: width, height: height) }
+        guard let view = nsView.documentView as? NSTextView, let storage = view.textStorage else { return nil }
+        let text = NSMutableAttributedString(attributedString: storage)
+        // An empty last line counts too.
+        if text.length == 0 || text.string.hasSuffix("\n") { text.append(NSAttributedString(string: " ", attributes: Styling.plain)) }
+        let inner = width - 2 * (view.textContainer?.lineFragmentPadding ?? 5)
+        let box = text.boundingRect(with: CGSize(width: max(inner, 1), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        return CGSize(width: width, height: ceil(box.height) + 4)
+    }
+}
+
+fileprivate final class MacCoordinator: RichTextCoordinator, NSTextViewDelegate {
+    func textDidChange(_ notification: Notification) {
+        guard let view = notification.object as? NSTextView else { return }
+        edited(view, composing: view.hasMarkedText())
+        parent.control.refresh()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) { moved() }
+
+    func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
+        guard !loading, !view.hasMarkedText(), let text else { return true }
+        return !parent.control.intercept(range, text)
+    }
+
+    func textView(_ view: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard command == #selector(NSResponder.cancelOperation(_:)), let escape = parent.onEscape else { return false }
+        escape()
+        return true
+    }
+}
+
+private final class WritingView: NSTextView {
+    var control: RichTextControl?
+    var onFiles: (([URL]) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { control?.focused = true }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { control?.focused = false }
+        return ok
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil, control?.wantsFocus == true { DispatchQueue.main.async { [control] in control?.focus() } }
+    }
+
+    /// Asked before the menus, so ⌘B makes text bold here rather than showing the sidebar.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let keys = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard let control, isEditable, window?.firstResponder === self, let key = event.charactersIgnoringModifiers?.lowercased() else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch (keys, key) {
+        case (.command, "b"): control.toggle(.bold)
+        case (.command, "i"): control.toggle(.italic)
+        case (.command, "u"): control.toggle(.underline)
+        case ([.command, .shift], "x"): control.toggle(.strike)
+        case ([.command, .shift], "8"), ([.command, .shift], "*"): control.toggle(.bullet)
+        case ([.command, .shift], "7"), ([.command, .shift], "&"): control.toggle(.number)
+        // With nothing selected ⌘K stays the command palette.
+        case (.command, "k") where selectedRange().length > 0: control.askForLink()
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
+    // Files dropped on the text are attached; the text view would type out their paths.
+
+    private func files(_ sender: any NSDraggingInfo) -> [URL] {
+        guard onFiles != nil else { return [] }
+        return sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + [.fileURL] }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        files(sender).isEmpty ? super.draggingEntered(sender) : .copy
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        files(sender).isEmpty ? super.draggingUpdated(sender) : .copy
+    }
+
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        files(sender).isEmpty ? super.prepareForDragOperation(sender) : true
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let dropped = files(sender)
+        guard !dropped.isEmpty else { return super.performDragOperation(sender) }
+        onFiles?(dropped)
+        return true
+    }
+}
+#else
+private struct RichTextView: UIViewRepresentable {
+    @Binding var content: RichText
+    let control: RichTextControl
+    let onFiles: (([URL]) -> Void)?
+    let onEscape: (() -> Void)?
+    let minHeight: CGFloat
+
+    func makeCoordinator() -> PhoneCoordinator { PhoneCoordinator(self) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = WritingView(frame: .zero)
+        view.control = control
+        view.delegate = context.coordinator
+        view.backgroundColor = .clear
+        // It grows with its text, and the form around it scrolls.
+        view.isScrollEnabled = false
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.allowedWritingToolsResultOptions = .plainText
+        view.accessibilityLabel = "Message"
+        control.view = view
+        control.changed = { [weak view, weak coordinator = context.coordinator] in
+            if let view { coordinator?.textViewDidChange(view) }
+        }
+        context.coordinator.load(content, into: view, first: true)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.parent = self
+        control.view = view
+        context.coordinator.load(content, into: view)
+        view.isEditable = context.environment.isEnabled
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        return CGSize(width: width, height: max(minHeight, uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
+    }
+}
+
+fileprivate final class PhoneCoordinator: RichTextCoordinator, UITextViewDelegate {
+    func textViewDidChange(_ view: UITextView) {
+        edited(view, composing: view.markedTextRange != nil)
+        parent.control.refresh()
+        view.invalidateIntrinsicContentSize()
+        // After the form has made room for the new line.
+        DispatchQueue.main.async { Self.reveal(view) }
+    }
+
+    func textViewDidChangeSelection(_ view: UITextView) { moved() }
+
+    func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard !loading, view.markedTextRange == nil else { return true }
+        return !parent.control.intercept(range, text)
+    }
+
+    /// Keeps the line being written above the keyboard.
+    private static func reveal(_ view: UITextView) {
+        guard view.isFirstResponder, let caret = view.selectedTextRange?.end,
+              let form = sequence(first: view.superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UIScrollView }).first else { return }
+        let rect = view.caretRect(for: caret)
+        guard !rect.isInfinite, !rect.isNull else { return }
+        form.scrollRectToVisible(form.convert(rect, from: view).insetBy(dx: 0, dy: -24), animated: false)
+    }
+}
+
+private final class WritingView: UITextView {
+    var control: RichTextControl?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { control?.focused = true }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { control?.focused = false }
+        return ok
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil, control?.wantsFocus == true { DispatchQueue.main.async { [control] in control?.focus() } }
+    }
+}
+#endif
+
+// ---------- the buttons ----------
+
+/// The format buttons: beside the text on the Mac, above the keyboard on the phone.
+struct FormatBar: View {
+    let control: RichTextControl
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            button("Bold", "bold", keys: "⌘B", on: control.active.contains(.bold)) { control.toggle(.bold) }
+            button("Italic", "italic", keys: "⌘I", on: control.active.contains(.italic)) { control.toggle(.italic) }
+            button("Underline", "underline", keys: "⌘U", on: control.active.contains(.underline)) { control.toggle(.underline) }
+            button("Strikethrough", "strikethrough", keys: "⇧⌘X", on: control.active.contains(.strike)) { control.toggle(.strike) }
+            Divider().frame(height: 16)
+            button("Bulleted list", "list.bullet", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) }
+            button("Numbered list", "list.number", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) }
+            Divider().frame(height: 16)
+            button("Link", "link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() }
+        }
+        .buttonStyle(.plain)
+    }
+
+    #if os(macOS)
+    private static let spacing: CGFloat = 2
+    private static let size = CGSize(width: 26, height: 22)
+    #else
+    private static let spacing: CGFloat = 4
+    private static let size = CGSize(width: 40, height: 40)
+    #endif
+
+    private func button(_ name: String, _ icon: String, keys: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                .frame(width: Self.size.width, height: Self.size.height)
+                .background(on ? Color.accentColor.opacity(0.15) : Color.clear, in: .rect(cornerRadius: 6))
+                .contentShape(.rect)
+        }
+        .help("\(name) (\(keys))")
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The same buttons as a menu, where there's no room for a row of them.
+struct FormatMenu: View {
+    let control: RichTextControl
+
+    var body: some View {
+        Menu {
+            item("Bold", "bold", on: control.active.contains(.bold)) { control.toggle(.bold) }
+            item("Italic", "italic", on: control.active.contains(.italic)) { control.toggle(.italic) }
+            item("Underline", "underline", on: control.active.contains(.underline)) { control.toggle(.underline) }
+            item("Strikethrough", "strikethrough", on: control.active.contains(.strike)) { control.toggle(.strike) }
+            Divider()
+            item("Bulleted list", "list.bullet", on: control.list == .bullet) { control.toggle(.bullet) }
+            item("Numbered list", "list.number", on: control.list == .number) { control.toggle(.number) }
+            Divider()
+            Button("Link…", systemImage: "link") { control.askForLink() }
+        } label: {
+            Label("Format", systemImage: "textformat")
+                .labelStyle(.iconOnly)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Format: ⌘B bold, ⌘I italic, ⌘U underline")
+        .accessibilityLabel("Format")
+    }
+
+    private func item(_ name: String, _ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Toggle(isOn: Binding(get: { on }, set: { _ in action() })) { Label(name, systemImage: icon) }
+    }
+}

@@ -223,7 +223,7 @@ export const TOOLS: ToolDef[] = [
       type: "object",
       properties: {
         thread_id: threadProp,
-        body: { type: "string", description: "Plain text, written as the person, in their voice." },
+        body: { type: "string", description: "Plain text, written as the person, in their voice. If they have a signature, Tern adds it, so leave it out." },
         reply_all: { type: "boolean", default: false },
         reason: reasonProp,
       },
@@ -247,7 +247,7 @@ export const TOOLS: ToolDef[] = [
         to: { type: "string", description: "Comma-separated addresses." },
         cc: { type: "string" },
         subject: { type: "string" },
-        body: { type: "string" },
+        body: { type: "string", description: "Plain text. If the person has a signature, Tern adds it, so leave it out." },
         reason: reasonProp,
       },
       required: ["to", "subject", "body", "reason"],

@@ -66,6 +66,7 @@ jobs:
           shoot inbox ""
           shoot invoice "-startTab invoice"
           shoot forward "-startTab forward"
+          shoot compose "-startTab compose"
           # After the forward, so its saved draft is there.
           shoot review "-startTab review"
           shoot scheduled "-startTab scheduled"

@@ -102,6 +102,7 @@ struct MailView: View {
             case "review": reviewing = true
             case "settings": showSettings = true
             case "search": showSearch = true
+            case "compose": debugCompose(model) { compose = $0 }
             case "calendar": showCalendar = true
             default: break
             }

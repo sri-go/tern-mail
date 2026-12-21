@@ -8,6 +8,7 @@ import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
 import { exclusively } from "./lease";
+import { listContacts } from "./contacts";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
@@ -18,6 +19,7 @@ import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./re
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
 import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
+import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
 import type { SyncResult } from "./sync";
 import { MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
@@ -252,7 +254,7 @@ app.delete("/api/drafts/:id/attachments/:file", async (c) => {
 });
 
 app.patch("/api/drafts/:id", async (c) => {
-  const body = await c.req.json<{ to?: string; cc?: string; subject?: string; body?: string }>();
+  const body = await c.req.json<Parameters<typeof mailbox.updateDraft>[2]>();
   return c.json(await mailbox.updateDraft(human(c.env), Number(c.req.param("id")), body));
 });
 
@@ -325,6 +327,17 @@ app.post("/api/read-status", async (c) => {
   const body = await c.req.json<{ enabled?: boolean }>().catch(() => ({}) as { enabled?: boolean });
   if (body.enabled !== undefined) await setReadStatusEnabled(db(c.env), Boolean(body.enabled));
   return c.json({ enabled: await readStatusEnabled(db(c.env)) });
+});
+
+app.get("/api/contacts", async (c) => c.json(await listContacts(db(c.env))));
+
+app.get("/api/signature", async (c) => c.json(await getSignature(db(c.env))));
+
+app.put("/api/signature", async (c) => {
+  const body = await c.req.json<{ text?: unknown; marks?: unknown }>().catch(() => ({}) as { text?: unknown; marks?: unknown });
+  if (typeof body.text !== "string") return c.json({ error: "A signature needs its text." }, 400);
+  if (body.text.length > MAX_SIGNATURE_LENGTH) return c.json({ error: "That signature is too long." }, 400);
+  return c.json(await setSignature(db(c.env), { text: body.text, marks: body.marks }));
 });
 
 app.get("/api/undo-send", async (c) => c.json({ seconds: await undoSendSeconds(db(c.env)), choices: UNDO_SEND_CHOICES }));

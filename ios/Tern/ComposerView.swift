@@ -8,25 +8,14 @@ struct ComposerView: View {
     @State private var pickFiles = false
     @State private var pickPhotos = false
     @State private var photos: [PhotosPickerItem] = []
-    private enum Field { case to, body }
-    @FocusState private var focus: Field?
+    @State private var control = RichTextControl()
+
+    private var isReply: Bool { writer.threadId != nil && writer.forwardOf == nil }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("To", text: $writer.fields.to)
-                        .focused($focus, equals: .to)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Cc", text: $writer.fields.cc)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Subject", text: $writer.fields.subject)
-                }
+                Section { RecipientFields(writer: writer, startsInTo: !isReply && writer.fields.to.isEmpty) }
                 if !writer.files.isEmpty || !writer.uploads.isEmpty {
                     Section { DraftFiles(writer: writer) }
                 }
@@ -37,14 +26,14 @@ struct ComposerView: View {
                     }
                 }
                 Section {
-                    TextEditor(text: $writer.fields.body)
-                        .frame(minHeight: 260)
-                        .focused($focus, equals: .body)
+                    RichTextEditor(content: $writer.fields.content, control: control, minHeight: 220)
+                    SignaturePreview(writer: writer)
                 } footer: {
                     if writer.forwardOf != nil { Text("The forwarded email goes below this.") }
                 }
             }
             .disabled(writer.sending)
+            .phoneFormatBar(control)
             .navigationTitle(writer.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,12 +90,8 @@ struct ComposerView: View {
                 if !photos.isEmpty { photos = [] }
             }
             .onAppear {
-                // Straight to what's next to fill in: who it's to, or the words of a reply.
-                if writer.threadId != nil && writer.forwardOf == nil {
-                    if writer.fields.body.isEmpty { focus = .body }
-                } else if writer.fields.to.isEmpty {
-                    focus = .to
-                }
+                // Straight to what's next to fill in: the words of a reply. Otherwise `To` takes the cursor.
+                if isReply && writer.fields.body.isEmpty { control.focus() }
             }
         }
         .interactiveDismissDisabled(writer.sending)
