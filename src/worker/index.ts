@@ -103,8 +103,9 @@ app.get("/api/threads", async (c) => {
   const query = c.req.query("q")?.trim();
   const before = Number(c.req.query("before")) || undefined;
   const limit = Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 200);
-  // Searching all mail, the apps' search box, also asks Gmail so older mail turns up.
-  if (query && mailbox === "all" && !before) return c.json(await searchMail(c.env, db(c.env), query, limit));
+  // Searching all mail, the apps' search box, also asks Gmail so older mail turns up. An app can
+  // ask for Tern's copy alone (local=1) while the person is still typing.
+  if (query && mailbox === "all" && !before && c.req.query("local") !== "1") return c.json(await searchMail(c.env, db(c.env), query, limit));
   const threads = await listThreads(db(c.env), { mailbox, query, before, limit });
   return c.json(threads);
 });
@@ -289,8 +290,11 @@ app.post("/api/drafts/:id/discard", async (c) => {
 // What the apps check every few seconds: when sync last stored changed mail, and when the
 // last change was made. Kept apart so an app can skip reloading for its own change.
 app.get("/api/changes", async (c) => {
-  const syncedAt = Number(await getSetting(db(c.env), MAIL_CHANGED_KEY)) || 0;
-  const acted = await db(c.env).prepare("SELECT MAX(created_at) AS t FROM actions").first<{ t: number | null }>();
+  const [synced, acted] = await Promise.all([
+    getSetting(db(c.env), MAIL_CHANGED_KEY),
+    db(c.env).prepare("SELECT MAX(created_at) AS t FROM actions").first<{ t: number | null }>(),
+  ]);
+  const syncedAt = Number(synced) || 0;
   const actedAt = Number(acted?.t ?? 0);
   return c.json({ changedAt: Math.max(syncedAt, actedAt), syncedAt, actedAt });
 });

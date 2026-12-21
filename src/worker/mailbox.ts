@@ -335,11 +335,17 @@ export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draf
   return (await getDraft(ctx.db, id))!;
 }
 
-/** Once a draft is sent or discarded, its "drafted" and "scheduled" entries in the log have nothing left to undo. */
+/**
+ * Once a draft is sent or discarded, its "drafted" and "scheduled" entries in the log have nothing
+ * left to undo. They are never older than the draft, so only the log since then is read, by its date index.
+ */
 async function closeDraftUndo(db: Db, draftId: number, kinds: ActionKind[] = ["draft", "schedule_send"]) {
   await db
-    .prepare(`UPDATE actions SET undo = NULL WHERE kind IN (${kinds.map(() => "?").join(", ")}) AND undone_at IS NULL AND json_extract(params, '$.draftId') = ?`)
-    .bind(...kinds, draftId)
+    .prepare(
+      `UPDATE actions SET undo = NULL WHERE created_at >= (SELECT created_at FROM drafts WHERE id = ?)
+       AND kind IN (${kinds.map(() => "?").join(", ")}) AND undone_at IS NULL AND json_extract(params, '$.draftId') = ?`,
+    )
+    .bind(draftId, ...kinds, draftId)
     .run();
 }
 
@@ -539,8 +545,11 @@ export async function cancelSend(ctx: Ctx, id: number): Promise<Draft> {
     .run();
   if (!res.meta.changes) throw new MailboxError("It's too late to take that back. It has already been sent.", 409);
   await ctx.db
-    .prepare("UPDATE actions SET undone_at = ? WHERE kind = 'schedule_send' AND undone_at IS NULL AND undo IS NOT NULL AND json_extract(params, '$.draftId') = ?")
-    .bind(Date.now(), id)
+    .prepare(
+      `UPDATE actions SET undone_at = ? WHERE created_at >= (SELECT created_at FROM drafts WHERE id = ?)
+       AND kind = 'schedule_send' AND undone_at IS NULL AND undo IS NOT NULL AND json_extract(params, '$.draftId') = ?`,
+    )
+    .bind(Date.now(), id, id)
     .run();
   return (await getDraft(ctx.db, id))!;
 }

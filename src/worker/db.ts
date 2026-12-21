@@ -255,24 +255,19 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
   await db.batch(stmts);
 }
 
-/** Applies a label change locally to a thread and all its messages. */
+/**
+ * Applies a label change locally to a thread. Its messages keep the labels Gmail last reported:
+ * nothing reads those, so a change doesn't rewrite every message in the thread.
+ */
 export async function applyLabelsLocally(db: Db, threadId: string, add: string[], remove: string[]) {
   const thread = await getThreadRow(db, threadId);
   if (!thread) return;
   const next = [...new Set([...thread.labels.filter((l) => !remove.includes(l)), ...add])];
   const flags = flagsFromLabels(next);
-  const { results } = await db.prepare("SELECT id, label_ids FROM messages WHERE thread_id = ?").bind(threadId).all();
-  const stmts: Stmt[] = [
-    db
-      .prepare("UPDATE threads SET label_ids = ?, unread = ?, starred = ?, in_inbox = ? WHERE id = ?")
-      .bind(JSON.stringify(next), flags.unread, flags.starred, flags.in_inbox, threadId),
-    ...results.map((r) => {
-      const labels = json<string[]>(r.label_ids, []);
-      const updated = [...new Set([...labels.filter((l) => !remove.includes(l)), ...add])];
-      return db.prepare("UPDATE messages SET label_ids = ? WHERE id = ?").bind(JSON.stringify(updated), r.id);
-    }),
-  ];
-  await db.batch(stmts);
+  await db
+    .prepare("UPDATE threads SET label_ids = ?, unread = ?, starred = ?, in_inbox = ? WHERE id = ?")
+    .bind(JSON.stringify(next), flags.unread, flags.starred, flags.in_inbox, threadId)
+    .run();
 }
 
 /**
