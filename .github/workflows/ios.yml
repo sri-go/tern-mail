@@ -52,16 +52,20 @@ jobs:
             sleep 12
             xcrun simctl io "$UDID" screenshot "shots/$1.png"
           }
-          xcrun simctl ui "$UDID" appearance light
-          shoot inbox ""
-          shoot review "-startTab review"
-          shoot settings "-startTab settings"
-          shoot search "-startTab search"
-          xcrun simctl ui "$UDID" appearance dark
-          shoot inbox-dark ""
-          for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
-            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          set +x
+          for n in $(seq 1 14); do
+            xcrun simctl terminate "$UDID" dev.tern.mail.ios 2>/dev/null || true
+            PID=$(xcrun simctl launch "$UDID" dev.tern.mail.ios -demoSignIn YES | sed 's/.*: //')
+            for t in 12 25; do
+              sleep $([ $t = 12 ] && echo 12 || echo 13)
+              xcrun simctl io "$UDID" screenshot "shots/$n-$t.png" >/dev/null 2>&1
+              SIZE=$(stat -f %z "shots/$n-$t.png")
+              echo "PROBE launch=$n at=$t bytes=$SIZE load=$(sysctl -n vm.loadavg) ps=$(ps -o %cpu=,stat=,time= -p $PID)"
+              if [ "$SIZE" -lt 200000 ]; then
+                sample $PID 2 -file "s-$n-$t.txt" >/dev/null 2>&1 || true
+                echo "PROBE-STACK $n $t"; sed -n '/Call graph/,/Total number/p' "s-$n-$t.txt" | head -90
+              fi
+            done
           done
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
