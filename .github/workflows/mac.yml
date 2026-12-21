@@ -20,6 +20,10 @@ jobs:
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
+      - name: Temporary measure check
+        timeout-minutes: 3
+        continue-on-error: true
+        run: swift scripts/tmp-measure.swift
       - name: Build the app (Debug, for screenshots)
         run: |
           set -o pipefail
