@@ -16,6 +16,7 @@ struct MacMailWindow: View {
                     MacReviewList()
                 } else {
                     MacThreadList(threads: ui.visible(model))
+                        .safeAreaInset(edge: .top, spacing: 0) { if ui.searchResults == nil { SplitTabBar() } }
                 }
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)

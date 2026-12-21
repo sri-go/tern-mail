@@ -6,6 +6,7 @@ import SwiftUI
 struct MacSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var newToken: String?
+    @State private var editingSplits = false
 
     var body: some View {
         Form {
@@ -43,6 +44,26 @@ struct MacSettingsView: View {
                     .foregroundStyle(.secondary)
             }
             .disabled(model.sorter == nil)
+
+            Section {
+                LabeledContent("Splits") {
+                    Text(splitNames)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Button("Edit Splits…") { editingSplits = true }
+                    .disabled(!model.signedIn)
+            } header: {
+                Text("Inbox")
+            } footer: {
+                Text("Split the inbox into tabs by label. A thread shows in the first split it matches; Other holds the rest.")
+                    .foregroundStyle(.secondary)
+            }
+            .sheet(isPresented: $editingSplits) {
+                NavigationStack { SplitsEditor() }
+                    .environment(model)
+                    .frame(width: 520, height: 560)
+            }
 
             Section {
                 Toggle("Read status", isOn: Binding(
@@ -87,6 +108,11 @@ struct MacSettingsView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .task { if model.signedIn { await model.loadSorter() } }
+    }
+
+    private var splitNames: String {
+        let names = model.splits.filter { !$0.isOther }.map(\.name)
+        return names.isEmpty ? "None" : names.joined(separator: ", ")
     }
 
     private var sorterFooter: String {

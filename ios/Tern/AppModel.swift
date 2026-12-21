@@ -31,6 +31,10 @@ final class AppModel {
     var account: AccountStatus?
     var sections: [MailSection] = []
     var mailbox = "inbox"
+    /// The split inbox's tabs, with "other" last. Empty when the person has no splits.
+    var splits: [SplitTab] = []
+    /// The chosen tab's id; falls back to the first tab when it's gone.
+    var split = ""
     var threads: [ThreadSummary] = []
     var loading = false
     var drafts: [Draft] = []
@@ -42,6 +46,12 @@ final class AppModel {
     var api: API { API(base: serverURL, token: token) }
     var pendingCount: Int { drafts.count }
     var mailboxTitle: String { sections.first { $0.id == mailbox }?.name ?? "Inbox" }
+
+    /// Whether the inbox shows as tabs right now.
+    var splitsOn: Bool { mailbox == "inbox" && !splits.isEmpty }
+    var activeSplit: String { splits.contains { $0.id == split } ? split : splits.first?.id ?? "other" }
+    /// What the list asks the server for: the chosen tab inside the inbox, else the mailbox itself.
+    var listMailbox: String { splitsOn ? "split:\(activeSplit)" : mailbox }
 
     /// A user label's name, for the chips on each row.
     func labelName(_ id: String) -> String? {
@@ -68,6 +78,7 @@ final class AppModel {
         account = nil
         threads = []
         sections = []
+        splits = []
         drafts = []
         agentActions = []
     }
@@ -92,7 +103,9 @@ final class AppModel {
         loading = true
         defer { loading = false }
         let api = self.api
-        let box = mailbox
+        // The tabs decide which list to load, so they come first.
+        if let tabs = await guarded({ try await api.splits() }) { splits = tabs }
+        let box = listMailbox
         await guarded {
             async let me = api.me()
             async let secs = api.sections()
@@ -101,20 +114,39 @@ final class AppModel {
             let (m, s, l, d) = try await (me, secs, list, pending)
             account = m
             sections = s
-            if mailbox == box { threads = l }
+            if listMailbox == box { threads = l }
             drafts = d
         }
     }
 
     func reloadThreads() async {
-        let box = mailbox
-        if let list = await guarded({ try await api.threads(mailbox: box) }), mailbox == box {
+        let box = listMailbox
+        if let list = await guarded({ try await api.threads(mailbox: box) }), listMailbox == box {
             withAnimation(.snappy) { threads = list }
         }
     }
 
     func refreshSections() async {
         if let s = await guarded({ try await api.sections() }) { sections = s }
+        if let tabs = await guarded({ try await api.splits() }) { splits = tabs }
+    }
+
+    func select(split id: String) async {
+        guard id != activeSplit else { return }
+        split = id
+        await reloadThreads()
+    }
+
+    /// Saves the splits and reloads the inbox. Returns the server's complaint if it refused them.
+    func saveSplits(_ drafts: [SplitDraft]) async -> String? {
+        do {
+            let tabs = try await api.saveSplits(drafts)
+            withAnimation(.snappy) { splits = tabs }
+            await reloadThreads()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
     }
 
     /// Pull to refresh: fetch new mail first, then reload.
@@ -204,6 +236,8 @@ final class AppModel {
         case "starred": return t.starred
         case "snoozed": return t.snoozedUntil != nil
         default:
+            // A split is part of the inbox: a thread leaves it when it leaves the inbox.
+            if mailbox.hasPrefix("split:") { return t.inInbox && t.snoozedUntil == nil }
             if mailbox.hasPrefix("label:") { return t.labels.contains(String(mailbox.dropFirst(6))) }
             return true
         }

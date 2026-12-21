@@ -1,6 +1,7 @@
 import type { ActionRecord, BaseMailbox, Draft, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
 import { CATEGORY_LABEL } from "./sorter";
+import { getSplits, splitWhere } from "./splits";
 
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
 export interface Db {
@@ -117,6 +118,11 @@ export async function listThreads(
   if (box.startsWith("label:")) {
     where.push(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`);
     binds.push(`%${JSON.stringify(box.slice(6))}%`);
+  } else if (box.startsWith("split:")) {
+    // A split that no longer exists (an app that hasn't caught up) shows nothing rather than the wrong mail.
+    const split = splitWhere(await getSplits(db), box.slice(6)) ?? { sql: "0", binds: [] };
+    where.push(split.sql);
+    binds.push(...split.binds);
   } else {
     where.push(MAILBOX_WHERE[box as BaseMailbox] ?? MAILBOX_WHERE.inbox);
   }

@@ -118,8 +118,22 @@ export interface SorterStatus {
 }
 
 export type BaseMailbox = "inbox" | "starred" | "snoozed" | "all" | "sent";
-/** A built-in mailbox, or one label's threads as `label:<label id>`. */
-export type Mailbox = BaseMailbox | `label:${string}`;
+/** A built-in mailbox, one label's threads as `label:<label id>`, or one tab of the split inbox as `split:<split id>` (`split:other` for the rest). */
+export type Mailbox = BaseMailbox | `label:${string}` | `split:${string}`;
+
+/** A tab of the split inbox that the person defines: inbox threads that carry any of these labels. */
+export interface Split {
+  id: string;
+  name: string;
+  /** Gmail label ids, user or system (IMPORTANT, CATEGORY_UPDATES…). */
+  labels: string[];
+}
+
+/** A split as the apps show it, with how many inbox threads it holds. The last tab is always "other". */
+export interface SplitTab extends Split {
+  count: number;
+  unread: number;
+}
 
 /** One of the sections you swipe between on a phone, with how many threads it holds. */
 export interface Section {

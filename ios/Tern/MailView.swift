@@ -18,6 +18,7 @@ struct MailView: View {
                 } else {
                     ThreadList(threads: model.threads, swipeable: true)
                         .refreshable { await model.syncAndReload() }
+                        .safeAreaBar(edge: .top) { SplitTabBar() }
                 }
             }
             .navigationTitle(reviewing ? "Review" : model.mailboxTitle)

@@ -1,0 +1,248 @@
+import SwiftUI
+
+// The split inbox, shared by the Mac and the phone: the Inbox as tabs the person defines, each one
+// the inbox threads that carry any of its labels. The server decides which tab a thread is in.
+
+/// A tab of the split inbox, with how many inbox threads it holds. The last one is always "other".
+struct SplitTab: Codable, Identifiable, Hashable {
+    let id: String
+    var name: String
+    var labels: [String]
+    var count: Int
+    var unread: Int
+
+    var isOther: Bool { id == "other" }
+}
+
+/// A split being edited. New ones have no server id until they're saved.
+struct SplitDraft: Identifiable, Hashable {
+    let id = UUID()
+    var serverId: String?
+    var name: String
+    var labels: [String]
+}
+
+extension MailLabel {
+    /// Gmail's own labels a split can use, by the names Gmail shows.
+    private static let gmailNames: [String: String] = [
+        "IMPORTANT": "Important",
+        "STARRED": "Starred",
+        "UNREAD": "Unread",
+        "CATEGORY_PERSONAL": "Primary",
+        "CATEGORY_UPDATES": "Updates",
+        "CATEGORY_PROMOTIONS": "Promotions",
+        "CATEGORY_SOCIAL": "Social",
+        "CATEGORY_FORUMS": "Forums",
+    ]
+
+    var displayName: String { Self.gmailNames[id] ?? name }
+
+    /// Labels a split can be made of: Gmail's Important and tabs, then the person's own.
+    static func splittable(_ labels: [MailLabel]) -> (gmail: [MailLabel], yours: [MailLabel]) {
+        let gmail = gmailNames.keys.sorted().compactMap { id in labels.first { $0.id == id } }
+            .sorted { $0.displayName < $1.displayName }
+        let yours = labels.filter { $0.type == "user" && !$0.name.hasPrefix("Tern/") }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (gmail, yours)
+    }
+}
+
+// ---------- the tabs ----------
+
+/// The row of tabs above the inbox list: plain words, the chosen one with a line under it.
+/// Shows nothing when the inbox isn't split.
+struct SplitTabBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.splitsOn {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 18) {
+                        ForEach(model.splits) { tab in
+                            tabButton(tab, on: tab.id == model.activeSplit)
+                                .id(tab.id)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .onChange(of: model.activeSplit) {
+                    withAnimation(.snappy) { proxy.scrollTo(model.activeSplit, anchor: .center) }
+                }
+            }
+            .overlay(alignment: .bottom) { Divider() }
+            #if os(iOS)
+            .font(.subheadline)
+            .sensoryFeedback(.selection, trigger: model.activeSplit)
+            #else
+            .font(.callout)
+            .background(.background)
+            #endif
+        }
+    }
+
+    private func tabButton(_ tab: SplitTab, on: Bool) -> some View {
+        Button {
+            Task { await model.select(split: tab.id) }
+        } label: {
+            HStack(spacing: 4) {
+                Text(tab.name)
+                    .fontWeight(on ? .semibold : .regular)
+                    .foregroundStyle(on ? .primary : .secondary)
+                if tab.count > 0 {
+                    Text("\(tab.count)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 9)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(on ? Color.accentColor : .clear)
+                    .frame(height: 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.count > 0 ? "\(tab.name), \(tab.count)" : tab.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// ---------- editing ----------
+
+/// The list of splits, in order, with Save. On the phone it's pushed from Settings; on the Mac
+/// it's a sheet from Settings.
+struct SplitsEditor: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var drafts: [SplitDraft] = []
+    @State private var labels: [MailLabel] = []
+    @State private var problem: String?
+    @State private var saving = false
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach($drafts) { $draft in
+                    NavigationLink {
+                        SplitDetail(draft: $draft, labels: labels) {
+                            drafts.removeAll { $0.id == draft.id }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(draft.name.isEmpty ? "Untitled" : draft.name)
+                            Text(summary(draft))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .onMove { drafts.move(fromOffsets: $0, toOffset: $1) }
+                .onDelete { drafts.remove(atOffsets: $0) }
+                Button("Add Split") {
+                    drafts.append(SplitDraft(name: "", labels: []))
+                }
+            } footer: {
+                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and Other holds the rest. With no splits, the inbox is one list.")
+            }
+            if let problem {
+                Section {
+                    Text(problem)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Inbox Splits")
+        .toolbar {
+            #if os(iOS)
+            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            #else
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            #endif
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { Task { await save() } }
+                    .disabled(saving)
+            }
+        }
+        .task {
+            drafts = model.splits.filter { !$0.isOther }.map { SplitDraft(serverId: $0.id, name: $0.name, labels: $0.labels) }
+            labels = (try? await model.api.labels()) ?? []
+        }
+    }
+
+    private func summary(_ draft: SplitDraft) -> String {
+        let names = draft.labels.map { id in labels.first { $0.id == id }?.displayName ?? id }
+        return names.isEmpty ? "No labels yet" : names.joined(separator: ", ")
+    }
+
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        problem = await model.saveSplits(drafts)
+        if problem == nil { dismiss() }
+    }
+}
+
+/// One split: its name, which labels put mail in it, and Delete.
+struct SplitDetail: View {
+    @Binding var draft: SplitDraft
+    let labels: [MailLabel]
+    let delete: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var filter = ""
+
+    var body: some View {
+        let groups = MailLabel.splittable(labels)
+        Form {
+            Section {
+                TextField("Name", text: $draft.name, prompt: Text("Important"))
+            }
+            labelSection("Gmail", groups.gmail)
+            labelSection("Your labels", groups.yours)
+            Section {
+                Button("Delete Split", role: .destructive) {
+                    delete()
+                    dismiss()
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(draft.name.isEmpty ? "New Split" : draft.name)
+        .searchable(text: $filter, prompt: "Find a label")
+    }
+
+    @ViewBuilder
+    private func labelSection(_ title: String, _ list: [MailLabel]) -> some View {
+        let shown = filter.isEmpty ? list : list.filter { $0.displayName.localizedCaseInsensitiveContains(filter) }
+        if !shown.isEmpty {
+            Section(title) {
+                ForEach(shown) { label in
+                    let on = draft.labels.contains(label.id)
+                    Button {
+                        if on { draft.labels.removeAll { $0 == label.id } } else { draft.labels.append(label.id) }
+                    } label: {
+                        HStack {
+                            Text(label.displayName)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if on {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.accentColor)
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
