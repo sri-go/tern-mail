@@ -36,10 +36,8 @@ struct SignInView: View {
             Button {
                 Task { await signIn() }
             } label: {
-                Group {
-                    if busy { ProgressView() } else { Text("Sign in") }
-                }
-                .frame(maxWidth: .infinity)
+                BusyLabel(title: "Sign in", busy: busy)
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)

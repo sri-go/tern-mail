@@ -174,7 +174,13 @@ struct MacDraftForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            DraftFiles(writer: writer)
+            if !writer.files.isEmpty || !writer.uploads.isEmpty {
+                // As tall as its files, up to about four; more scroll, so there's always room to write.
+                ScrollView { DraftFiles(writer: writer) }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 100)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let error = writer.error {
                 Text(error)
                     .font(.caption)
@@ -199,7 +205,7 @@ struct MacSendButton: View {
         Button {
             Task { if await writer.send() { sent() } }
         } label: {
-            if writer.sending { ProgressView().controlSize(.small) } else { Text("Send") }
+            BusyLabel(title: "Send", busy: writer.sending)
         }
         .buttonStyle(.borderedProminent)
         .keyboardShortcut(.return, modifiers: .command)

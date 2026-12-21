@@ -198,7 +198,8 @@ struct MacConversationRows: View {
             ForEach(detail.messages.reversed()) { message in
                 let here = ui.selectedThread == thread.id && (ui.focusedMessage ?? newest) == message.id
                 // Selecting takes the whole conversation: that's what an action changes.
-                MacConversationMessageRow(message: message, picked: ui.picking ? ui.picked.contains(thread.id) : here)
+                let picked = ui.picking ? ui.picked.contains(thread.id) : here
+                MacConversationMessageRow(message: message, picked: picked)
                     .onTapGesture {
                         let keys = MacUI.clickModifiers
                         if keys.contains(.shift) { return ui.extendPick(to: thread.id, model: model) }
@@ -208,6 +209,8 @@ struct MacConversationRows: View {
                         ui.focusedMessage = message.id
                     }
                     .selectionDisabled()
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
             }
         } else {
             LoadingIndicator()
@@ -230,6 +233,7 @@ struct MacConversationMessageRow: View {
                 Spacer(minLength: 4)
                 Text(Fmt.short(message.date))
                     .font(.caption)
+                    .fixedSize()
                     .foregroundStyle(.secondary)
             }
             Text(message.subject.isEmpty ? "(no subject)" : message.subject)

@@ -18,7 +18,7 @@ enum Motion {
     /// Small feedback: the tab underline, a star.
     static var quick: Animation? { reduced ? nil : .smooth(duration: 0.2) }
     /// Content appearing in place. It moves nothing, so Reduce Motion keeps it.
-    static let fade = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
+    static let fade = easeOut(0.2)
     /// The undo bar: a little slower than the rest, as it comes from off the edge.
     static var bar: Animation { reduced ? fade : .smooth(duration: 0.3) }
 
@@ -26,6 +26,9 @@ enum Motion {
     static func barTransition(reduced: Bool) -> AnyTransition {
         reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
+
+    /// The one curve for anything that isn't a spring: most of the change comes at the start.
+    static func easeOut(_ duration: Double) -> Animation { .timingCurve(0.23, 1, 0.32, 1, duration: duration) }
 
     private static var reduced: Bool {
         #if os(macOS)
@@ -46,6 +49,6 @@ struct PressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(shrinks && !reduceMotion && configuration.isPressed ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.7 : 1)
-            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: configuration.isPressed ? 0.1 : 0.16), value: configuration.isPressed)
+            .animation(Motion.easeOut(configuration.isPressed ? 0.1 : 0.16), value: configuration.isPressed)
     }
 }

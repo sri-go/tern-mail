@@ -28,7 +28,7 @@ struct MailView: View {
                         reviewing = false
                         Task { await model.select(mailbox: section.id) }
                     } label: {
-                        Text(section.count > 0 ? "\(section.name)  \(section.count)" : section.name)
+                        Text(section.count > 0 ? "\(section.name)  \(section.count.formatted())" : section.name)
                     }
                 }
             }
@@ -186,7 +186,9 @@ struct ThreadList: View {
         // Fetch the top of the list ahead of time, so opening a thread shows it at once.
         .task(id: threads.map(\.id)) { await model.preloadDetails(threads.prefix(10)) }
         .overlay {
-            if threads.isEmpty && !model.loading {
+            if threads.isEmpty, !model.loading, let problem = model.loadProblem {
+                LoadProblem(problem: problem) { Task { await model.refreshAll() } }
+            } else if threads.isEmpty && !model.loading {
                 ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(model.mailboxTitle) right now."))
             } else if threads.isEmpty {
                 LoadingIndicator()
@@ -237,6 +239,7 @@ struct ThreadRow: View {
                     }
                     Text(Fmt.short(thread.lastMessageAt))
                         .font(.caption)
+                        .fixedSize()
                         .foregroundStyle(.secondary)
                 }
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
@@ -248,17 +251,8 @@ struct ThreadRow: View {
                     .lineLimit(2)
                 let names = thread.labels.compactMap { model.labelName($0) }
                 if !names.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(names, id: \.self) { name in
-                            Text(name)
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.12), in: .capsule)
-                        }
-                    }
-                    .padding(.top, 2)
+                    LabelChips(names: names)
+                        .padding(.top, 2)
                 }
             }
         }

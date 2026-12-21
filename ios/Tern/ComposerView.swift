@@ -8,13 +8,15 @@ struct ComposerView: View {
     @State private var pickFiles = false
     @State private var pickPhotos = false
     @State private var photos: [PhotosPickerItem] = []
-    @FocusState private var bodyFocused: Bool
+    private enum Field { case to, body }
+    @FocusState private var focus: Field?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("To", text: $writer.fields.to)
+                        .focused($focus, equals: .to)
                         .keyboardType(.emailAddress)
                         .textContentType(.emailAddress)
                         .textInputAutocapitalization(.never)
@@ -37,7 +39,7 @@ struct ComposerView: View {
                 Section {
                     TextEditor(text: $writer.fields.body)
                         .frame(minHeight: 260)
-                        .focused($bodyFocused)
+                        .focused($focus, equals: .body)
                 } footer: {
                     if writer.forwardOf != nil { Text("The forwarded email goes below this.") }
                 }
@@ -99,7 +101,12 @@ struct ComposerView: View {
                 if !photos.isEmpty { photos = [] }
             }
             .onAppear {
-                if writer.threadId != nil && writer.forwardOf == nil && writer.fields.body.isEmpty { bodyFocused = true }
+                // Straight to what's next to fill in: who it's to, or the words of a reply.
+                if writer.threadId != nil && writer.forwardOf == nil {
+                    if writer.fields.body.isEmpty { focus = .body }
+                } else if writer.fields.to.isEmpty {
+                    focus = .to
+                }
             }
         }
         .interactiveDismissDisabled(writer.sending)
