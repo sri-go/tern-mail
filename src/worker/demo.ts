@@ -1,4 +1,4 @@
-import type { Attachment } from "../shared/types";
+import type { Attachment, CalendarEvent, CalendarGuest } from "../shared/types";
 import type { Db } from "./db";
 import { getAccount, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
@@ -265,4 +265,70 @@ export async function seedDemo(db: Db) {
     last.labelIds = [...new Set([...last.labelIds, ...t.labels])];
     await upsertThread(db, t.id, parsed, null);
   }
+}
+
+// ---------- the made-up calendar ----------
+
+interface DemoEvent {
+  /** 0 is Sunday. */
+  days: number[];
+  title: string;
+  /** Hours into the day; without them it lasts all day. */
+  from?: number;
+  to?: number;
+  location?: string;
+  description?: string;
+  meet?: string;
+  with?: { name: string; email: string }[];
+  mine?: CalendarGuest["response"];
+  home?: boolean;
+}
+
+const LEO = { name: "Leo Martin", email: "leo@northpeak.example" };
+const ANA = { name: "Ana Ruiz", email: "ana@northpeak.example" };
+
+const week: DemoEvent[] = [
+  { days: [1, 2, 3, 4, 5], title: "Standup", from: 9.5, to: 9.75, with: [LEO, ANA], meet: "standup" },
+  { days: [1], title: "Focus: search ranking", from: 13, to: 15.5 },
+  { days: [2], title: "Q1 roadmap review", from: 14, to: 15, with: [LEO, ANA], meet: "roadmap", description: "Agenda:\n- Search before mobile?\n- Buffer for offline mode" },
+  { days: [2], title: "Dentist", from: 14.5, to: 15.5, location: "Harbor Dental, 14 Pier Street", home: true },
+  { days: [3], title: "Fernhill intro call", from: 11, to: 11.5, with: [{ name: "Priya Shah", email: "priya@fernhill.example" }], mine: "needsAction", meet: "fernhill" },
+  { days: [3], title: "Radiator repair", from: 16, to: 17, home: true },
+  { days: [4], title: "Dinner with Maya", from: 19.5, to: 21, location: "Noodle place, 2nd Ave", home: true },
+  { days: [5], title: "Winter concert", from: 10, to: 11, location: "Riverside School gym", home: true },
+  { days: [5], title: "Vendor demo", from: 10.5, to: 11.5, with: [ANA], mine: "declined" },
+  { days: [6], title: "Farmers' market", home: true },
+];
+
+/** The same made-up week, every week. `from` is midnight where the person is, which sets the days. */
+export function demoCalendar(from: number, to: number): CalendarEvent[] {
+  const events: CalendarEvent[] = [];
+  for (let day = from; day < to; day += 24 * H) {
+    // Midday is the same date in UTC as where the person is, nearly everywhere.
+    const noon = new Date(day + 12 * H);
+    const date = (offset: number) => new Date(noon.getTime() + offset * 24 * H).toISOString().slice(0, 10);
+    week.forEach((e, i) => {
+      if (!e.days.includes(noon.getUTCDay())) return;
+      const timed = e.from !== undefined && e.to !== undefined;
+      const mine = e.mine ?? "accepted";
+      events.push({
+        id: `demo/${date(0)}-${i}`,
+        title: e.title,
+        start: timed ? day + e.from! * H : null,
+        end: timed ? day + e.to! * H : null,
+        startDate: timed ? null : date(0),
+        endDate: timed ? null : date(1),
+        location: e.location ?? "",
+        description: e.description ?? "",
+        meetUrl: e.meet ? `https://meet.example/${e.meet}` : null,
+        url: null,
+        organizer: e.with?.[0]?.name ?? ME.name,
+        guests: e.with ? [{ ...ME, response: mine, self: true }, ...e.with.map((p) => ({ ...p, response: "accepted" as const, self: false }))] : [],
+        myResponse: e.with ? mine : null,
+        calendar: e.home ? "Home" : "Work",
+        color: e.home ? "#0b8043" : "#3f51b5",
+      });
+    });
+  }
+  return events.sort((a, b) => (a.start ?? Date.parse(a.startDate!)) - (b.start ?? Date.parse(b.startDate!)));
 }

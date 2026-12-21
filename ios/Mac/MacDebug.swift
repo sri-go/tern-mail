@@ -26,13 +26,19 @@ func macSnapshotIfAsked() async {
 
 /// For the same screenshots: `-startTab invoice` opens the demo email that has a file, and
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
-/// `-startTab conversation` opens the one with several emails, and `-startTab compose` a new message
-/// with some of everything in it.
+/// `-startTab conversation` opens the one with several emails, `-startTab compose` a new message
+/// with some of everything in it, and `-startTab calendar` the calendar with an event picked.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
     if screen == "conversation" { ui.selectedThread = "demo-project" }
     if screen == "compose" { debugCompose(model) { ui.compose = $0 } }
+    if screen == "calendar" {
+        Task {
+            while !model.calendar.ready { try? await Task.sleep(for: .milliseconds(200)) }
+            model.calendar.selected = model.calendar.days.flatMap { model.calendar.events(on: $0) }.first { $0.title.contains("roadmap") }?.id
+        }
+    }
     guard screen == "invoice" || screen == "forward" else { return }
     ui.selectedThread = "demo-invoice"
     guard screen == "forward" else { return }

@@ -9,6 +9,7 @@ struct MailView: View {
     @State private var reviewing = false
     @State private var showSearch = false
     @State private var showSettings = false
+    @State private var showCalendar = false
 
     var body: some View {
         NavigationStack {
@@ -43,6 +44,14 @@ struct MailView: View {
                         Image(systemName: "gearshape")
                     }
                     .accessibilityLabel("Settings")
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showCalendar = true
+                    } label: {
+                        Image(systemName: "calendar")
+                    }
+                    .accessibilityLabel("Calendar")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -79,6 +88,9 @@ struct MailView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView()
             }
+            .sheet(isPresented: $showCalendar) {
+                CalendarScreen()
+            }
         }
         .onChange(of: model.reopened?.draftId) {
             guard let taken = model.reopened else { return }
@@ -91,6 +103,7 @@ struct MailView: View {
             case "settings": showSettings = true
             case "search": showSearch = true
             case "compose": debugCompose(model) { compose = $0 }
+            case "calendar": showCalendar = true
             default: break
             }
             await model.loadReview()

@@ -370,6 +370,8 @@ struct MacInlineReply: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: ui.leaveReply)
+                // A text view keeps 5 points clear on each side; the lines around it don't.
+                .padding(.horizontal, -5)
                 .frame(minHeight: 110, maxHeight: 360)
                 .disabled(writer.sending)
             SignaturePreview(writer: writer)

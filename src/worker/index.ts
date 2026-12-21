@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AccountStatus, Mailbox, SendResult, ThreadDetail } from "../shared/types";
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
+import { MAX_DAYS, readCalendar } from "./calendar";
 import type { Db } from "./db";
 import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
@@ -180,6 +181,14 @@ app.post("/api/threads/:id/actions", async (c) => {
       throw new MailboxError(`Unknown action ${body.action}`);
   }
   return c.json({ ...result, thread: await getThreadRow(db(c.env), id) });
+});
+
+// Google Calendar between two times, read live. There is no way to change it from here, and agents have no tool for it.
+app.get("/api/calendar", async (c) => {
+  const from = Number(c.req.query("from"));
+  const to = Number(c.req.query("to"));
+  if (!(from > 0 && to > from && to - from <= MAX_DAYS * 86_400_000)) return c.json({ error: `Ask for up to ${MAX_DAYS} days of calendar.` }, 400);
+  return c.json(await readCalendar(c.env, db(c.env), from, to));
 });
 
 app.get("/api/sections", async (c) => c.json(await listSections(db(c.env))));

@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { CALENDAR_SCOPE, calendarAllowed, saveGrantedScopes } from "./calendar";
 import type { Db } from "./db";
 import { getAccount, getSetting, setSetting } from "./db";
 import { seedDemo } from "./demo";
@@ -145,11 +146,13 @@ export async function startLogin(c: Context<AppEnv>, db: Db) {
   setCookie(c, STATE_COOKIE, state, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
   if (app) setCookie(c, APP_COOKIE, app, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
   else deleteCookie(c, APP_COOKIE, { path: "/auth" });
+  // Only once the person asks for their calendar, and then at every sign-in, so it stays connected.
+  const calendar = c.req.query("calendar") === "1" || (await calendarAllowed(db));
   const params = new URLSearchParams({
     client_id: c.env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(c),
     response_type: "code",
-    scope: GMAIL_SCOPES.join(" "),
+    scope: [...GMAIL_SCOPES, ...(calendar ? [CALENDAR_SCOPE] : [])].join(" "),
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
@@ -216,6 +219,7 @@ export async function finishLogin(c: Context<AppEnv>, db: Db) {
       .bind(email, tokens.refresh_token ?? null, tokens.access_token, Date.now() + (tokens.expires_in ?? 3600) * 1000)
       .run();
   }
+  await saveGrantedScopes(db, tokens.scope);
   const app = getCookie(c, APP_COOKIE);
   if (app && APP_CHALLENGE.test(app)) {
     deleteCookie(c, APP_COOKIE, { path: "/auth" });
