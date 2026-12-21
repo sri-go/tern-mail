@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { AccountStatus, Mailbox, ThreadDetail } from "../shared/types";
+import type { AccountStatus, Mailbox, SendResult, ThreadDetail } from "../shared/types";
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import type { Db } from "./db";
 import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
@@ -17,6 +17,7 @@ import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./re
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
 import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
+import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
 import type { SyncResult } from "./sync";
 import { MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
@@ -82,7 +83,7 @@ app.use("/api/*", async (c, next) => {
 app.get("/api/me", async (c) => {
   const [account, pending, mcpTokenSet] = await Promise.all([
     getAccount(db(c.env)),
-    db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending' AND created_by = 'agent'").first<{ n: number }>(),
+    db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending' AND created_by = 'agent' AND send_at IS NULL").first<{ n: number }>(),
     hasMcpToken(db(c.env)),
   ]);
   const status: AccountStatus = {
@@ -213,7 +214,7 @@ app.post("/api/actions/:id/undo", async (c) => {
 
 app.get("/api/drafts", async (c) => {
   const status = c.req.query("status");
-  return c.json(await mailbox.listDrafts(db(c.env), status === "sent" || status === "discarded" ? status : "pending"));
+  return c.json(await mailbox.listDrafts(db(c.env), mailbox.isDraftList(status) ? status : "pending"));
 });
 
 app.post("/api/drafts", async (c) => {
@@ -246,9 +247,40 @@ app.patch("/api/drafts/:id", async (c) => {
   return c.json(await mailbox.updateDraft(human(c.env), Number(c.req.param("id")), body));
 });
 
-app.post("/api/drafts/:id/send", async (c) =>
-  c.json(await mailbox.sendDraft({ ...human(c.env), origin: new URL(c.req.url).origin }, Number(c.req.param("id")))),
-);
+/** The most a message's files can add up to and still be sent in the seconds left after a hold. */
+const HELD_SEND_MAX_BYTES = 3 * 1024 * 1024;
+
+// `at` sends it later. `undoable` holds it for the Undo Send seconds first. With neither it goes at
+// once, which is also what apps from before Undo Send ask for.
+app.post("/api/drafts/:id/send", async (c) => {
+  const body = await c.req.json<{ at?: number; undoable?: boolean }>().catch(() => ({}) as { at?: number; undoable?: boolean });
+  const ctx = { ...human(c.env), origin: new URL(c.req.url).origin };
+  const id = Number(c.req.param("id"));
+  if (body.at !== undefined) {
+    const result: SendResult = { ...(await mailbox.scheduleSend(ctx, id, Number(body.at))), undoSeconds: null };
+    return c.json(result);
+  }
+  const seconds = body.undoable ? await undoSendSeconds(ctx.db) : 0;
+  if (!seconds) {
+    const result: SendResult = { ...(await mailbox.sendDraft(ctx, id)), actionId: null, sendAt: null, undoSeconds: null };
+    return c.json(result);
+  }
+  const held = await mailbox.scheduleSend(ctx, id, Date.now() + seconds * 1000);
+  // The Worker stays up to send it when the hold ends. It gets 30 seconds in all, which big files
+  // could outlast, so those go with the sync the app asks for then, or with the 2-minute schedule.
+  const files = (await mailbox.getDraft(ctx.db, id))?.attachments ?? [];
+  if (files.reduce((n, a) => n + a.size, 0) <= HELD_SEND_MAX_BYTES) {
+    c.executionCtx.waitUntil(
+      new Promise((done) => setTimeout(done, held.sendAt - Date.now()))
+        .then(() => mailbox.sendDue(ctx.db, ctx.provider))
+        .catch((err) => console.error("held send failed", err)),
+    );
+  }
+  const result: SendResult = { ...held, undoSeconds: seconds };
+  return c.json(result);
+});
+
+app.post("/api/drafts/:id/cancel-send", async (c) => c.json(await mailbox.cancelSend(human(c.env), Number(c.req.param("id")))));
 
 app.post("/api/drafts/:id/discard", async (c) => {
   await mailbox.discardDraft(human(c.env), Number(c.req.param("id")));
@@ -286,6 +318,17 @@ app.post("/api/read-status", async (c) => {
   return c.json({ enabled: await readStatusEnabled(db(c.env)) });
 });
 
+app.get("/api/undo-send", async (c) => c.json({ seconds: await undoSendSeconds(db(c.env)), choices: UNDO_SEND_CHOICES }));
+
+app.post("/api/undo-send", async (c) => {
+  const body = await c.req.json<{ seconds?: number }>().catch(() => ({}) as { seconds?: number });
+  if (body.seconds === undefined || !UNDO_SEND_CHOICES.includes(body.seconds)) {
+    return c.json({ error: `Undo Send can hold mail for ${UNDO_SEND_CHOICES.join(", ")} seconds.` }, 400);
+  }
+  await setUndoSendSeconds(db(c.env), body.seconds);
+  return c.json({ seconds: body.seconds, choices: UNDO_SEND_CHOICES });
+});
+
 app.post("/api/settings/mcp-token", async (c) => c.json({ token: await rotateMcpToken(db(c.env)) }));
 
 // ---------- MCP for agents ----------
@@ -318,21 +361,26 @@ function sortNewMail(env: Env, limit = 10) {
 }
 
 /**
- * Wakes snoozes, syncs and sorts: the 2-minute schedule, each Gmail push and pull-to-refresh.
- * Only one run does this at a time. A second one that arrives meanwhile reports `busy` and leaves
+ * Sends mail that is due, wakes snoozes, syncs and sorts: the 2-minute schedule, each Gmail push
+ * and pull-to-refresh. Only one run syncs at a time. A second one that arrives meanwhile reports `busy` and leaves
  * the first to go round again for it (see lease.ts).
  */
 async function syncAndSort(env: Env, gmail?: GmailClient) {
   const d = db(env);
   const done: { woke: number; fetched: number; synced: SyncResult | { demo: true } | null } = { woke: 0, fetched: 0, synced: null };
+  // Outside the lease and first, so a long or failing sync never holds up a scheduled message.
+  const sends = await mailbox.sendDue(d, providerFor(env, d)).catch((err) => {
+    console.error("scheduled sends failed", err);
+    return 0;
+  });
   const ran = await exclusively(d, "sync", async () => {
     done.woke += await mailbox.wakeSnoozed(d, providerFor(env, d));
     if (isDemo(env)) {
       done.synced = { demo: true };
       return;
     }
-    // A second round shares the first one's allowance of threads to fetch.
-    const result = await syncGmail(env, d, gmail, THREADS_PER_RUN - done.fetched);
+    // A second round shares the first one's allowance of threads to fetch, and each send used two requests of it.
+    const result = await syncGmail(env, d, gmail, THREADS_PER_RUN - done.fetched - sends * 2);
     done.fetched += result.fetched;
     done.synced = { ...result, fetched: done.fetched };
   });

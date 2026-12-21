@@ -78,6 +78,14 @@ struct SettingsView: View {
                     }
                 }
 
+                if model.undoSend != nil {
+                    Section {
+                        UndoSendPicker()
+                    } footer: {
+                        Text("How long Tern holds a message after you press Send, so you can take it back.")
+                    }
+                }
+
                 Section {
                     if let newToken {
                         Text(newToken)

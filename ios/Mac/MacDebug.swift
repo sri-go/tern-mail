@@ -39,3 +39,30 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     }
     #endif
 }
+
+/// Also for the screenshots: `-startTab scheduled` schedules a message, sends another and shows
+/// Review while the second is held; `-startTab undo` sends one and takes it back with Undo.
+func debugSendLater(_ model: AppModel, _ ui: MacUI) {
+    #if DEBUG
+    guard let screen = debugStartScreen(), screen == "scheduled" || screen == "undo" else { return }
+    Task {
+        func draft(_ body: String) async throws -> Int {
+            try await model.api.createDraft(threadId: "demo-landlord", to: "Dan Okafor <dan@harborproperty.example>", cc: "", subject: "Re: Radiator repair visit", body: body).id
+        }
+        do {
+            await model.setUndoSend(20)
+            if screen == "scheduled" {
+                ui.choose("review", model: model)
+                try await model.sendDraft(try await draft("Monday works."), at: SendLater.options().last?.date)
+            }
+            try await model.sendDraft(try await draft("Wednesday afternoon is better."))
+            if screen == "undo" {
+                try await Task.sleep(for: .seconds(2))
+                await model.undoToast()
+            }
+        } catch {
+            model.show(error.localizedDescription, actionId: nil)
+        }
+    }
+    #endif
+}

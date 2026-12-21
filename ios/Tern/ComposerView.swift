@@ -67,6 +67,12 @@ struct ComposerView: View {
                     .accessibilityLabel("Attach or discard")
                     .disabled(writer.sending)
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    SendLaterMenu { date in
+                        Task { if await writer.send(at: date) { dismiss() } }
+                    }
+                    .disabled(!writer.canSend)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         Task { if await writer.send() { dismiss() } }

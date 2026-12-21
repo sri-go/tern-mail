@@ -15,6 +15,11 @@ struct ReviewView: View {
                 if !model.yourDrafts.isEmpty {
                     Section("Your drafts") { rows(model.yourDrafts) }
                 }
+                if !model.scheduled.isEmpty {
+                    Section("Scheduled") {
+                        ForEach(model.scheduled) { ScheduledRow(draft: $0) }
+                    }
+                }
                 if !model.agentActions.isEmpty {
                     Section("What your agents did") {
                         ForEach(model.agentActions) { action in
@@ -25,7 +30,7 @@ struct ReviewView: View {
             }
             .listStyle(.insetGrouped)
             .overlay {
-                if model.drafts.isEmpty && model.agentActions.isEmpty {
+                if model.drafts.isEmpty && model.scheduled.isEmpty && model.agentActions.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
                 }
             }
@@ -43,7 +48,7 @@ struct ReviewView: View {
                 Button("Send to \(draft.to)") {
                     Task {
                         do {
-                            try await model.send(draft)
+                            try await model.sendDraft(draft.id)
                         } catch {
                             model.show(error.localizedDescription, actionId: nil)
                         }
@@ -51,7 +56,7 @@ struct ReviewView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { draft in
-                Text(draft.cc.isEmpty ? "It goes out from your Gmail right away." : "It goes out from your Gmail right away, with cc to \(draft.cc).")
+                Text(draft.cc.isEmpty ? "It goes out from your Gmail." : "It goes out from your Gmail, with cc to \(draft.cc).")
             }
     }
 
@@ -98,6 +103,7 @@ struct DraftRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(4)
             DraftExtras(draft: draft)
+            SendProblem(draft: draft)
             if !draft.reason.isEmpty {
                 Text("Why: \(draft.reason)")
                     .font(.caption)
