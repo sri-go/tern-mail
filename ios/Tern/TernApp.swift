@@ -14,6 +14,7 @@ struct TernApp: App {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -21,6 +22,8 @@ struct RootView: View {
                 MailView()
                     .overlay(alignment: .bottom) { ToastView() }
                     .task { await model.refreshAll() }
+                    .task { await model.followChanges() }
+                    .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
             } else {
                 SignInView()
             }

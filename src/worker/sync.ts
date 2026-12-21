@@ -16,6 +16,8 @@ export const RECENT_QUERY = "newer_than:14d";
 const PRIORITY_MAX_THREADS = 1000;
 const RECENT_MAX_THREADS = 200;
 const QUEUE_KEY = "sync_queue";
+/** When sync last stored changed mail; the apps watch it through GET /api/changes. */
+export const MAIL_CHANGED_KEY = "mail_changed_at";
 /** Set once an account synced before inbox and starred mail came first has been caught up. */
 const CATCH_UP_KEY = "sync_caught_up_v1";
 
@@ -152,6 +154,7 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
     }
     queue = queue.slice(batch.length);
     await writeQueue(db, queue);
+    if (batch.length) await setSetting(db, MAIL_CHANGED_KEY, String(Date.now()));
     await db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL WHERE id = 1").bind(Date.now()).run();
     return { queued: queue.length - before + batch.length, fetched: batch.length, remaining: queue.length, fullResync };
   } catch (err) {

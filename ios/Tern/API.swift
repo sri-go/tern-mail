@@ -143,6 +143,13 @@ struct API {
         try await call("/api/threads/\(Self.path(id))/reply", query: all ? [URLQueryItem(name: "all", value: "1")] : [])
     }
 
+    /// When mail last changed on the server, in milliseconds. Cheap enough to ask every few seconds.
+    func changes() async throws -> Double {
+        struct Reply: Decodable { let changedAt: Double }
+        let reply: Reply = try await call("/api/changes")
+        return reply.changedAt
+    }
+
     func sync() async throws { let _: Empty = try await call("/api/sync", method: "POST") }
 
     // ---------- review ----------

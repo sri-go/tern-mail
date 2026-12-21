@@ -41,6 +41,7 @@ export function fakeGmail(state: {
     const path = url.pathname.replace("/gmail/v1/users/me", "");
     if (path === "/profile") return json({ emailAddress: "you@example.com", historyId: "100" });
     if (path === "/labels") return json({ labels: [{ id: "INBOX", name: "INBOX", type: "system" }] });
+    if (path === "/watch") return json({ historyId: "100", expiration: String(Date.now() + 7 * 86_400_000) });
     if (path === "/threads") {
       const q = url.searchParams.get("q") ?? "";
       if (state.searchFails && state.search) return json({ error: "unavailable" }, 503);

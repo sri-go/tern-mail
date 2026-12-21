@@ -61,6 +61,21 @@ npm run deploy
 
 A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
 
+### Instant mail (optional)
+
+Without this, new mail reaches Tern within two minutes. With it, Gmail tells Tern within seconds through Google Cloud Pub/Sub, which is free at a single person's volume. Open apps check for changes every 15 seconds and reload when something changed. In your Google Cloud project, with the [gcloud CLI](https://cloud.google.com/sdk/docs/install):
+
+```bash
+URL=https://<your-worker>.workers.dev/gmail/push
+gcloud services enable pubsub.googleapis.com
+gcloud pubsub topics create tern-gmail
+gcloud pubsub topics add-iam-policy-binding tern-gmail --member=serviceAccount:gmail-api-push@system.gserviceaccount.com --role=roles/pubsub.publisher
+gcloud iam service-accounts create tern-push
+gcloud pubsub subscriptions create tern-gmail-push --topic=tern-gmail --push-endpoint=$URL --push-auth-service-account=tern-push@<project>.iam.gserviceaccount.com --push-auth-token-audience=$URL --expiration-period=never
+```
+
+Then set `GMAIL_PUSH_TOPIC` (`projects/<project>/topics/tern-gmail`), `GMAIL_PUSH_AUDIENCE` (the `$URL` above) and `GMAIL_PUSH_SERVICE_ACCOUNT` in `vars` and deploy. The next scheduled run starts Gmail's watch and renews it daily; `/gmail/push` accepts only tokens Google signed for that audience and service account. The two-minute sync stays on as a backup.
+
 ## Connect an agent
 
 In the Mac app, open **Settings → Connect an agent** (on iPhone, **Settings → Agents**) and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
@@ -169,7 +184,7 @@ npm run typecheck
 - Sign-in through OAuth on `/mcp`, so Claude on the web and on a phone can add Tern as a custom connector. Today the endpoint takes a bearer token, which works with Claude Code and other clients that accept headers.
 - Attachments, rich-text compose and forwarding.
 - Encrypting the stored Google refresh token with a Worker secret.
-- Push sync through Gmail's watch API.
+- Notifications when the apps are closed (Apple push, which needs a paid developer account).
 - More than one account.
 
 ## License
