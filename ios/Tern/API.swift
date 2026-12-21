@@ -30,7 +30,7 @@ enum ThreadAction {
     /// What the undo bar says once it's done.
     var doneText: String {
         switch self {
-        case .archive: "Done"
+        case .archive: "Marked as done"
         case .unarchive: "Moved to inbox"
         case .read: "Marked read"
         case .unread: "Marked unread"

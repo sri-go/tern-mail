@@ -58,7 +58,7 @@ struct MacMailWindow: View {
                 Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
             }
         }
-        .overlay(alignment: .bottom) { MacToast() }
+        .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
             if ui.paletteOpen { MacCommandPalette() }
         }
