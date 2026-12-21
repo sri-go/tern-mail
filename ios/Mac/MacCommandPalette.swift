@@ -231,7 +231,7 @@ struct MacCommandPalette: View {
             MacCommand(id: "sync", group: "Mail", title: "Get new mail", shortcut: "⇧⌘N", icon: "arrow.clockwise", keywords: ["refresh", "sync", "check mail"]) {
                 Task { await model.syncAndReload() }
             },
-            MacCommand(id: "sidebar", group: "App", title: "Toggle sidebar", shortcut: "⌃⌘S", icon: "sidebar.left", keywords: ["show sidebar", "hide sidebar"]) {
+            MacCommand(id: "sidebar", group: "App", title: "Toggle sidebar", shortcut: "⌘B", icon: "sidebar.left", keywords: ["show sidebar", "hide sidebar"]) {
                 withAnimation { ui.columns = ui.columns == .all ? .doubleColumn : .all }
             },
             MacCommand(id: "settings", group: "App", title: "Settings…", shortcut: "⌘,", icon: "gearshape", keywords: ["preferences"]) {
