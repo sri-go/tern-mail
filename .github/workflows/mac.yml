@@ -26,6 +26,15 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Build the app to download (Release, Apple silicon and Intel)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee release.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" release.log
+          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
+          ls -la Tern-mac.zip
       - name: Screenshots
         run: |
           APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
@@ -33,14 +42,13 @@ jobs:
           shoot() {
             "$APP" -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
             PID=$!
-            sleep 4; screencapture -x "shots/early-$1.png" || true; sleep 8
+            sleep 12
             screencapture -x "shots/screen-$1.png" || true
             for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
             sleep 1
             kill $PID 2>/dev/null || true
           }
           shoot inbox ""
-          cat /tmp/tern-check.txt || true
           shoot review "-startTab review"
           shoot inbox-dark "-snapshotDark YES"
           ls -la shots
