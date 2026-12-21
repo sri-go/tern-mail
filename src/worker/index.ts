@@ -8,6 +8,7 @@ import { isDemo } from "./env";
 import { GmailError } from "./gmail";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
+import { proxyImage } from "./images";
 import { handleRpc } from "./mcp";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
@@ -94,6 +95,9 @@ app.get("/api/threads/:id", async (c) => {
   const detail: ThreadDetail = { ...thread, messages: await getMessages(db(c.env), thread.id) };
   return c.json(detail);
 });
+
+// Email images, fetched on the app's behalf so senders never see your IP address.
+app.get("/api/img", (c) => proxyImage(c.req.query("u")));
 
 app.get("/api/threads/:id/reply", async (c) =>
   c.json(await mailbox.replyRecipients(db(c.env), c.req.param("id"), c.req.query("all") === "1")),

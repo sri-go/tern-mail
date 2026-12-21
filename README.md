@@ -13,7 +13,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Mac:** three panes and single-key shortcuts. See [The Mac app](#the-mac-app).
 - **iPhone:** swipe actions on each thread and Apple's glass controls. See [The iPhone app](#the-iphone-app).
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
-- **Privacy:** the apps show email as plain text, so scripts never run and remote images, which can track opens, never load.
+- **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
 
 ## Try the demo locally
@@ -117,6 +117,8 @@ Every push that touches `ios/` builds it on GitHub's Mac runner (`.github/workfl
 3. Open it once. macOS says it can't check the app, because it isn't notarized. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally.
 
 To build it yourself, open `ios/Tern.xcodeproj` in Xcode 26, pick the **TernMac** scheme and **My Mac**, and press Run.
+
+Or run `npm run mac`: it builds a Release copy, quits Tern, replaces `/Applications/Tern.app` and opens it, keeping your sign-in. If Xcode has your free Apple Development certificate (**Xcode → Settings → Accounts**), the script signs with it, so after you click **Always Allow** once, macOS stops asking for your keychain password after each build.
 
 ## How it fits together
 

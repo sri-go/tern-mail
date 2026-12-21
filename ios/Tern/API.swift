@@ -81,6 +81,19 @@ struct API {
         id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
     }
 
+    /// An email image, fetched through the server so the sender never sees this device's address.
+    func image(_ remote: String) async throws -> (data: Data, type: String) {
+        guard var comps = URLComponents(string: base + "/api/img") else { throw APIError(message: "Bad server address.", status: 0) }
+        comps.queryItems = [URLQueryItem(name: "u", value: remote)]
+        guard let url = comps.url else { throw APIError(message: "Bad image address.", status: 0) }
+        var req = URLRequest(url: url)
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        let (data, response) = try await Self.session.data(for: req)
+        let http = response as? HTTPURLResponse
+        guard http?.statusCode == 200 else { throw APIError(message: "Image unavailable.", status: http?.statusCode ?? 0) }
+        return (data, http?.value(forHTTPHeaderField: "content-type") ?? "application/octet-stream")
+    }
+
     // ---------- sign-in ----------
 
     func signInURL(challenge: String) -> URL? { URL(string: "\(base)/auth/login?app=\(challenge)") }

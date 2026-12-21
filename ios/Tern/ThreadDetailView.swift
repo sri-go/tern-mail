@@ -136,10 +136,7 @@ struct MessageCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
-            Text(message.displayBody)
-                .font(.body)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            MessageBodyView(message: message)
             if let status = message.readStatus {
                 Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)

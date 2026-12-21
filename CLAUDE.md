@@ -7,4 +7,4 @@ Agent-first Gmail client: a Cloudflare Worker + D1 backend, and native SwiftUI a
 - Build the apps with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project ios/Tern.xcodeproj -scheme Tern` (or `-scheme TernMac`) if `xcode-select` points at the Command Line Tools.
 - Every mailbox change goes through `src/worker/mailbox.ts`, which logs the actor, reason and inverse. Keep it that way so the review log and undo stay complete.
 - Agents must never be able to send mail. `sendDraft` refuses any actor but `human`, and the MCP server has no send tool.
-- Email content is untrusted: the apps show it as plain text through `PlainText.fromHTML` (`ios/Tern/PlainText.swift`). Don't add a web view for mail without scripts and remote loads turned off.
+- Email content is untrusted. The apps render it in `ios/Tern/MailHTMLView.swift`: JavaScript off, a Content-Security-Policy that allows only inline styles and `tern-img:` images, every navigation cancelled, and images fetched only through the signed-in `/api/img` proxy (`src/worker/images.ts`). Keep all four; never load remote content in the web view directly. Mail without HTML falls back to `PlainText`.

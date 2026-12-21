@@ -11,7 +11,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply tern --remote",
     "deploy": "wrangler d1 migrations apply tern --remote && wrangler deploy",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "mac": "sh scripts/install-mac.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

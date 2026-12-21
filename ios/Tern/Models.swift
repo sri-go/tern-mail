@@ -38,8 +38,10 @@ struct Message: Codable, Identifiable, Hashable {
 
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
 
-    /// The message as plain text. Mail's HTML is never rendered in the app, so nothing in an
-    /// email can run code or load trackers; HTML-only mail is shown with its tags stripped.
+    /// Whether the message has HTML for MessageBodyView to render.
+    var hasHTML: Bool { !bodyHtml.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// The message as plain text, for mail with no HTML part.
     var displayBody: String {
         let text = bodyText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { return text }
