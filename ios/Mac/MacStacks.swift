@@ -21,6 +21,12 @@ enum MailStacks {
         return groups
     }
 
+    /// A conversation of several emails, all from its one sender (a store's order updates,
+    /// say). It can't open into rows of its own, but it draws as a stack like the others.
+    static func oneSender(_ thread: ThreadSummary) -> Bool {
+        thread.messageCount > 1 && thread.participants.count <= 1
+    }
+
     private static func key(_ thread: ThreadSummary) -> String? {
         let email = thread.fromEmail.trimmingCharacters(in: .whitespaces).lowercased()
         return email.isEmpty ? nil : email
@@ -83,19 +89,33 @@ struct MacStackRow: View {
 
     var body: some View {
         MacThreadRow(thread: threads[0], stack: threads)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(.background, in: .rect(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
-            .background(alignment: .bottom) {
-                ZStack(alignment: .bottom) {
-                    edge.padding(.horizontal, 12).offset(y: 8)
-                    edge.padding(.horizontal, 6).offset(y: 4)
-                }
-            }
-            .padding(.bottom, 9)
+            .modifier(PaperStack(on: true))
             .accessibilityElement(children: .combine)
             .accessibilityHint("A stack of \(threads.count) emails. Press Return to open it.")
+    }
+}
+
+/// Draws a row as the top sheet of a small pile of paper.
+struct PaperStack: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(.background, in: .rect(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+                .background(alignment: .bottom) {
+                    ZStack(alignment: .bottom) {
+                        edge.padding(.horizontal, 12).offset(y: 8)
+                        edge.padding(.horizontal, 6).offset(y: 4)
+                    }
+                }
+                .padding(.bottom, 9)
+        } else {
+            content
+        }
     }
 
     private var edge: some View {
@@ -103,5 +123,38 @@ struct MacStackRow: View {
             .fill(.background)
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
             .frame(height: 20)
+    }
+}
+
+/// The top of an open stack: who it's from, and a chevron that folds it back up, as Esc does.
+struct MacStackHeader: View {
+    @Environment(MacUI.self) private var ui
+    let threads: [ThreadSummary]
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy) { _ = ui.openStacks.remove(threads[0].id) }
+            ui.selectedThread = threads[0].id
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.up")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(threads[0].sender)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                Text("\(threads.count) emails")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text("Fold")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Fold this stack (Esc)")
+        .selectionDisabled()
     }
 }

@@ -145,8 +145,12 @@ struct MacThreadList: View {
                             }
                         })
                 } else {
+                    if group.count > 1 {
+                        MacStackHeader(threads: group)
+                    }
                     ForEach(group) { thread in
                         MacThreadRow(thread: thread)
+                            .modifier(PaperStack(on: group.count == 1 && MailStacks.oneSender(thread)))
                             .padding(.leading, group.count > 1 ? 10 : 0)
                             .overlay(alignment: .leading) {
                                 if group.count > 1 {
@@ -241,8 +245,8 @@ struct MacThreadRow: View {
                     Text(thread.sender)
                         .fontWeight(unread ? .semibold : .regular)
                         .lineLimit(1)
-                    if stack.count > 1 {
-                        Text("· \(stack.count) emails")
+                    if stackCount > 1 {
+                        Text("· \(stackCount) emails")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if thread.messageCount > 1 {
@@ -279,6 +283,12 @@ struct MacThreadRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// How many emails this row stands for when it's drawn as a stack: the threads in a stack
+    /// of conversations, or the messages in one conversation that only its sender wrote in.
+    private var stackCount: Int {
+        stack.count > 1 ? stack.count : MailStacks.oneSender(thread) ? thread.messageCount : 0
     }
 
     private var unread: Bool { stack.count > 1 ? stack.contains(where: \.unread) : thread.unread }
