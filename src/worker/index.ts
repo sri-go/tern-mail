@@ -9,6 +9,7 @@ import { GmailError } from "./gmail";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
+import { searchMail } from "./search";
 import { handleRpc } from "./mcp";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
@@ -80,12 +81,13 @@ app.get("/api/me", async (c) => {
 });
 
 app.get("/api/threads", async (c) => {
-  const threads = await listThreads(db(c.env), {
-    mailbox: (c.req.query("mailbox") as Mailbox) || "inbox",
-    query: c.req.query("q"),
-    before: Number(c.req.query("before")) || undefined,
-    limit: Number(c.req.query("limit")) || 50,
-  });
+  const mailbox = (c.req.query("mailbox") as Mailbox) || "inbox";
+  const query = c.req.query("q")?.trim();
+  const before = Number(c.req.query("before")) || undefined;
+  const limit = Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 200);
+  // Searching all mail, the apps' search box, also asks Gmail so older mail turns up.
+  if (query && mailbox === "all" && !before) return c.json(await searchMail(c.env, db(c.env), query, limit));
+  const threads = await listThreads(db(c.env), { mailbox, query, before, limit });
   return c.json(threads);
 });
 
