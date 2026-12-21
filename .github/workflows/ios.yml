@@ -37,18 +37,28 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Start this branch's Worker in demo mode, for the screenshots
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm ci
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply tern --local
+          nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
       - name: Screenshots in the simulator
         if: github.event_name == 'workflow_dispatch'
         run: |
           set -x
           APP=$(find ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
+          # iOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$APP/Info.plist"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
           xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
           shoot() {
             xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
-            xcrun simctl launch "$UDID" dev.tern.mail.ios -demoSignIn YES $2
+            xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES $2
             sleep 12
             xcrun simctl io "$UDID" screenshot "shots/$1.png"
           }
