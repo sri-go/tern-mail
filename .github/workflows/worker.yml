@@ -87,4 +87,7 @@ jobs:
         run: npx wrangler d1 migrations apply DB --remote -c wrangler.deploy.jsonc
       - name: Deploy the Worker
         if: env.READY == 'true'
-        run: npx wrangler deploy -c wrangler.deploy.jsonc
+        # Wrangler lists every setting as it deploys; those lines are left out of this public log.
+        run: |
+          set -o pipefail
+          npx wrangler deploy -c wrangler.deploy.jsonc 2>&1 | sed -E '/^[[:space:]]*env\./d'
