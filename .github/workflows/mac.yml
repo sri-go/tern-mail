@@ -73,7 +73,7 @@ jobs:
           shoot inbox-dark "-snapshotDark YES"
           shoot conversation "-startTab conversation"
           shoot conversation-dark "-startTab conversation -snapshotDark YES"
-          shoot calendar "-startTab calendar"
+          shoot calendar "-startTab calendar -snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60

@@ -151,7 +151,7 @@ struct MacCalendarPane: View {
             ForEach(calendar.days, id: \.self) { day in
                 VStack(spacing: 2) {
                     ForEach(calendar.events(on: day).filter(\.isBanner)) { event in
-                        MacEventBlock(event: event, twoLines: false)
+                        MacEventBlock(event: event, height: 20)
                             .frame(height: 20)
                     }
                 }
@@ -197,7 +197,8 @@ struct MacCalendarPane: View {
             }
             // A scroll bar would make the hours narrower than the day names above them.
             .scrollIndicators(.never)
-            .onAppear { scroller.scrollTo(8, anchor: .top) }
+            // Just above the hour, so its label shows whole.
+            .onAppear { scroller.scrollTo(8, anchor: UnitPoint(x: 0, y: 0.02)) }
         }
     }
 
@@ -208,7 +209,7 @@ struct MacCalendarPane: View {
             ForEach(events) { placed in
                 let width = area.size.width / CGFloat(placed.lanes)
                 let height = CGFloat(placed.bottom - placed.top) * Self.hour
-                MacEventBlock(event: placed.event, twoLines: height >= 34)
+                MacEventBlock(event: placed.event, height: height)
                     .frame(width: max(width - 2, 0), height: max(height - 1, 0))
                     .offset(x: width * CGFloat(placed.lane) + 1, y: CGFloat(placed.top) * Self.hour + 0.5)
             }
@@ -240,8 +241,10 @@ struct MacCalendarPane: View {
 private struct MacEventBlock: View {
     @Environment(AppModel.self) private var model
     let event: CalendarEvent
-    /// Whether there's room for the time under the title.
-    let twoLines: Bool
+    let height: CGFloat
+
+    /// How many lines fit. The last one is the time, when there's more than one.
+    private var lines: Int { max(1, Int((height - 5) / 14)) }
 
     var body: some View {
         let picked = model.calendar.selected == event.id
@@ -250,9 +253,9 @@ private struct MacEventBlock: View {
                 Text(event.title)
                     .fontWeight(.medium)
                     .strikethrough(event.declined)
-                    .lineLimit(1)
-                if twoLines {
-                    Text(event.time)
+                    .lineLimit(max(1, lines - 1))
+                if lines > 1 {
+                    Text(event.from.formatted(date: .omitted, time: .shortened))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -261,7 +264,7 @@ private struct MacEventBlock: View {
             .padding(.leading, 8)
             .padding(.trailing, 3)
             .padding(.vertical, 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: twoLines ? .topLeading : .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lines > 1 ? .topLeading : .leading)
             .background(event.tint.opacity(event.unanswered ? 0 : picked ? 0.45 : 0.22))
             .overlay(alignment: .leading) { Rectangle().fill(event.tint).frame(width: 3) }
             // Behind the tint, so the hour lines and any event under it don't show through.
