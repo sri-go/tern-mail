@@ -109,13 +109,13 @@ struct MacToast: View {
                     Button("Undo") {
                         Task { await model.undoToast() }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle())
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                     .help("Undo (Z)")
                 }
                 Button {
-                    withAnimation(Motion.move) { model.toast = nil }
+                    withAnimation(Motion.bar) { model.toast = nil }
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.semibold))
@@ -123,7 +123,7 @@ struct MacToast: View {
                         .frame(width: 16, height: 16)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
                 .help("Dismiss")
                 .accessibilityLabel("Dismiss")
             }
@@ -139,7 +139,7 @@ struct MacToast: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
             .padding(20)
-            .transition(Motion.bar(reduced: reduceMotion))
+            .transition(Motion.barTransition(reduced: reduceMotion))
         }
     }
 }

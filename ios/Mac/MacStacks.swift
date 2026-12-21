@@ -157,7 +157,7 @@ struct MacStackHeader: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(shrinks: false))
         .help("Fold this stack (Esc)")
         .selectionDisabled()
     }
@@ -180,7 +180,7 @@ struct MacConversationRows: View {
         MacStackHeader(threads: [thread], count: detail?.messages.count ?? thread.messageCount)
             .task(id: thread.id) {
                 if let fresh = try? await model.detail(thread.id), fresh != detail {
-                    withAnimation(Motion.move) { detail = fresh }
+                    detail = fresh
                 }
             }
         if let detail {

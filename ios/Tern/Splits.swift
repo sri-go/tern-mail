@@ -74,7 +74,6 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) { Divider() }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
             .animation(Motion.quick, value: model.activeSplit)
-            .animation(Motion.quick, value: model.splits)
             #if os(iOS)
             .font(.subheadline)
             .sensoryFeedback(.selection, trigger: model.activeSplit)
@@ -103,7 +102,6 @@ struct SplitTabBar: View {
                     Text("\(tab.count)")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(tab.count)))
                 }
             }
             .padding(.top, 6)
@@ -118,7 +116,7 @@ struct SplitTabBar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(tab.count > 0 ? "\(tab.name), \(tab.count)" : tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }

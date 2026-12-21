@@ -1,18 +1,51 @@
 import SwiftUI
 
-/// The app's animations, so everything moves alike. Springs without bounce, as the system's own
-/// lists and windows use: they start fast, settle softly, and carry on from wherever they are when
-/// interrupted.
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// The app's animations, so everything moves alike: short springs without bounce, which start
+/// fast and carry on from wherever they are when interrupted.
+///
+/// Moves made from the keyboard don't animate: opening ⌘K, a stack or the reply box, and stepping
+/// through emails. They're made hundreds of times a day, where any motion reads as lag.
 enum Motion {
-    /// Things that move or change size: rows leaving, stacks opening, cards growing.
-    static let move = Animation.smooth(duration: 0.3)
-    /// Small, frequent feedback: the tab underline, ⌘K, a star.
-    static let quick = Animation.smooth(duration: 0.2)
-    /// Content appearing in place.
-    static let fade = Animation.easeOut(duration: 0.15)
+    /// Things that move or change size: rows leaving, stacks opening, emails unfolding. Nil under
+    /// Reduce Motion, so they change in place.
+    static var move: Animation? { reduced ? nil : .smooth(duration: 0.25) }
+    /// Small feedback: the tab underline, a star.
+    static var quick: Animation? { reduced ? nil : .smooth(duration: 0.2) }
+    /// Content appearing in place. It moves nothing, so Reduce Motion keeps it.
+    static let fade = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)
+    /// The undo bar: a little slower than the rest, as it comes from off the edge.
+    static var bar: Animation { reduced ? fade : .smooth(duration: 0.3) }
 
     /// How the undo bar comes and goes: up from the edge, or only fading under Reduce Motion.
-    static func bar(reduced: Bool) -> AnyTransition {
+    static func barTransition(reduced: Bool) -> AnyTransition {
         reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity)
+    }
+
+    private static var reduced: Bool {
+        #if os(macOS)
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #else
+        UIAccessibility.isReduceMotionEnabled
+        #endif
+    }
+}
+
+/// A plain button that answers the press itself: it gives a little under the pointer or finger
+/// and springs back on release. Wide rows only dim, since shrinking them shifts their text.
+struct PressStyle: ButtonStyle {
+    var shrinks = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(shrinks && !reduceMotion && configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: configuration.isPressed ? 0.1 : 0.16), value: configuration.isPressed)
     }
 }
