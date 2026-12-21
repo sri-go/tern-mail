@@ -21,6 +21,8 @@ final class MacUI {
     /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
     var replyFocus = 0
     var listFocus = 0
+    /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
+    private(set) var steps = 0
     var selectedDraft: Int?
     var compose: DraftWriter?
     /// Whether the draft open in Review has changes that aren't saved yet.
@@ -218,10 +220,11 @@ final class MacUI {
         let parts = stop.split(separator: "#", maxSplits: 1).map(String.init)
         selectedThread = parts[0]
         focusedMessage = parts.count > 1 ? parts[1] : nil
+        steps += 1
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, F forward, U unread, J and K to move, C to write, Z to undo. On a folded stack, Return opens it,
+    /// A reply all, F forward, U unread, J and K to move (as the arrows do), C to write, Z to undo. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {

@@ -152,11 +152,11 @@ Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a privat
 
 ## The Mac app
 
-`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** to move, **C** or **⌘N** to write, and **⌘,** for settings.
+`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** or the arrows to move, **C** or **⌘N** to write, and **⌘,** for settings.
 
-Every push that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel. To install that build:
+Every push to a branch that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel; merges to main are released instead (see [Updates](#updates)). To install a branch's build:
 
-1. Open the latest **Mac build** run under the repository's **Actions** tab and download the **Tern-mac** artifact.
+1. Open the branch's latest **Mac build** run under the repository's **Actions** tab and download the **Tern-mac** artifact.
 2. Unzip it until you have `Tern.app`, and drag it to Applications.
 3. Open it once. macOS says it can't check the app, because it isn't notarized. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. After that it opens normally.
 
