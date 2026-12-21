@@ -26,7 +26,15 @@ final class MacUI {
     var snoozing: ThreadSummary?
     /// The stacks you've opened, by the id of each one's newest email. Folded otherwise.
     var openStacks: Set<String> = []
-    var labels: [MailLabel] = []
+    var labels: [MailLabel] = [] {
+        // Sorted and indexed once here, not on every row and sidebar redraw.
+        didSet {
+            userLabels = labels.filter { $0.type == "user" && !$0.name.hasPrefix("Tern/") }.sorted { $0.name < $1.name }
+            labelNames = Dictionary(userLabels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            let byName = Dictionary(userLabels.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+            sortedLabels = Self.sorterLabels.compactMap { byName[$0] }
+        }
+    }
     var searchResults: [ThreadSummary]?
     /// What's in the toolbar's search field.
     var query = ""
@@ -46,20 +54,17 @@ final class MacUI {
     ]
 
     /// The labels you see in the sidebar and on rows: yours and the sorter's, not Tern's own.
-    var userLabels: [MailLabel] {
-        labels.filter { $0.type == "user" && !$0.name.hasPrefix("Tern/") }.sorted { $0.name < $1.name }
-    }
+    private(set) var userLabels: [MailLabel] = []
+    private var labelNames: [String: String] = [:]
 
     /// The sorter's labels, in its own order. Labels from other mail apps stay on threads but
     /// out of the sidebar.
     static let sorterLabels = ["Needs reply", "Travel", "Receipts", "Newsletters", "Notifications", "Promos"]
 
-    var sortedLabels: [MailLabel] {
-        Self.sorterLabels.compactMap { name in userLabels.first { $0.name == name } }
-    }
+    private(set) var sortedLabels: [MailLabel] = []
 
     func labelName(_ id: String) -> String? {
-        userLabels.first { $0.id == id }?.name
+        labelNames[id]
     }
 
     func title(model: AppModel) -> String {
