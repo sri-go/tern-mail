@@ -75,55 +75,6 @@ jobs:
           shoot conversation-dark "-startTab conversation -snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
-          # The hidden sidebar, with a real pointer: rest on the left edge, pick All mail, press J, move away.
-          cat > pointer.swift <<'SWIFT'
-          import CoreGraphics
-          import Foundation
-          let a = CommandLine.arguments
-          func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap); usleep(60_000) }
-          if a[1] == "key" {
-              post(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[2])!, keyDown: true))
-              post(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[2])!, keyDown: false))
-          } else {
-              let p = CGPoint(x: Double(a[2])!, y: Double(a[3])!)
-              // Arrive in steps, as a hand does.
-              for i in stride(from: 40.0, through: 0, by: -8) {
-                  post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: p.x + i, y: p.y), mouseButton: .left))
-              }
-              if a[1] == "click" {
-                  post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left))
-                  post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left))
-              }
-          }
-          SWIFT
-          swiftc pointer.swift -o pointer
-          TERN='tell application "System Events" to tell process "Tern"'
-          snap() { screencapture -x "shots/screen-hover-$1.png"; }
-          for v in light dark; do
-          [ $v = dark ] && osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
-          security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          ./pointer move 500 400
-          open -n --stderr "$PWD/err-$v.log" ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO
-          sleep 12
-          ./pointer move 5 400; sleep 3; snap $v-01-edge
-          ./pointer click 90 299; sleep 1; snap $v-02-all-mail
-          ./pointer key 38; sleep 1; snap $v-03-j
-          ./pointer move 500 400; sleep 1; snap $v-04-away
-          osascript -e "$TERN to keystroke \"b\" using command down" || true; sleep 2; snap $v-05-cmd-b-open
-          ./pointer move 100 500; sleep 1; ./pointer move 500 400; sleep 1; snap $v-06-still-pinned
-          osascript -e "$TERN to keystroke \"b\" using command down" || true; sleep 2; snap $v-07-cmd-b-closed
-          # The toolbar button, both ways.
-          ./pointer click 124 57; sleep 2; snap $v-08-button-open
-          ./pointer click 204 57; sleep 2; snap $v-09-button-closed
-          ./pointer move 500 400; sleep 1
-          ./pointer move 5 400; sleep 2; osascript -e "$TERN to keystroke \"k\" using command down" || true; sleep 1; snap $v-10-palette
-          ./pointer click 1000 680; sleep 1; ./pointer move 500 400; sleep 1
-          osascript -e "$TERN to set value of attribute \"AXFullScreen\" of window 1 to true" || true; sleep 4
-          ./pointer move 1 400; sleep 3; snap $v-11-fullscreen-edge
-          ./pointer move 500 400; sleep 1; snap $v-12-fullscreen-away
-          pkill -x Tern || true
-          sleep 1; echo "== $v"; grep DBG err-$v.log | cut -c1-250 || true
-          done
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
