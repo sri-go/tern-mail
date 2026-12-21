@@ -99,9 +99,10 @@ final class AppModel {
 
     // ---------- loading ----------
 
-    func refreshAll() async {
-        loading = true
-        defer { loading = false }
+    /// Reloads everything. `quietly` skips the loading indicator, for background refreshes.
+    func refreshAll(quietly: Bool = false) async {
+        if !quietly { loading = true }
+        defer { if !quietly { loading = false } }
         let api = self.api
         // The tabs decide which list to load, so they come first.
         if let tabs = await guarded({ try await api.splits() }) { splits = tabs }
@@ -117,6 +118,29 @@ final class AppModel {
             if listMailbox == box { threads = l }
             drafts = d
         }
+    }
+
+    // ---------- staying current ----------
+
+    @ObservationIgnored private var seenChange: Double?
+
+    /// While the app is open: every 15 seconds, asks whether mail changed on the server (new
+    /// mail, which Gmail push delivers within seconds, or another device acting) and reloads
+    /// quietly when it did.
+    func followChanges() async {
+        while !Task.isCancelled {
+            await reloadIfChanged()
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    /// One check, also run when the app comes back to the front.
+    func reloadIfChanged() async {
+        guard signedIn, let changed = try? await api.changes() else { return }
+        defer { seenChange = changed }
+        guard let seen = seenChange, changed > seen else { return }
+        await refreshAll(quietly: true)
+        await loadReview()
     }
 
     func reloadThreads() async {

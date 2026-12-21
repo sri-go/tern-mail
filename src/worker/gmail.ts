@@ -122,6 +122,11 @@ export class GmailClient {
     return this.request<{ history?: GmailHistoryRecord[]; historyId?: string; nextPageToken?: string }>(`/history?${params}`);
   }
 
+  /** Asks Gmail to post every mailbox change to a Pub/Sub topic, for 7 days. */
+  watch(topicName: string) {
+    return this.request<{ historyId: string; expiration: string }>("/watch", { method: "POST", body: JSON.stringify({ topicName }) });
+  }
+
   modifyThread(id: string, addLabelIds: string[], removeLabelIds: string[]) {
     return this.request<GmailThread>(`/threads/${encodeURIComponent(id)}/modify`, {
       method: "POST",

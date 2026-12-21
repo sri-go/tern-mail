@@ -64,6 +64,7 @@ struct TernMacApp: App {
 struct MacRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -73,6 +74,8 @@ struct MacRootView: View {
                         await model.refreshAll()
                         await model.loadReview()
                     }
+                    .task { await model.followChanges() }
+                    .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
             } else {
                 MacSignInView()
             }

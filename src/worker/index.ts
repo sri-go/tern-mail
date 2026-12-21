@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AccountStatus, Mailbox, ThreadDetail } from "../shared/types";
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import type { Db } from "./db";
-import { getAccount, getMessages, getThreadRow, listLabels, listSections, listThreads } from "./db";
+import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailError } from "./gmail";
@@ -15,7 +15,8 @@ import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
 import { listSplitTabs, saveSplits, SplitError } from "./splits";
-import { syncGmail } from "./sync";
+import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
+import { MAIL_CHANGED_KEY, syncGmail } from "./sync";
 
 type App = AppEnv;
 const app = new Hono<App>();
@@ -56,6 +57,16 @@ app.get("/t/:token", async (c) => {
 });
 
 // ---------- the app's API ----------
+
+// Gmail push, through Google Cloud Pub/Sub. Acknowledged right away (Pub/Sub retries anything
+// slower or not 2xx); the sync runs after the response.
+app.post("/gmail/push", async (c) => {
+  if (!pushEnabled(c.env) || !(await verifyPushToken(c.env, c.req.header("authorization")))) {
+    return c.json({ error: "Not a Tern push." }, 401);
+  }
+  c.executionCtx.waitUntil(syncAndSort(c.env).catch((err) => console.error("push sync failed", err)));
+  return c.body(null, 204);
+});
 
 app.use("/api/*", async (c, next) => {
   const email = await sessionEmail(c, db(c.env));
@@ -201,6 +212,13 @@ app.post("/api/drafts/:id/discard", async (c) => {
   return c.json({ ok: true });
 });
 
+// What the apps check every few seconds: when mail last changed, by sync or by an action.
+app.get("/api/changes", async (c) => {
+  const synced = Number(await getSetting(db(c.env), MAIL_CHANGED_KEY)) || 0;
+  const acted = await db(c.env).prepare("SELECT MAX(created_at) AS t FROM actions").first<{ t: number | null }>();
+  return c.json({ changedAt: Math.max(synced, Number(acted?.t ?? 0)) });
+});
+
 app.post("/api/sync", async (c) => {
   const woke = await mailbox.wakeSnoozed(db(c.env), providerFor(c.env, db(c.env)));
   const synced = isDemo(c.env) ? { demo: true } : await syncGmail(c.env, db(c.env));
@@ -256,14 +274,20 @@ function sortNewMail(env: Env, limit = 10) {
   return runSorter(db(env), providerFor(env, db(env)), classifierFor(env), { limit });
 }
 
+/** Wakes snoozes, syncs and sorts: the 2-minute schedule, and each Gmail push. */
+async function syncAndSort(env: Env) {
+  await mailbox.wakeSnoozed(db(env), providerFor(env, db(env)));
+  if (!isDemo(env)) await syncGmail(env, db(env));
+  await sortNewMail(env);
+}
+
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
       (async () => {
-        await mailbox.wakeSnoozed(db(env), providerFor(env, db(env)));
-        if (!isDemo(env)) await syncGmail(env, db(env));
-        await sortNewMail(env);
+        await syncAndSort(env);
+        await ensureWatch(env, db(env));
       })().catch((err) => console.error("scheduled sync failed", err)),
     );
   },
