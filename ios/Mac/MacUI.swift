@@ -173,7 +173,7 @@ final class MacUI {
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, U unread, J and K to move, C to write. On a folded stack, Return opens it,
+    /// A reply all, U unread, J and K to move, C to write, Z to undo. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {
@@ -185,6 +185,11 @@ final class MacUI {
             return .handled
         case "c":
             compose = ComposeContext()
+            return .handled
+        case "z":
+            // Undoes whatever the undo bar is offering, as long as it's showing.
+            guard let ids = model.toast?.actionIds, !ids.isEmpty else { return .ignored }
+            Task { await model.undo(ids) }
             return .handled
         default:
             break

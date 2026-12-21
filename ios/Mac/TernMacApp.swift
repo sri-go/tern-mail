@@ -89,27 +89,51 @@ struct MacRootView: View {
     }
 }
 
-/// The undo bar, floating at the bottom of the window for a few seconds.
+/// The undo bar: a small dark card in the bottom-left corner for a few seconds, with an accent
+/// edge, what just happened, Undo (or Z) and a close button.
 struct MacToast: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let toast = model.toast {
-            HStack(spacing: 16) {
+            HStack(spacing: 14) {
                 Text(toast.text)
-                    .font(.callout.weight(.medium))
+                    .font(.callout)
                     .lineLimit(2)
                 if !toast.actionIds.isEmpty {
                     Button("Undo") {
                         Task { await model.undo(toast.actionIds) }
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                    .help("Undo (Z)")
                 }
+                Button {
+                    withAnimation(.snappy) { model.toast = nil }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss")
+                .accessibilityLabel("Dismiss")
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
-            .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, 20)
+            .padding(.leading, 18)
+            .padding(.trailing, 12)
+            .padding(.vertical, 12)
+            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+            .overlay(alignment: .leading) {
+                UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6)
+                    .fill(Color.accentColor)
+                    .frame(width: 3)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
+            .padding(20)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .id(toast.id)
         }
