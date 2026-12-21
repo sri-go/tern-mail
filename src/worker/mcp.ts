@@ -121,6 +121,8 @@ export const TOOLS: ToolDef[] = [
             to: m.to,
             cc: m.cc,
             date: new Date(m.date).toISOString(),
+            // Names only: agents can say a file is there, not open it.
+            attachments: (m.attachments ?? []).filter((a) => !a.inline).map((a) => ({ filename: a.filename, type: a.mimeType, size: a.size })),
             body: body.length > MAX_BODY ? `${body.slice(0, MAX_BODY)}\n[cut at ${MAX_BODY} characters]` : body,
           };
         }),
@@ -273,7 +275,7 @@ export const TOOLS: ToolDef[] = [
     description: "List drafts waiting for the person to send, edit or discard.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true, openWorldHint: false },
-    run: async (_args, { db }) => mailbox.listDrafts(db, "pending"),
+    run: async (_args, { db }) => (await mailbox.listDrafts(db, "pending")).filter((d) => d.createdBy === "agent"),
   },
   {
     name: "recent_actions",

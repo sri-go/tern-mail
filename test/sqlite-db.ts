@@ -3,6 +3,7 @@ import type { Db, Stmt } from "../src/worker/db";
 import migration from "../migrations/0001_init.sql?raw";
 import sorterMigration from "../migrations/0002_sorter.sql?raw";
 import readStatusMigration from "../migrations/0003_read_status.sql?raw";
+import attachmentsMigration from "../migrations/0004_attachments.sql?raw";
 import sendLaterMigration from "../migrations/0005_send_later.sql?raw";
 
 /** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
@@ -12,6 +13,7 @@ export function makeDb(): Db {
   sqlite.exec(migration);
   sqlite.exec(sorterMigration);
   sqlite.exec(readStatusMigration);
+  sqlite.exec(attachmentsMigration);
   sqlite.exec(sendLaterMigration);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {

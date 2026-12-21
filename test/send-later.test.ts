@@ -95,6 +95,32 @@ describe("scheduled sends", () => {
   });
 });
 
+describe("files on a scheduled send", () => {
+  const withFile = async (size: number) => {
+    const draft = await reply("See attached.");
+    const file = await mailbox.addAttachment(human(), draft.id, { filename: "a.txt", mimeType: "text/plain", size });
+    return { draft, file };
+  };
+
+  it("are locked while it waits and go out with it", async () => {
+    const { draft, file } = await withFile(5);
+    await mailbox.addChunk(human(), draft.id, file.id, 0, "aGVsbG8=");
+    await mailbox.scheduleSend(human(), draft.id, START + HOUR);
+    await expect(mailbox.removeAttachment(human(), draft.id, file.id)).rejects.toThrow(/Cancel the send/);
+    await expect(mailbox.addAttachment(human(), draft.id, { filename: "b.txt", size: 1 })).rejects.toThrow(/Cancel the send/);
+    const send = vi.spyOn(provider, "send");
+    vi.setSystemTime(START + HOUR);
+    await mailbox.sendDue(db, provider);
+    expect(send.mock.calls[0]![0].attachments).toMatchObject([{ filename: "a.txt" }]);
+    expect((await mailbox.getDraft(db, draft.id))!.attachments).toEqual([]);
+  });
+
+  it("have to be uploaded before it can be scheduled", async () => {
+    const { draft } = await withFile(5);
+    await expect(mailbox.scheduleSend(human(), draft.id, START + HOUR)).rejects.toThrow(/didn't finish uploading/);
+  });
+});
+
 describe("agents and scheduled sends", () => {
   it("can't schedule, cancel or send, or see a scheduled draft in the queue", async () => {
     const draft = await mailbox.createDraft(agent(), { threadId: "demo-dinner", body: "Yes!" });
