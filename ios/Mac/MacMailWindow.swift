@@ -16,6 +16,8 @@ struct MacMailWindow: View {
             Group {
                 if ui.sidebar == "review" {
                     MacReviewList()
+                } else if ui.sidebar == "calendar" {
+                    MacCalendarSide()
                 } else {
                     MacThreadList(threads: ui.visible(model))
                         .safeAreaInset(edge: .top, spacing: 0) { if ui.searchResults == nil { SplitTabBar() } }
@@ -26,6 +28,8 @@ struct MacMailWindow: View {
         } detail: {
             if ui.sidebar == "review" {
                 MacDraftPane()
+            } else if ui.sidebar == "calendar" {
+                MacCalendarPane()
             } else if ui.picking {
                 MacPickedPane()
             } else if let id = ui.selectedThread {
@@ -103,6 +107,8 @@ struct MacSidebar: View {
             Label("Review", systemImage: "text.bubble")
                 .badge(model.pendingCount)
                 .tag("review")
+            Label("Calendar", systemImage: "calendar")
+                .tag("calendar")
 
             Section("Mail") {
                 ForEach(MacUI.mailboxes, id: \.id) { box in

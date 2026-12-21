@@ -5,7 +5,9 @@ import SwiftUI
 /// sheets that are open. The mail itself lives in AppModel, shared with the phone.
 @Observable
 final class MacUI {
-    var sidebar: String = debugStartScreen() == "review" ? "review" : "inbox"
+    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? "inbox"
+    /// Whether the window is on a list of mail, rather than on Review or the calendar.
+    var showsMail: Bool { sidebar != "review" && sidebar != "calendar" }
     var selectedThread: String? {
         didSet {
             if inlineReply?.threadId != selectedThread { closeReply() }
@@ -84,6 +86,7 @@ final class MacUI {
 
     func title(model: AppModel) -> String {
         if sidebar == "review" { return "Review" }
+        if sidebar == "calendar" { return "Calendar" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
         return userLabels.first { "label:\($0.id)" == sidebar }?.name ?? "Mail"
@@ -108,11 +111,11 @@ final class MacUI {
         Task.immediate {
             if id == "review" {
                 await model.loadReview()
-            } else {
+            } else if showsMail {
                 await model.select(mailbox: id)
             }
         }
-        if id != "review" { selectedThread = model.threads.first?.id }
+        if showsMail { selectedThread = model.threads.first?.id }
     }
 
     /// Searches all mail for what's in the search field and shows the matches in the list.
@@ -123,7 +126,7 @@ final class MacUI {
             let found = await model.search(q)
             selectedThread = nil
             searchResults = found
-            if sidebar == "review" { sidebar = "inbox" }
+            if !showsMail { sidebar = "inbox" }
         }
     }
 

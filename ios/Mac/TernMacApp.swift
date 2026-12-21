@@ -54,6 +54,8 @@ struct TernMacApp: App {
                     .keyboardShortcut("5")
                 Button("All Mail") { ui.choose("all", model: model) }
                     .keyboardShortcut("6")
+                Button("Calendar") { ui.choose("calendar", model: model) }
+                    .keyboardShortcut("7")
             }
         }
 

@@ -15,6 +15,8 @@ export class GmailError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** Google's whole answer, which says why it refused. */
+    readonly detail = "",
   ) {
     super(message);
   }
@@ -109,9 +111,14 @@ export class GmailClient {
     if (res.status === 401 && !retried) return this.open(path, init, true, api);
     if (!res.ok) {
       const text = await res.text();
-      throw new GmailError(`Gmail ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status} ${text.slice(0, 300)}`, res.status);
+      throw new GmailError(`Google ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status} ${text.slice(0, 300)}`, res.status, text);
     }
     return res;
+  }
+
+  /** A read from another Google API that the same sign-in covers, such as Calendar. */
+  async read<T>(api: string, path: string): Promise<T> {
+    return (await this.open(path, {}, false, api)).json();
   }
 
   profile() {

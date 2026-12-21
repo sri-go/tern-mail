@@ -184,7 +184,7 @@ struct MacCommandPalette: View {
     // ---------- the commands ----------
 
     private var thread: ThreadSummary? {
-        guard ui.sidebar != "review", !ui.picking, let id = ui.selectedThread else { return nil }
+        guard ui.showsMail, !ui.picking, let id = ui.selectedThread else { return nil }
         return ui.summary(id, model: model)
     }
 
@@ -242,13 +242,13 @@ struct MacCommandPalette: View {
                 },
             ]
         }
-        if ui.sidebar != "review", !ui.visible(model).isEmpty {
+        if ui.showsMail, !ui.visible(model).isEmpty {
             list.append(MacCommand(id: "selectAll", group: "Mail", title: "Select all", shortcut: "⌘A", icon: "checklist", keywords: ["multiple"]) {
                 ui.pickAll(model: model)
             })
         }
-        let boxes: [(id: String, name: String, icon: String)] = [("review", "Review", "text.bubble")] + MacUI.mailboxes
-        let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3"]
+        let boxes: [(id: String, name: String, icon: String)] = [("review", "Review", "text.bubble"), ("calendar", "Calendar", "calendar")] + MacUI.mailboxes
+        let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3", "calendar": "⌘7"]
         for box in boxes {
             list.append(MacCommand(id: "go:\(box.id)", group: "Go to", title: box.name, shortcut: keys[box.id] ?? "", icon: box.icon) {
                 ui.choose(box.id, model: model)

@@ -20,6 +20,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Assets.xcassets,
+				CalendarScreen.swift,
 				ComposerView.swift,
 				MailView.swift,
 				ReviewView.swift,
