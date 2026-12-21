@@ -37,7 +37,6 @@ struct MacReadingPane: View {
                 }
             }
             .padding(24)
-            .frame(maxWidth: 780, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toolbar {
