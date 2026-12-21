@@ -48,6 +48,10 @@ final class AppModel {
     @ObservationIgnored private var splitLists: [String: [ThreadSummary]] = [:]
     /// Threads' full contents, so opening one shows it at once; each open still fetches it fresh.
     @ObservationIgnored private var details: [String: ThreadDetail] = [:]
+    /// When each held thread was last stored or read, so the cache drops the least recent first.
+    @ObservationIgnored private var detailUse: [String: Int] = [:]
+    @ObservationIgnored private var detailClock = 0
+    private static let detailLimit = 150
     var loading = false
     var drafts: [Draft] = []
     var agentActions: [ActionRecord] = []
@@ -222,20 +226,41 @@ final class AppModel {
 
     func detail(_ id: String) async throws -> ThreadDetail {
         let fresh = try await api.thread(id)
-        details[id] = fresh
+        hold(fresh)
         return fresh
     }
 
-    func cachedDetail(_ id: String) -> ThreadDetail? { details[id] }
+    func cachedDetail(_ id: String) -> ThreadDetail? {
+        guard let held = details[id] else { return nil }
+        touch(id)
+        return held
+    }
+
+    private func touch(_ id: String) {
+        detailClock += 1
+        detailUse[id] = detailClock
+    }
+
+    /// Keeps a thread, and past the limit lets go of the threads used longest ago (never the one
+    /// open, which was just read).
+    private func hold(_ detail: ThreadDetail) {
+        details[detail.id] = detail
+        touch(detail.id)
+        guard details.count > Self.detailLimit else { return }
+        let oldest = detailUse.sorted { $0.value < $1.value }.prefix(details.count - Self.detailLimit * 3 / 4)
+        for (id, _) in oldest {
+            details[id] = nil
+            detailUse[id] = nil
+        }
+    }
 
     /// Fetches these threads ahead of time, skipping ones already held with all their messages.
     func preloadDetails(_ threads: some Sequence<ThreadSummary>) async {
-        if details.count > 300 { details = [:] }
         let api = self.api
         let missing = threads.filter { details[$0.id]?.messages.count != $0.messageCount }.map(\.id)
         await withTaskGroup(of: ThreadDetail?.self) { group in
             for id in missing { group.addTask { try? await api.thread(id) } }
-            for await d in group { if let d { details[d.id] = d } }
+            for await d in group { if let d { hold(d) } }
         }
     }
 
