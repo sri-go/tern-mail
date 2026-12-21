@@ -56,9 +56,9 @@ struct MacCommandPalette: View {
                 .ignoresSafeArea()
                 .onTapGesture { close() }
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass")
-                        .font(.title3)
+                        .font(.title2.weight(.light))
                         .foregroundStyle(.secondary)
                     TextField("Type a command or search…", text: $text)
                         .textFieldStyle(.plain)
@@ -69,12 +69,12 @@ struct MacCommandPalette: View {
                         .onKeyPress(.upArrow) { move(-1, in: shown); return .handled }
                         .onKeyPress(.escape) { close(); return .handled }
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 18)
                 Divider()
                 list(shown, grouped: grouped)
                 Divider()
-                HStack(spacing: 16) {
+                HStack(spacing: 20) {
                     Text("↑↓ move")
                     Text("↩ run")
                     Text("esc close")
@@ -82,14 +82,14 @@ struct MacCommandPalette: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 11)
             }
-            .frame(width: 560)
-            .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator, lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.22), radius: 30, y: 12)
-            .padding(.top, 72)
+            .frame(width: 640)
+            .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.22), radius: 34, y: 14)
+            .padding(.top, 80)
         }
         .onAppear { focused = true }
         .onChange(of: text) { selection = 0 }
@@ -103,20 +103,21 @@ struct MacCommandPalette: View {
                         if grouped && (i == 0 || shown[i - 1].group != command.group) {
                             header(command.group)
                                 .font(.caption.weight(.semibold))
+                                .tracking(0.4)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .padding(.horizontal, 18)
-                                .padding(.top, 10)
-                                .padding(.bottom, 4)
+                                .padding(.horizontal, 22)
+                                .padding(.top, i == 0 ? 6 : 18)
+                                .padding(.bottom, 6)
                         }
                         row(command, title: grouped ? command.title : command.flatTitle, selected: i == selection)
                             .id(command.id)
                             .onTapGesture { run(shown, at: i) }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 8)
             }
-            .frame(maxHeight: 420)
+            .frame(maxHeight: 460)
             .fixedSize(horizontal: false, vertical: true)
             .onChange(of: selection) {
                 if shown.indices.contains(selection) { proxy.scrollTo(shown[selection].id) }
@@ -127,16 +128,19 @@ struct MacCommandPalette: View {
     private func row(_ command: MacCommand, title: String, selected: Bool) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
+                .font(.system(size: 14))
                 .lineLimit(1)
-            Spacer(minLength: 12)
+            Spacer(minLength: 16)
             Text(command.shortcut)
-                .font(.caption.monospaced())
-                .foregroundStyle(selected ? Color.white : Color.secondary)
+                .font(.system(size: 12).monospaced())
+                .tracking(1)
+                .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
         }
         .foregroundStyle(selected ? Color.white : Color.primary)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 6)
-        .background(selected ? Color.accentColor : Color.clear)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(selected ? Color.accentColor : Color.clear, in: .rect(cornerRadius: 8))
+        .padding(.horizontal, 10)
         .contentShape(.rect)
     }
 
