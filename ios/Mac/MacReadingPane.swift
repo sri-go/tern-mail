@@ -40,13 +40,20 @@ struct MacReadingPane: View {
                     ForEach(detail.messages) { message in
                         let many = detail.messages.count > 1
                         let open = opened[message.id] ?? startsOpen(message, in: detail)
-                        Group {
+                        // One card that grows and shrinks, with its two contents crossfading inside.
+                        ZStack(alignment: .topLeading) {
                             if open {
                                 MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
+                                    .transition(.opacity)
                             } else {
                                 MacCollapsedMessage(message: message) { toggle(message, in: detail) }
+                                    .transition(.opacity)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .background(.background, in: .rect(cornerRadius: 12))
+                        .clipShape(.rect(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
                         .id(message.id)
                     }
                     .transition(.opacity)
@@ -64,16 +71,17 @@ struct MacReadingPane: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(.snappy, value: ui.inlineReply?.threadId)
+            .animation(Motion.move, value: ui.inlineReply?.threadId)
+            .animation(Motion.move, value: ui.focusedMessage)
         }
         .onChange(of: ui.replyFocus) {
-            withAnimation(.snappy) { scroller.scrollTo("reply", anchor: .bottom) }
+            withAnimation(Motion.move) { scroller.scrollTo("reply", anchor: .bottom) }
         }
         // Picking an email in an open conversation stack opens it here and folds the rest.
         .onChange(of: ui.focusedMessage) {
             opened = [:]
             if let id = ui.focusedMessage {
-                withAnimation(.snappy) { scroller.scrollTo(id, anchor: .top) }
+                withAnimation(Motion.move) { scroller.scrollTo(id, anchor: .top) }
             }
         }
         }
@@ -138,8 +146,8 @@ struct MacReadingPane: View {
             do {
                 let fresh = try await model.detail(threadId)
                 if detail == nil {
-                    withAnimation(.easeOut(duration: 0.18)) { detail = fresh }
-                } else {
+                    withAnimation(Motion.fade) { detail = fresh }
+                } else if detail != fresh {
                     detail = fresh
                 }
             } catch {
@@ -160,7 +168,7 @@ extension MacReadingPane {
 
     fileprivate func toggle(_ message: Message, in detail: ThreadDetail) {
         let open = opened[message.id] ?? startsOpen(message, in: detail)
-        withAnimation(.snappy) { opened[message.id] = !open }
+        withAnimation(Motion.move) { opened[message.id] = !open }
     }
 }
 
@@ -192,8 +200,6 @@ struct MacCollapsedMessage: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .background(.background, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
         .help("Show this email")
     }
 }
@@ -268,9 +274,6 @@ struct MacMessageCard: View {
                     .padding(16)
             }
         }
-        .background(.background, in: .rect(cornerRadius: 12))
-        .clipShape(.rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
     }
 }
 

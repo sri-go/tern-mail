@@ -63,7 +63,7 @@ struct MacHoverSidebar: View {
     }
 
     private func show(_ visible: Bool) {
-        withAnimation(.smooth(duration: 0.2)) { shown = visible }
+        withAnimation(Motion.quick) { shown = visible }
     }
 }
 
@@ -87,6 +87,8 @@ private struct HoverArea: NSViewRepresentable {
         var onChange: (Bool) -> Void = { _ in }
         var sidebarHidden = false
         private weak var sidebar: NSSplitViewItem?
+        private var watch: NSKeyValueObservation?
+        private let variant = UserDefaults.standard.string(forKey: "variant") ?? ""
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -107,8 +109,18 @@ private struct HoverArea: NSViewRepresentable {
         /// macOS opens a hidden sidebar at the edge only if you could collapse it again. ⌘B and the
         /// toolbar button open it either way.
         func holdSidebar() {
-            if sidebar == nil, let content = window?.contentView { sidebar = Self.sidebar(in: content) }
+            if sidebar == nil, let content = window?.contentView {
+                sidebar = Self.sidebar(in: content)
+                NSLog("DBG looked, found \(sidebar != nil)")
+                if variant.contains("kvo") {
+                    watch = sidebar?.observe(\.canCollapse) { [weak self] item, _ in
+                        NSLog("DBG canCollapse now \(item.canCollapse)")
+                        MainActor.assumeIsolated { self?.holdSidebar() }
+                    }
+                }
+            }
             guard let sidebar, sidebar.canCollapse == sidebarHidden else { return }
+            NSLog("DBG set canCollapse \(!sidebarHidden)")
             sidebar.canCollapse = !sidebarHidden
         }
 

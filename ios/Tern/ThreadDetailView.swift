@@ -9,8 +9,10 @@ struct ThreadDetailView: View {
     @State private var error: String?
     @State private var compose: DraftWriter?
     @State private var showSnooze = false
+    /// The star as you last set it here, ahead of the server.
+    @State private var starredNow: Bool?
 
-    private var starred: Bool { detail?.starred ?? thread.starred }
+    private var starred: Bool { starredNow ?? detail?.starred ?? thread.starred }
 
     var body: some View {
         ScrollView {
@@ -38,12 +40,16 @@ struct ThreadDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
+                    let star = !starred
+                    withAnimation(Motion.quick) { starredNow = star }
                     Task {
-                        await model.perform(starred ? .unstar : .star, on: thread)
-                        detail?.starred.toggle()
+                        await model.perform(star ? .star : .unstar, on: thread)
+                        // Back to how it was if the server refused.
+                        if let row = model.threads.first(where: { $0.id == thread.id }) { starredNow = row.starred }
                     }
                 } label: {
                     Image(systemName: starred ? "star.fill" : "star")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .accessibilityLabel(starred ? "Unstar" : "Star")
                 Button {
@@ -53,10 +59,8 @@ struct ThreadDetailView: View {
                 }
                 .accessibilityLabel("Snooze")
                 Button {
-                    Task {
-                        await model.perform(.archive, on: thread)
-                        dismiss()
-                    }
+                    dismiss()
+                    Task { await model.perform(.archive, on: thread) }
                 } label: {
                     Image(systemName: "checkmark")
                 }
@@ -64,13 +68,13 @@ struct ThreadDetailView: View {
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 Button {
-                    Task { await startReply(all: false) }
+                    startReply(all: false)
                 } label: {
                     Label("Reply", systemImage: "arrowshape.turn.up.left")
                 }
                 Spacer()
                 Button {
-                    Task { await startReply(all: true) }
+                    startReply(all: true)
                 } label: {
                     Label("Reply all", systemImage: "arrowshape.turn.up.left.2")
                 }
@@ -85,10 +89,8 @@ struct ThreadDetailView: View {
         .confirmationDialog("Snooze until", isPresented: $showSnooze, titleVisibility: .visible) {
             ForEach(Snooze.options()) { option in
                 Button(option.label) {
-                    Task {
-                        await model.perform(.snooze(option.date), on: thread)
-                        dismiss()
-                    }
+                    dismiss()
+                    Task { await model.perform(.snooze(option.date), on: thread) }
                 }
             }
         }
@@ -106,8 +108,8 @@ struct ThreadDetailView: View {
         do {
             let fresh = try await model.detail(thread.id)
             if detail == nil {
-                withAnimation(.easeOut(duration: 0.18)) { detail = fresh }
-            } else {
+                withAnimation(Motion.fade) { detail = fresh }
+            } else if detail != fresh {
                 detail = fresh
             }
         } catch {
@@ -115,16 +117,25 @@ struct ThreadDetailView: View {
         }
     }
 
-    private func startReply(all: Bool) async {
+    /// Opens the reply at once, and fills in the recipients when the server answers.
+    private func startReply(all: Bool) {
         // Carry on with a reply you'd started here.
         if let saved = model.savedReply(in: thread.id) {
             compose = DraftWriter(ComposeContext(saved), model: model)
             return
         }
-        do {
-            compose = DraftWriter(try await model.replyContext(for: thread.id, all: all), model: model)
-        } catch {
-            model.show(error.localizedDescription, actionId: nil)
+        let writer = DraftWriter(ComposeContext(threadId: thread.id), model: model)
+        compose = writer
+        Task {
+            do {
+                let reply = try await model.replyContext(for: thread.id, all: all)
+                // Anything typed meanwhile stays.
+                let now = writer.fields
+                writer.address(to: now.to.isEmpty ? reply.to : now.to, cc: now.cc.isEmpty ? reply.cc : now.cc,
+                               subject: now.subject.isEmpty ? reply.subject : now.subject)
+            } catch {
+                writer.error = error.localizedDescription
+            }
         }
     }
 

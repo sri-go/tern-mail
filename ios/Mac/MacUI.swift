@@ -21,6 +21,8 @@ final class MacUI {
     /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
     var replyFocus = 0
     var listFocus = 0
+    /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
+    private(set) var steps = 0
     var selectedDraft: Int?
     var compose: DraftWriter?
     /// Whether the draft open in Review has changes that aren't saved yet.
@@ -96,13 +98,15 @@ final class MacUI {
         searchResults = nil
         selectedThread = nil
         selectedDraft = nil
-        Task {
+        // Runs up to the first request at once, so the title, list and email change together.
+        Task.immediate {
             if id == "review" {
                 await model.loadReview()
             } else {
                 await model.select(mailbox: id)
             }
         }
+        if id != "review" { selectedThread = model.threads.first?.id }
     }
 
     /// Searches all mail for what's in the search field and shows the matches in the list.
@@ -127,7 +131,8 @@ final class MacUI {
             let rest = list.filter { $0.id != t.id }
             selectedThread = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
         }
-        Task { await model.perform(action, on: t) }
+        // At once, so the row leaves in the same frame the selection moves on.
+        Task.immediate { await model.perform(action, on: t) }
     }
 
     func done(_ t: ThreadSummary, model: AppModel) {
@@ -215,10 +220,11 @@ final class MacUI {
         let parts = stop.split(separator: "#", maxSplits: 1).map(String.init)
         selectedThread = parts[0]
         focusedMessage = parts.count > 1 ? parts[1] : nil
+        steps += 1
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, F forward, U unread, J and K to move, C to write, Z to undo. On a folded stack, Return opens it,
+    /// A reply all, F forward, U unread, J and K to move (as the arrows do), C to write, Z to undo. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {
@@ -243,16 +249,16 @@ final class MacUI {
         let list = visible(model)
         let conversation = MailStacks.oneSender(t)
         if characters == "\r", foldedStack(at: id, in: list) != nil || (conversation && !openStacks.contains(id)) {
-            withAnimation(.snappy) { _ = openStacks.insert(id) }
+            withAnimation(Motion.move) { _ = openStacks.insert(id) }
             return .handled
         }
         if characters == "\u{1B}", conversation, openStacks.contains(id) {
-            withAnimation(.snappy) { _ = openStacks.remove(id) }
+            withAnimation(Motion.move) { _ = openStacks.remove(id) }
             focusedMessage = nil
             return .handled
         }
         if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {
-            withAnimation(.snappy) { _ = openStacks.remove(stack[0].id) }
+            withAnimation(Motion.move) { _ = openStacks.remove(stack[0].id) }
             selectedThread = stack[0].id
             return .handled
         }

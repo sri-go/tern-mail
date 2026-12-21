@@ -8,7 +8,13 @@ struct MacMailWindow: View {
 
     var body: some View {
         @Bindable var ui = ui
-        NavigationSplitView(columnVisibility: $ui.columns) {
+        NavigationSplitView(columnVisibility: Binding(get: { ui.columns }, set: { new in
+            let e = NSApp.currentEvent
+            NSLog("DBG write \(String(describing: new).suffix(60)) event \(e.map { "\($0.type.rawValue)" } ?? "nil") buttons \(NSEvent.pressedMouseButtons)")
+            if (UserDefaults.standard.string(forKey: "variant") ?? "").contains("bind"), new == .all, ui.columns != .all,
+               ![.leftMouseDown, .leftMouseUp, .keyDown].contains(e?.type ?? .mouseMoved) { NSLog("DBG refused"); return }
+            ui.columns = new
+        })) {
             MacSidebar()
                 .safeAreaInset(edge: .bottom, spacing: 0) { MacRelaunchRow() }
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
@@ -29,6 +35,8 @@ struct MacMailWindow: View {
             } else if let id = ui.selectedThread {
                 MacReadingPane(threadId: id, cached: model.cachedDetail(id))
                     .id(id)
+            } else if model.loading {
+                Color.clear
             } else {
                 ContentUnavailableView("No message selected", systemImage: "envelope")
             }
@@ -76,7 +84,11 @@ struct MacMailWindow: View {
         .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
-            if ui.paletteOpen { MacCommandPalette() }
+            ZStack {
+                if ui.paletteOpen { MacCommandPalette().transition(.opacity) }
+            }
+            .allowsHitTesting(ui.paletteOpen)
+            .animation(Motion.fade, value: ui.paletteOpen)
         }
         .task { await loadLabels() }
         // Label names change only when the set of labels does, not with every unread count.
@@ -149,6 +161,7 @@ struct MacThreadList: View {
 
     var body: some View {
         @Bindable var ui = ui
+        ScrollViewReader { scroller in
         List(selection: $ui.selectedThread) {
             ForEach(MailStacks.group(threads), id: \.[0].id) { group in
                 if group.count > 1 && !ui.openStacks.contains(group[0].id) {
@@ -158,7 +171,7 @@ struct MacThreadList: View {
                         // A second click on a selected stack opens it, as Return does.
                         .simultaneousGesture(TapGesture().onEnded {
                             if ui.selectedThread == group[0].id {
-                                withAnimation(.snappy) { _ = ui.openStacks.insert(group[0].id) }
+                                withAnimation(Motion.move) { _ = ui.openStacks.insert(group[0].id) }
                             }
                         })
                 } else if group.count == 1, MailStacks.oneSender(group[0]), ui.openStacks.contains(group[0].id) {
@@ -173,7 +186,7 @@ struct MacThreadList: View {
                             // As with a stack of threads, a second click on a selected one opens it.
                             .simultaneousGesture(TapGesture().onEnded {
                                 if group.count == 1, MailStacks.oneSender(thread), ui.selectedThread == thread.id {
-                                    withAnimation(.snappy) { _ = ui.openStacks.insert(thread.id) }
+                                    withAnimation(Motion.move) { _ = ui.openStacks.insert(thread.id) }
                                 }
                             })
                             .padding(.leading, group.count > 1 ? 10 : 0)
@@ -190,6 +203,13 @@ struct MacThreadList: View {
         }
         .listStyle(.inset)
         .focused($focused)
+        // The arrows move like J and K. The list's own arrow keys lose their place in an open stack
+        // and jump to the top, and can't select the emails of an open conversation at all.
+        .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+            guard press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
+            ui.step(press.key == .downArrow ? 1 : -1, model: model)
+            return .handled
+        }
         .onKeyPress(phases: .down) { press in
             ui.handleKey(press.characters, model: model)
         }
@@ -199,6 +219,8 @@ struct MacThreadList: View {
                     ui.searchResults == nil ? "Nothing here" : "No matches",
                     systemImage: ui.searchResults == nil ? "tray" : "magnifyingglass"
                 )
+            } else if threads.isEmpty {
+                LoadingIndicator()
             }
         }
         .onAppear { keepSelection() }
@@ -218,6 +240,11 @@ struct MacThreadList: View {
         // Give the keys back to the list when ⌘K closes.
         .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
         .onChange(of: ui.listFocus) { focused = true }
+        // Moving by key can land on a row that's out of view.
+        .onChange(of: ui.steps) {
+            if let row = ui.focusedMessage ?? ui.selectedThread { scroller.scrollTo(row) }
+        }
+        }
     }
 
     @ViewBuilder
@@ -239,7 +266,7 @@ struct MacThreadList: View {
             }
         }
         if threads.count > 1 {
-            Button("Open Stack") { withAnimation(.snappy) { _ = ui.openStacks.insert(thread.id) } }
+            Button("Open Stack") { withAnimation(Motion.move) { _ = ui.openStacks.insert(thread.id) } }
         }
         Divider()
         Button("Reply") { ui.reply(thread.id, all: false, model: model) }

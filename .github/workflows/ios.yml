@@ -1,5 +1,8 @@
 name: iOS build
 
+# A merge to main only checks that the app compiles. Run it by hand on a branch for screenshots too;
+# those take several minutes, nearly all of it the simulator's first start.
+
 on:
   push:
     branches: [main]
@@ -22,6 +25,12 @@ jobs:
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
+      - name: Start the simulator while the app builds
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -29,11 +38,10 @@ jobs:
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
       - name: Screenshots in the simulator
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -x
           APP=$(find ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
-          xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
           xcrun simctl install "$UDID" "$APP"
@@ -56,6 +64,7 @@ jobs:
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: screenshots
           path: shots/*.png

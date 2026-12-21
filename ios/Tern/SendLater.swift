@@ -30,7 +30,7 @@ extension AppModel {
     /// Undo for that long. Every Send button, in a composer or on a draft's card, ends up here.
     func sendDraft(_ id: Int, at: Date? = nil) async throws {
         let result = try await api.sendDraft(id, at: at)
-        withAnimation(.snappy) { drafts.removeAll { $0.id == id } }
+        withAnimation(Motion.move) { drafts.removeAll { $0.id == id } }
         if let seconds = result.undoSeconds {
             show("Sending…", heldDraft: id, seconds: Double(seconds))
             Task { await followHeldSend(id, seconds: seconds) }
@@ -64,7 +64,7 @@ extension AppModel {
 
     /// Undo on the bar, or Edit on a scheduled message: stops the send and opens it to write.
     func takeBack(_ id: Int) async {
-        toast = nil
+        withAnimation(Motion.move) { toast = nil }
         do {
             reopened = ComposeContext(try await api.cancelSend(id))
         } catch {

@@ -80,10 +80,10 @@ struct MacCommandPalette: View {
                     list(shown, grouped: grouped, maxHeight: max(220, window.size.height * 0.85 - 260))
                 }
                 .frame(width: min(760, window.size.width - 80))
-                .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
                 .clipShape(.rect(cornerRadius: 16))
+                // On the card alone, so typing doesn't redraw a shadow this wide from every row.
+                .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.3), radius: 40, y: 16)), in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.3), radius: 40, y: 16)
                 .padding(.top, window.size.height * 0.08)
             }
         }
