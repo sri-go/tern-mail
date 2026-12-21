@@ -14,6 +14,8 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Mac:** three panes and single-key shortcuts. See [The Mac app](#the-mac-app).
 - **iPhone:** swipe actions on each thread and Apple's glass controls. See [The iPhone app](#the-iphone-app).
 - **Attachments:** open or save the files in an email, and attach your own (up to 20 MB an email). Files on a draft wait in D1 and are deleted once it's sent or discarded; files you receive stay in Gmail until you open them.
+- **Writing:** bold, italic, underline, strikethrough, links and lists (type `- ` to start one). To, Cc and Bcc finish addresses from the people in your mail, those you write to most first.
+- **Signature:** set it once in Settings on either app. It goes below everything you send, agents' drafts too, and you can leave it off an email as you write it.
 - **Forward:** passes on an email with its formatting and files.
 - **Saved drafts:** what you write saves as you type. Close it, and it waits under **Your drafts** in Review on both apps. These drafts live in Tern, not in Gmail's Drafts.
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
@@ -152,7 +154,7 @@ Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a privat
 
 ## The Mac app
 
-`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** or the arrows to move, **X** to select several (or ⌘-click, ⇧-click, ⇧ with the arrows, ⌘A) and then act on all of them, **C** or **⌘N** to write, and **⌘,** for settings.
+`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** or the arrows to move, **X** to select several (or ⌘-click, ⇧-click, ⇧ with the arrows, ⌘A) and then act on all of them, **C** or **⌘N** to write, and **⌘,** for settings. While you write: **⌘B**, **⌘I** and **⌘U**, **⇧⌘X** to strike through, **⇧⌘8** and **⇧⌘7** for lists, and **⌘K** with text selected for a link.
 
 Every push to a branch that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel; merges to main are released instead (see [Updates](#updates)). To install a branch's build:
 
@@ -198,6 +200,9 @@ src/worker/   the Cloudflare Worker
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
   mime.ts       reading Gmail messages and writing outgoing mail
+  richtext.ts   formatting: marks kept beside the plain text, turned into HTML when a message goes out
+  signature.ts  the signature below sent mail
+  contacts.ts   the people in your mail, for completing addresses
   demo.ts       the made-up inbox
 ios/          the SwiftUI apps: Tern (iPhone) and Mac
 migrations/   D1 schema
@@ -212,7 +217,6 @@ npm run typecheck
 ## Not built yet
 
 - Sign-in through OAuth on `/mcp`, so Claude on the web and on a phone can add Tern as a custom connector. Today the endpoint takes a bearer token, which works with Claude Code and other clients that accept headers.
-- Attachments, rich-text compose and forwarding.
 - Encrypting the stored Google refresh token with a Worker secret.
 - Notifications when the apps are closed (Apple push, which needs a paid developer account).
 - More than one account.
