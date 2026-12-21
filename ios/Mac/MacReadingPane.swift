@@ -7,6 +7,8 @@ struct MacReadingPane: View {
     let threadId: String
     @State private var detail: ThreadDetail?
     @State private var error: String?
+    /// Emails you've opened or closed by hand; the rest follow `startsOpen`.
+    @State private var opened: [String: Bool] = [:]
 
     /// `cached` is the thread as last fetched, shown at once while the fresh copy loads.
     init(threadId: String, cached: ThreadDetail?) {
@@ -36,7 +38,13 @@ struct MacReadingPane: View {
                         MacDraftCard(draft: draft)
                     }
                     ForEach(detail.messages) { message in
-                        MacMessageCard(message: message)
+                        let many = detail.messages.count > 1
+                        let open = opened[message.id] ?? startsOpen(message, in: detail)
+                        if open {
+                            MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
+                        } else {
+                            MacCollapsedMessage(message: message) { toggle(message, in: detail) }
+                        }
                     }
                     .transition(.opacity)
                     if ui.inlineReply?.threadId == threadId {
@@ -104,6 +112,7 @@ struct MacReadingPane: View {
                 .help("Reply all (A)")
             }
         }
+        .onChange(of: threadId) { opened = [:] }
         .task(id: threadId) {
             // Marking it read is a round trip of its own; don't make the thread wait for it.
             if let summary, summary.unread {
@@ -123,8 +132,56 @@ struct MacReadingPane: View {
     }
 }
 
+extension MacReadingPane {
+    /// In a conversation, only the newest email starts open; older ones are a line each.
+    fileprivate func startsOpen(_ message: Message, in detail: ThreadDetail) -> Bool {
+        detail.messages.count < 2 || message.id == detail.messages.last?.id
+    }
+
+    fileprivate func toggle(_ message: Message, in detail: ThreadDetail) {
+        let open = opened[message.id] ?? startsOpen(message, in: detail)
+        withAnimation(.snappy) { opened[message.id] = !open }
+    }
+}
+
+/// An older email in a conversation, folded to one line. Click it to read it.
+struct MacCollapsedMessage: View {
+    let message: Message
+    let expand: () -> Void
+
+    var body: some View {
+        Button(action: expand) {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(message.sender)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Text(message.snippet)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(Fmt.short(message.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background(.background, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+        .help("Show this email")
+    }
+}
+
 struct MacMessageCard: View {
     let message: Message
+    /// Folds the card back to one line; nil when it's the thread's only email.
+    var collapse: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -141,6 +198,18 @@ struct MacMessageCard: View {
                     Text(Fmt.long(message.date))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let collapse {
+                        Button(action: collapse) {
+                            Image(systemName: "chevron.up")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20, height: 20)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Fold this email")
+                        .accessibilityLabel("Fold this email")
+                    }
                 }
                 if !message.to.isEmpty {
                     Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
