@@ -238,7 +238,11 @@ struct MacCommandPalette: View {
                 openSettings()
             },
         ]
-        if updater.canCheck {
+        if let relaunch = updater.relaunch {
+            if !ui.hasUnsentText {
+                list.append(MacCommand(id: "relaunch", group: "App", title: "Relaunch to update", icon: "arrow.down.circle", keywords: ["update", "restart", "version"], run: relaunch))
+            }
+        } else if updater.canCheck {
             list.append(MacCommand(id: "update", group: "App", title: "Check for Updates…", icon: "arrow.down.circle", keywords: ["update", "version"]) {
                 updater.checkForUpdates()
             })

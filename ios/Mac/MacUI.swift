@@ -23,6 +23,13 @@ final class MacUI {
     var listFocus = 0
     var selectedDraft: Int?
     var compose: ComposeContext?
+    /// Whether the draft open in Review has changes that aren't sent.
+    var draftEdited = false
+    /// Relaunching would lose this text, so Relaunch to update waits for it.
+    var hasUnsentText: Bool { compose != nil || draftEdited || !(inlineReply?.body ?? "").isEmpty }
+    var relaunchHelp: String {
+        hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
+    }
     var snoozing: ThreadSummary?
     /// The stacks you've opened, by the id of each one's newest email. Folded otherwise.
     var openStacks: Set<String> = []
