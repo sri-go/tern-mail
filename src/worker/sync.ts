@@ -1,5 +1,5 @@
 import type { Db } from "./db";
-import { getAccount, getSetting, getThreadRow, listLabels, setSetting, SNOOZE_LABEL_NAME, upsertLabel, upsertThread } from "./db";
+import { getAccount, getSetting, getThreadRow, getThreadRows, listLabels, setSetting, SNOOZE_LABEL_NAME, upsertLabel, upsertThread } from "./db";
 import type { Env } from "./env";
 import { GmailClient, GmailError } from "./gmail";
 import { parseGmailMessage } from "./mime";
@@ -9,9 +9,15 @@ import { parseGmailMessage } from "./mime";
  * through a queue of thread ids, a few dozen per run, and picks up where it left off.
  */
 export const THREADS_PER_RUN = 35;
-const INITIAL_QUERY = "in:inbox OR is:starred OR newer_than:14d";
-const INITIAL_MAX_THREADS = 200;
+/** Everything the Inbox and Starred views need, fetched in full and first. */
+export const PRIORITY_QUERY = "in:inbox OR is:starred";
+/** Recent mail beyond that, so All mail and search start useful. */
+export const RECENT_QUERY = "newer_than:14d";
+const PRIORITY_MAX_THREADS = 1000;
+const RECENT_MAX_THREADS = 200;
 const QUEUE_KEY = "sync_queue";
+/** Set once an account synced before inbox and starred mail came first has been caught up. */
+const CATCH_UP_KEY = "sync_caught_up_v1";
 
 async function readQueue(db: Db): Promise<string[]> {
   const raw = await getSetting(db, QUEUE_KEY);
@@ -24,6 +30,18 @@ async function readQueue(db: Db): Promise<string[]> {
 
 async function writeQueue(db: Db, ids: string[]) {
   await setSetting(db, QUEUE_KEY, JSON.stringify([...new Set(ids)]));
+}
+
+/** Thread ids matching a Gmail search, newest first, up to `max` (500 a page, Gmail's largest). */
+async function listThreadIds(gmail: GmailClient, q: string, max: number): Promise<string[]> {
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await gmail.listThreads(q, Math.min(500, max - ids.length), pageToken);
+    ids.push(...(page.threads ?? []).map((t) => t.id));
+    pageToken = page.nextPageToken;
+  } while (pageToken && ids.length < max);
+  return ids.slice(0, max);
 }
 
 export async function syncLabels(gmail: GmailClient, db: Db) {
@@ -80,15 +98,12 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
       fullResync = true;
       const profile = await gmail.profile();
       await syncLabels(gmail, db);
-      let pageToken: string | undefined;
-      const ids: string[] = [];
-      do {
-        const page = await gmail.listThreads(INITIAL_QUERY, 100, pageToken);
-        ids.push(...(page.threads ?? []).map((t) => t.id));
-        pageToken = page.nextPageToken;
-      } while (pageToken && ids.length < INITIAL_MAX_THREADS);
-      queue = [...queue, ...ids];
+      // Inbox and starred mail in full first, so those views are complete, then recent mail.
+      const priority = await listThreadIds(gmail, PRIORITY_QUERY, PRIORITY_MAX_THREADS);
+      const recent = await listThreadIds(gmail, RECENT_QUERY, RECENT_MAX_THREADS);
+      queue = [...priority, ...queue, ...recent];
       await db.prepare("UPDATE account SET history_id = ? WHERE id = 1").bind(profile.historyId).run();
+      await setSetting(db, CATCH_UP_KEY, "1");
     } else {
       let pageToken: string | undefined;
       let latest = account.history_id;
@@ -119,6 +134,15 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
         throw err;
       }
       await db.prepare("UPDATE account SET history_id = ? WHERE id = 1").bind(latest).run();
+
+      // Accounts first synced with a 200-thread cap can be missing older inbox and starred
+      // threads. Queue those once, ahead of everything else.
+      if (!(await getSetting(db, CATCH_UP_KEY))) {
+        const ids = await listThreadIds(gmail, PRIORITY_QUERY, PRIORITY_MAX_THREADS);
+        const known = new Set((await getThreadRows(db, ids)).map((t) => t.id));
+        queue = [...ids.filter((id) => !known.has(id)), ...queue];
+        await setSetting(db, CATCH_UP_KEY, "1");
+      }
     }
 
     queue = [...new Set(queue)];
