@@ -178,12 +178,85 @@ nonisolated enum MailHTML {
         <style>
         \(colors)
         body { margin: 16px; font: 15px/1.45 -apple-system, system-ui, sans-serif; overflow-wrap: break-word; }
-        img { max-width: 100%; height: auto; }
+        img { height: auto; }
+        :where(html:not([\(ownWidth)])) img:where(:not([\(ownWidth)])) { max-width: 100%; }
         table { max-width: 100%; }
         pre { white-space: pre-wrap; }
         </style>
         """ + proxyingImages(withoutTrackingPixels(html))
     }
+
+    /// Marks an image, or for a moment the whole page, that may be wider than its container.
+    private static let ownWidth = "data-tern-own-width"
+
+    /// Gives images the size their sender meant, as far as it fits. Run it in the app's own script
+    /// world once the images have loaded, and again whenever the width changes.
+    ///
+    /// The page caps images at their container's width so big ones can't spill out. But a table
+    /// column counts a capped image as having no width of its own, so a logo in a column the sender
+    /// expects it to push open is squeezed to a sliver. This lifts the cap from each image that can
+    /// have its own width without spilling out of anything, widening the email or narrowing another
+    /// image. Those that do have to shrink keep their proportions, even at a height the sender fixed.
+    static let fitImagesScript = """
+    (() => { try {
+      const mark = "\(ownWidth)", keptHeight = "data-tern-kept-height", root = document.documentElement;
+      const images = [...document.querySelectorAll("img")];
+      if (!images.length) return;
+      // Back to how the sender had it. The heights changed below are kept on the images themselves.
+      for (const img of images) {
+        img.removeAttribute(mark);
+        const kept = img.getAttribute(keptHeight);
+        if (kept === null) continue;
+        img.removeAttribute(keptHeight);
+        const [value, priority] = kept.split("!");
+        img.style.setProperty("height", value, priority);
+      }
+
+      const sizes = () => images.map(img => img.getBoundingClientRect());
+      const width = e => e.getBoundingClientRect().width;
+      let now = sizes();
+      root.setAttribute(mark, "");
+      const own = sizes();
+      root.removeAttribute(mark);
+      const shrunk = images.map((_, i) => i).filter(i => own[i].width > now[i].width + 1);
+
+      const fits = e => {
+        let box = e.parentElement;
+        while (box && getComputedStyle(box).display.startsWith("inline")) box = box.parentElement;
+        if (!box) return true;
+        const style = getComputedStyle(box);
+        return width(e) <= box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) + 1;
+      };
+      // A hidden element reports the width it was given ("600px", "100%") rather than the one it got.
+      const hasSetWidth = table => {
+        const value = table.style.getPropertyValue("display"), priority = table.style.getPropertyPriority("display");
+        table.style.setProperty("display", "none", "important");
+        const set = getComputedStyle(table).width !== "auto";
+        table.style.setProperty("display", value, priority);
+        return set;
+      };
+      // Each try lays the page out again, so an email with endless images only gets so many.
+      for (const i of shrunk.filter(i => images[i].closest("td, th")).slice(0, 40)) {
+        const img = images[i], tables = [];
+        for (let t = img.closest("table"); t; t = t.parentElement?.closest("table")) tables.push([t, width(t)]);
+        const page = root.scrollWidth;
+        img.setAttribute(mark, "");
+        const next = sizes();
+        if (root.scrollWidth <= page && fits(img)
+            && next.every((r, j) => r.width >= now[j].width - 1)
+            && tables.every(([t, before]) => width(t) <= before + 1 || (fits(t) && !hasSetWidth(t)))) now = next;
+        else img.removeAttribute(mark);
+      }
+
+      now = sizes();
+      for (const i of shrunk) {
+        const height = own[i].height * now[i].width / own[i].width, style = images[i].style;
+        if (Math.abs(height - now[i].height) <= 1) continue;
+        images[i].setAttribute(keptHeight, style.getPropertyValue("height") + "!" + style.getPropertyPriority("height"));
+        style.setProperty("height", height + "px", "important");
+      }
+    } catch {} })();
+    """
 
     /// Whether the sender designed the email's look: background images, or layout (the page,
     /// tables, cells, blocks, style sheets) painted in colors other than pale ones. Those stay
@@ -448,7 +521,7 @@ struct MailWebView: PlatformViewRepresentable {
             guard finished else { return }
             guard !measuring else { measureAgain = true; return }
             measuring = true
-            webView.evaluateJavaScript(Self.measureScript, in: nil, in: .defaultClient) { [weak self, weak webView] result in
+            webView.evaluateJavaScript(MailHTML.fitImagesScript + Self.measureScript, in: nil, in: .defaultClient) { [weak self, weak webView] result in
                 guard let self else { return }
                 measuring = false
                 if case .success(let value) = result, let h = value as? Double, h > 0, height.wrappedValue != CGFloat(h) {
