@@ -2,8 +2,11 @@ import type { Db } from "./db";
 import { getAccount } from "./db";
 import type { Env } from "./env";
 import type { GmailMessage } from "./mime";
+import { findPart } from "./mime";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+/** Takes messages too big for the plain API, up to 35 MB. */
+const UPLOAD_API = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 export const GMAIL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.modify"];
@@ -90,19 +93,25 @@ export class GmailClient {
     return data.access_token;
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const res = await this.open(path, init);
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+
+  /** The response itself, for the few calls whose body is too big to read here. */
+  private async open(path: string, init: RequestInit = {}, retried = false, api = API): Promise<Response> {
     const token = await this.accessToken(retried);
-    const res = await this.fetchImpl(`${API}${path}`, {
+    const res = await this.fetchImpl(`${api}${path}`, {
       ...init,
-      headers: { ...(init.headers ?? {}), authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(init.headers as Record<string, string> | undefined), authorization: `Bearer ${token}` },
     });
-    if (res.status === 401 && !retried) return this.request<T>(path, init, true);
+    if (res.status === 401 && !retried) return this.open(path, init, true, api);
     if (!res.ok) {
       const text = await res.text();
       throw new GmailError(`Gmail ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status} ${text.slice(0, 300)}`, res.status);
     }
-    if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    return res;
   }
 
   profile() {
@@ -153,5 +162,36 @@ export class GmailClient {
       method: "POST",
       body: JSON.stringify(threadId ? { raw, threadId } : { raw }),
     });
+  }
+
+  /** Sends a message with files on it. It goes up as it is, beside the thread id, not as base64 in JSON. */
+  async sendLarge(message: string[], threadId?: string): Promise<{ id: string; threadId: string }> {
+    const boundary = `tern-upload-${crypto.randomUUID()}`;
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(threadId ? { threadId } : {})}\r\n`,
+      `--${boundary}\r\nContent-Type: message/rfc822\r\n\r\n`,
+      ...message,
+      `\r\n--${boundary}--\r\n`,
+    ]);
+    const res = await this.open(
+      "/messages/send?uploadType=multipart",
+      { method: "POST", headers: { "content-type": `multipart/related; boundary=${boundary}` }, body },
+      false,
+      UPLOAD_API,
+    );
+    return (await res.json()) as { id: string; threadId: string };
+  }
+
+  /**
+   * One file from an email, as Gmail's own JSON: { size, data }, with data in base64url. It's passed
+   * on as it arrives and the app decodes it, so a big file costs the Worker no time or memory.
+   */
+  async attachment(messageId: string, partId: string): Promise<Response> {
+    const path = `/messages/${encodeURIComponent(messageId)}`;
+    const message = await this.request<GmailMessage>(`${path}?format=full`);
+    const part = findPart(message.payload, partId);
+    if (part?.body?.attachmentId) return this.open(`${path}/attachments/${encodeURIComponent(part.body.attachmentId)}`);
+    if (part?.body?.data) return Response.json({ size: part.body.size, data: part.body.data });
+    throw new GmailError("That file is no longer in Gmail.", 404);
   }
 }

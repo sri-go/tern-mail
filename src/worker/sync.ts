@@ -91,7 +91,9 @@ export async function refreshThread(gmail: GmailClient, db: Db, threadId: string
 async function unchanged(db: Db, threadId: string, messages: ParsedMessage[], storedLabels: string[]) {
   const labels = new Set(messages.flatMap((m) => m.labelIds));
   if (labels.size !== new Set(storedLabels).size || storedLabels.some((l) => !labels.has(l))) return false;
-  const stored = await db.prepare("SELECT id FROM messages WHERE thread_id = ?").bind(threadId).all<{ id: string }>();
+  const stored = await db.prepare("SELECT id, attachments IS NULL AS incomplete FROM messages WHERE thread_id = ?").bind(threadId).all<{ id: string; incomplete: number }>();
+  // Stored before Tern kept attachments, so there is something new to write.
+  if (stored.results.some((r) => r.incomplete)) return false;
   const ids = new Set(stored.results.map((r) => r.id));
   return ids.size === messages.length && messages.every((m) => ids.has(m.id));
 }

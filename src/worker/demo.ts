@@ -1,3 +1,4 @@
+import type { Attachment } from "../shared/types";
 import type { Db } from "./db";
 import { getAccount, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
@@ -14,6 +15,7 @@ interface DemoMsg {
   ago: number;
   body: string;
   labels?: string[];
+  attachments?: Attachment[];
 }
 
 interface DemoThread {
@@ -21,6 +23,32 @@ interface DemoThread {
   subject: string;
   labels: string[];
   messages: DemoMsg[];
+}
+
+/** The one file in the demo: a one-page PDF. */
+function invoicePdf(): Uint8Array {
+  const page = "BT /F1 24 Tf 72 700 Td (Lumen Studio) Tj 0 -40 Td /F1 14 Tf (Invoice #1042) Tj 0 -24 Td (Total: $480.00, due January 5) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(pdf);
+}
+
+export function demoFile(messageId: string, partId: string): Uint8Array | null {
+  return messageId === "demo-invoice-0" && partId === "1" ? invoicePdf() : null;
 }
 
 const threads: DemoThread[] = [
@@ -45,6 +73,7 @@ const threads: DemoThread[] = [
         from: { name: "Lumen Studio Billing", email: "billing@lumen-studio.example" },
         ago: 1.5 * H,
         body: "Hi,\n\nYour invoice #1042 for $480.00 is ready. Payment is due by January 5.\n\nThanks for working with us,\nLumen Studio",
+        attachments: [{ partId: "1", filename: "Invoice 1042.pdf", mimeType: "application/pdf", size: invoicePdf().length, contentId: null, inline: false }],
       },
     ],
   },
@@ -227,6 +256,7 @@ export async function seedDemo(db: Db) {
       bodyText: m.body,
       bodyHtml: "",
       messageIdHeader: `<${t.id}-${i}@demo.tern>`,
+      attachments: m.attachments ?? [],
       referencesHeader: i > 0 ? `<${t.id}-${i - 1}@demo.tern>` : "",
     }));
     // The thread's labels go on its newest message so the thread reads correctly.

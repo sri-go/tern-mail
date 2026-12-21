@@ -3,9 +3,10 @@ import type { Db } from "./db";
 import { getMessages, getThreadRow, upsertLabel, upsertThread } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
+import { demoFile } from "./demo";
 import { GmailClient } from "./gmail";
 import type { OutgoingMail, ParsedMessage } from "./mime";
-import { buildRawMessage, parseAddress } from "./mime";
+import { buildMessage, buildRawMessage, bytesToBase64, parseAddress } from "./mime";
 import { refreshThread } from "./sync";
 
 /** Where mailbox changes go after they are applied locally: Gmail, or nowhere in demo mode. */
@@ -14,6 +15,8 @@ export interface MailProvider {
   modifyThread(threadId: string, add: string[], remove: string[]): Promise<void>;
   createLabel(name: string): Promise<Label>;
   send(mail: OutgoingMail, threadId: string | null): Promise<{ messageId: string; threadId: string }>;
+  /** A file from an email, as JSON: { size, data }, with data in base64url. */
+  attachment(messageId: string, partId: string): Promise<Response>;
 }
 
 export function providerFor(env: Env, db: Db): MailProvider {
@@ -39,9 +42,16 @@ export class GmailProvider implements MailProvider {
   }
 
   async send(mail: OutgoingMail, threadId: string | null) {
-    const sent = await this.gmail.send(buildRawMessage(mail), threadId ?? undefined);
-    await refreshThread(this.gmail, this.db, sent.threadId);
+    const sent = mail.attachments?.length
+      ? await this.gmail.sendLarge(buildMessage(mail), threadId ?? undefined)
+      : await this.gmail.send(buildRawMessage(mail), threadId ?? undefined);
+    // The mail is out. Failing here would put the draft back and invite a second send; sync catches up.
+    await refreshThread(this.gmail, this.db, sent.threadId).catch((err) => console.error("refresh after send failed", err));
     return { messageId: sent.id, threadId: sent.threadId };
+  }
+
+  attachment(messageId: string, partId: string) {
+    return this.gmail.attachment(messageId, partId);
   }
 }
 
@@ -57,6 +67,12 @@ export class DemoProvider implements MailProvider {
     const label: Label = { id: `Label_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`, name, type: "user" };
     await upsertLabel(this.db, label);
     return label;
+  }
+
+  async attachment(messageId: string, partId: string) {
+    const bytes = demoFile(messageId, partId);
+    if (!bytes) return Response.json({ error: "The demo doesn't keep the files you send." }, { status: 404 });
+    return Response.json({ size: bytes.length, data: bytesToBase64(bytes) });
   }
 
   async send(mail: OutgoingMail, threadId: string | null) {
@@ -79,11 +95,20 @@ export class DemoProvider implements MailProvider {
       bodyHtml: "",
       messageIdHeader: `<${id}@demo.tern>`,
       referencesHeader: mail.references ?? "",
+      attachments: (mail.attachments ?? []).map((a, i) => ({
+        partId: String(i + 1),
+        filename: a.filename,
+        mimeType: a.mimeType,
+        size: a.chunks.reduce((n, c) => n + Math.floor((c.replace(/[\r\n=]/g, "").length * 3) / 4), 0),
+        contentId: a.contentId,
+        inline: false,
+      })),
     };
     const existing = threadId ? await getMessages(this.db, threadId) : [];
     const thread = threadId ? await getThreadRow(this.db, threadId) : null;
     const previous: ParsedMessage[] = existing.map((m) => ({
       ...m,
+      attachments: m.attachments ?? [],
       labelIds: thread?.labels.filter((l) => l !== "UNREAD") ?? [],
     }));
     await upsertThread(this.db, tid, [...previous, sent], thread?.snoozedUntil ?? null);

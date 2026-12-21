@@ -1,4 +1,4 @@
-import type { ActionRecord, BaseMailbox, Draft, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
+import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
 import { CATEGORY_LABEL } from "./sorter";
 import { getSplits, splitWhere } from "./splits";
@@ -49,6 +49,7 @@ export function rowToMessage(r: Row): Message {
   return {
     id: String(r.id),
     threadId: String(r.thread_id),
+    attachments: r.attachments == null ? null : json<Attachment[]>(r.attachments, []),
     fromName: String(r.from_name ?? ""),
     fromEmail: String(r.from_email ?? ""),
     to: String(r.to_addrs ?? ""),
@@ -80,7 +81,7 @@ export function rowToAction(r: Row): ActionRecord {
   };
 }
 
-export function rowToDraft(r: Row): Draft {
+export function rowToDraft(r: Row, attachments: DraftAttachment[] = []): Draft {
   return {
     id: Number(r.id),
     createdAt: Number(r.created_at),
@@ -95,6 +96,8 @@ export function rowToDraft(r: Row): Draft {
     body: String(r.body ?? ""),
     reason: String(r.reason ?? ""),
     status: r.status as Draft["status"],
+    forwardOfMessageId: r.forward_message_id == null ? null : String(r.forward_message_id),
+    attachments,
   };
 }
 
@@ -224,8 +227,8 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
     ...sorted.map((m) =>
       db
         .prepare(
-          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           m.id,
@@ -243,6 +246,7 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
           m.messageIdHeader,
           m.referencesHeader,
           JSON.stringify(m.labelIds),
+          JSON.stringify(m.attachments),
         ),
     ),
   ];

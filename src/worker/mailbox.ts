@@ -1,4 +1,4 @@
-import type { ActionKind, ActionRecord, Actor, Draft, Label } from "../shared/types";
+import type { ActionKind, ActionRecord, Actor, Draft, DraftAttachment, Label } from "../shared/types";
 import type { Db } from "./db";
 import {
   applyLabelsLocally,
@@ -10,7 +10,8 @@ import {
   rowToDraft,
   SNOOZE_LABEL_NAME,
 } from "./db";
-import { parseAddressList, formatAddress, replySubject } from "./mime";
+import type { OutgoingAttachment } from "./mime";
+import { forwardBody, parseAddressList, formatAddress, replySubject, wrapBase64 } from "./mime";
 import type { MailProvider } from "./provider";
 import { attachMessage, readStatusEnabled, startTracking, stopTracking } from "./readstatus";
 
@@ -191,10 +192,11 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
       await ctx.db.prepare("UPDATE threads SET snoozed_until = ? WHERE id = ?").bind(spec.snoozedUntil, threadId).run();
     }
   } else {
-    await ctx.db
+    const res = await ctx.db
       .prepare("UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND status = 'pending'")
       .bind(Date.now(), spec.draftId)
       .run();
+    if (res.meta.changes) await dropAttachments(ctx.db, spec.draftId);
   }
   await ctx.db.prepare("UPDATE actions SET undone_at = ? WHERE id = ?").bind(Date.now(), actionId).run();
 }
@@ -208,12 +210,13 @@ export async function listDrafts(db: Db, status: Draft["status"] = "pending", li
     .prepare(`${DRAFT_SELECT} WHERE d.status = ? ORDER BY d.id DESC LIMIT ?`)
     .bind(status, Math.min(Math.max(limit, 1), 200))
     .all();
-  return results.map(rowToDraft);
+  const files = await attachmentsOf(db, results.map((r) => Number(r.id)));
+  return results.map((r) => rowToDraft(r, files.get(Number(r.id))));
 }
 
 export async function getDraft(db: Db, id: number): Promise<Draft | null> {
   const r = await db.prepare(`${DRAFT_SELECT} WHERE d.id = ?`).bind(id).first();
-  return r ? rowToDraft(r) : null;
+  return r ? rowToDraft(r, (await attachmentsOf(db, [id])).get(id)) : null;
 }
 
 export interface DraftInput {
@@ -223,6 +226,8 @@ export interface DraftInput {
   subject?: string;
   body: string;
   replyAll?: boolean;
+  /** The id of an email in the thread to pass on below the body. */
+  forwardOf?: string | null;
 }
 
 /** Works out who a reply goes to: the last person who wrote, plus everyone else for reply-all. */
@@ -251,7 +256,11 @@ export async function replyRecipients(db: Db, threadId: string, replyAll: boolea
 }
 
 export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
-  if (!input.body?.trim()) throw new MailboxError("A draft needs a body.");
+  // The person's drafts are saved as they type, so they can be unfinished. An agent's go to
+  // review, so they have to be ready to send.
+  const typing = ctx.actor === "human";
+  if (!typing && !input.body?.trim()) throw new MailboxError("A draft needs a body.");
+  if (input.forwardOf && !input.threadId) throw new MailboxError("A forward needs the thread its email is in.");
   let to = input.to ?? "";
   let cc = input.cc ?? "";
   let subject = input.subject ?? "";
@@ -259,28 +268,46 @@ export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
   if (input.threadId) {
     await requireThread(ctx.db, input.threadId);
     const r = await replyRecipients(ctx.db, input.threadId, Boolean(input.replyAll));
-    to = input.to?.trim() ? input.to : r.to;
-    cc = input.cc?.trim() ? input.cc : r.cc;
-    subject = input.subject?.trim() ? input.subject : r.subject;
-    inReplyTo = r.inReplyTo;
+    if (input.forwardOf) {
+      await requireMessage(ctx.db, input.threadId, input.forwardOf);
+      inReplyTo = input.forwardOf;
+    } else {
+      // What the person typed stands, even a field they emptied.
+      const pick = (given: string | undefined, fallback: string) => (given !== undefined && (typing || given.trim()) ? given : fallback);
+      to = pick(input.to, r.to);
+      cc = pick(input.cc, r.cc);
+      subject = pick(input.subject, r.subject);
+      inReplyTo = r.inReplyTo;
+    }
   }
-  if (!parseAddressList(to).length) throw new MailboxError("A draft needs at least one recipient.");
+  if (!typing && !parseAddressList(to).length) throw new MailboxError("A draft needs at least one recipient.");
   const t = Date.now();
   const res = await ctx.db
     .prepare(
-      "INSERT INTO drafts (created_at, updated_at, created_by, thread_id, in_reply_to_message_id, to_addrs, cc_addrs, subject, body, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO drafts (created_at, updated_at, created_by, thread_id, in_reply_to_message_id, to_addrs, cc_addrs, subject, body, reason, forward_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(t, t, ctx.actor, input.threadId ?? null, inReplyTo, to, cc, subject, input.body, (ctx.reason ?? "").slice(0, 500))
+    .bind(t, t, ctx.actor, input.threadId ?? null, inReplyTo, to, cc, subject, input.body ?? "", (ctx.reason ?? "").slice(0, 500), input.forwardOf ?? null)
     .run();
   const draftId = Number(res.meta.last_row_id);
   await record(ctx, "draft", input.threadId ?? null, { draftId, to, subject }, { type: "discard_draft", draftId });
   return (await getDraft(ctx.db, draftId))!;
 }
 
-export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draft, "to" | "cc" | "subject" | "body">>) {
-  const draft = await getDraft(ctx.db, id);
+async function requireEditable(db: Db, id: number): Promise<Draft> {
+  const draft = await getDraft(db, id);
   if (!draft) throw new MailboxError(`No draft with id ${id}`, 404);
-  if (draft.status !== "pending") throw new MailboxError("Only drafts waiting for review can be edited.");
+  if (draft.status !== "pending") throw new MailboxError("That draft was already sent or discarded.");
+  return draft;
+}
+
+async function requireMessage(db: Db, threadId: string, messageId: string) {
+  const message = (await getMessages(db, threadId)).find((m) => m.id === messageId);
+  if (!message) throw new MailboxError("The email you're forwarding is no longer in this thread.", 404);
+  return message;
+}
+
+export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draft, "to" | "cc" | "subject" | "body">>) {
+  const draft = await requireEditable(ctx.db, id);
   await ctx.db
     .prepare("UPDATE drafts SET to_addrs = ?, cc_addrs = ?, subject = ?, body = ?, updated_at = ? WHERE id = ?")
     .bind(patch.to ?? draft.to, patch.cc ?? draft.cc, patch.subject ?? draft.subject, patch.body ?? draft.body, Date.now(), id)
@@ -299,7 +326,129 @@ export async function discardDraft(ctx: Ctx, id: number) {
   if (draft.status !== "pending") throw new MailboxError("That draft is no longer waiting for review.");
   await ctx.db.prepare("UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
   await closeDraftUndo(ctx.db, id);
+  await dropAttachments(ctx.db, id);
   await record(ctx, "discard_draft", draft.threadId, { draftId: id }, null);
+}
+
+// ---------- files on a draft ----------
+
+/** The most a draft can carry. Gmail's own limit is 25 MB; a Worker has to hold the whole message to send it. */
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** The most one piece can hold, so that as wrapped base64 it fits in a D1 row (2 MB). */
+export const MAX_CHUNK_BYTES = 1_200_000;
+
+async function attachmentsOf(db: Db, draftIds: number[]): Promise<Map<number, DraftAttachment[]>> {
+  const found = new Map<number, DraftAttachment[]>();
+  // D1 binds at most 100 values a query.
+  for (let i = 0; i < draftIds.length; i += 100) {
+    const ids = draftIds.slice(i, i + 100);
+    const { results } = await db
+      .prepare(
+        `SELECT a.*, (SELECT COALESCE(SUM(c.bytes), 0) FROM draft_attachment_chunks c WHERE c.attachment_id = a.id) AS received
+         FROM draft_attachments a WHERE a.draft_id IN (${ids.map(() => "?").join(",")}) ORDER BY a.id`,
+      )
+      .bind(...ids)
+      .all();
+    for (const r of results) {
+      const file: DraftAttachment = {
+        id: Number(r.id),
+        filename: String(r.filename),
+        mimeType: String(r.mime_type),
+        size: Number(r.size),
+        contentId: r.content_id == null ? null : String(r.content_id),
+        uploaded: Number(r.received) === Number(r.size),
+      };
+      const draftId = Number(r.draft_id);
+      found.set(draftId, [...(found.get(draftId) ?? []), file]);
+    }
+  }
+  return found;
+}
+
+async function dropAttachments(db: Db, draftId: number) {
+  await db.batch([
+    db.prepare("DELETE FROM draft_attachment_chunks WHERE attachment_id IN (SELECT id FROM draft_attachments WHERE draft_id = ?)").bind(draftId),
+    db.prepare("DELETE FROM draft_attachments WHERE draft_id = ?").bind(draftId),
+  ]);
+}
+
+function requireHuman(ctx: Ctx) {
+  if (ctx.actor !== "human") throw new MailboxError("Only you can attach files.", 403);
+}
+
+/** Puts a file on a draft. Its contents follow in pieces, through `addChunk`. */
+export async function addAttachment(
+  ctx: Ctx,
+  draftId: number,
+  file: { filename?: string; mimeType?: string; size?: number; contentId?: string | null },
+): Promise<DraftAttachment> {
+  requireHuman(ctx);
+  const draft = await requireEditable(ctx.db, draftId);
+  const size = Number(file.size);
+  if (!Number.isInteger(size) || size < 0) throw new MailboxError("An attachment needs its size.");
+  if (draft.attachments.reduce((n, a) => n + a.size, size) > MAX_ATTACHMENT_BYTES) {
+    throw new MailboxError("Attachments can add up to 20 MB on one email.", 413);
+  }
+  const filename = file.filename?.trim().slice(0, 255) || "Untitled";
+  const mimeType = file.mimeType?.trim() || "application/octet-stream";
+  const res = await ctx.db
+    .prepare("INSERT INTO draft_attachments (draft_id, filename, mime_type, size, content_id) VALUES (?, ?, ?, ?, ?)")
+    .bind(draftId, filename, mimeType, size, file.contentId || null)
+    .run();
+  return { id: Number(res.meta.last_row_id), filename, mimeType, size, contentId: file.contentId || null, uploaded: size === 0 };
+}
+
+/** Stores one piece of a file, as base64. Sending the same piece again replaces it. */
+export async function addChunk(ctx: Ctx, draftId: number, attachmentId: number, seq: number, base64: string) {
+  requireHuman(ctx);
+  const draft = await requireEditable(ctx.db, draftId);
+  const file = draft.attachments.find((a) => a.id === attachmentId);
+  if (!file) throw new MailboxError("That file is no longer on the draft.", 404);
+  if (!Number.isInteger(seq) || seq < 0) throw new MailboxError("Bad piece number.");
+  if (!base64 || base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new MailboxError("A piece has to be base64.");
+  const bytes = (base64.length / 4) * 3 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
+  if (bytes > MAX_CHUNK_BYTES) throw new MailboxError("That piece is too big.", 413);
+  const others = await ctx.db
+    .prepare("SELECT COALESCE(SUM(bytes), 0) AS n FROM draft_attachment_chunks WHERE attachment_id = ? AND seq != ?")
+    .bind(attachmentId, seq)
+    .first<{ n: number }>();
+  const received = Number(others?.n ?? 0) + bytes;
+  if (received > file.size) throw new MailboxError("The file is bigger than it said it was.");
+  // Padding ends base64, so only the piece that completes the file can have it.
+  if (base64.endsWith("=") && received !== file.size) throw new MailboxError("Only a file's last piece can have padding.");
+  await ctx.db
+    .prepare("INSERT INTO draft_attachment_chunks (attachment_id, seq, bytes, data) VALUES (?, ?, ?, ?) ON CONFLICT (attachment_id, seq) DO UPDATE SET bytes = excluded.bytes, data = excluded.data")
+    .bind(attachmentId, seq, bytes, wrapBase64(base64))
+    .run();
+  return { uploaded: received === file.size };
+}
+
+export async function removeAttachment(ctx: Ctx, draftId: number, attachmentId: number) {
+  requireHuman(ctx);
+  await requireEditable(ctx.db, draftId);
+  await ctx.db.batch([
+    ctx.db.prepare("DELETE FROM draft_attachment_chunks WHERE attachment_id = (SELECT id FROM draft_attachments WHERE id = ? AND draft_id = ?)").bind(attachmentId, draftId),
+    ctx.db.prepare("DELETE FROM draft_attachments WHERE id = ? AND draft_id = ?").bind(attachmentId, draftId),
+  ]);
+}
+
+/** The draft's files with their contents, read a piece at a time so no one query gets too big. */
+async function loadAttachments(db: Db, draft: Draft): Promise<OutgoingAttachment[]> {
+  const out: OutgoingAttachment[] = [];
+  for (const a of draft.attachments) {
+    const chunks: string[] = [];
+    for (let after = -1; ; ) {
+      const piece = await db
+        .prepare("SELECT seq, data FROM draft_attachment_chunks WHERE attachment_id = ? AND seq > ? ORDER BY seq LIMIT 1")
+        .bind(a.id, after)
+        .first<{ seq: number; data: string }>();
+      if (!piece) break;
+      chunks.push(piece.data);
+      after = piece.seq;
+    }
+    out.push({ filename: a.filename, mimeType: a.mimeType, contentId: a.contentId, chunks });
+  }
+  return out;
 }
 
 /** Sends a draft. Only a person can do this; agents can only propose drafts. */
@@ -309,8 +458,14 @@ export async function sendDraft(ctx: Ctx, id: number): Promise<{ messageId: stri
   if (!draft) throw new MailboxError(`No draft with id ${id}`, 404);
   if (draft.status !== "pending") throw new MailboxError("That draft was already sent or discarded.");
   if (!parseAddressList(draft.to).length) throw new MailboxError("The draft has no valid recipient.");
+  const partial = draft.attachments.find((a) => !a.uploaded);
+  if (partial) throw new MailboxError(`"${partial.filename}" didn't finish uploading. Remove it or attach it again, then send.`);
   const account = await getAccount(ctx.db);
   if (!account) throw new MailboxError("No account is connected.", 409);
+  const content: { body: string; html?: string } =
+    draft.forwardOfMessageId && draft.threadId
+      ? forwardBody(draft.body, await requireMessage(ctx.db, draft.threadId, draft.forwardOfMessageId))
+      : { body: draft.body };
   let inReplyTo: string | undefined;
   let references: string | undefined;
   if (draft.threadId && draft.inReplyToMessageId) {
@@ -328,13 +483,15 @@ export async function sendDraft(ctx: Ctx, id: number): Promise<{ messageId: stri
   if (!claim.meta.changes) throw new MailboxError("That draft is already being sent.");
   const tracking = ctx.origin && (await readStatusEnabled(ctx.db)) ? await startTracking(ctx.db, ctx.origin) : null;
   try {
+    const attachments = await loadAttachments(ctx.db, draft);
     const sent = await ctx.provider.send(
-      { from: account.email, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body, inReplyTo, references, pixelUrl: tracking?.pixelUrl },
+      { from: account.email, to: draft.to, cc: draft.cc, subject: draft.subject, ...content, inReplyTo, references, pixelUrl: tracking?.pixelUrl, attachments },
       draft.threadId,
     );
     if (tracking) await attachMessage(ctx.db, tracking.token, sent.messageId);
     await ctx.db.prepare("UPDATE drafts SET sent_message_id = ? WHERE id = ?").bind(sent.messageId, id).run();
     await closeDraftUndo(ctx.db, id);
+    await dropAttachments(ctx.db, id);
     await record(ctx, "send", sent.threadId, { draftId: id, to: draft.to, subject: draft.subject }, null);
     return sent;
   } catch (err) {
