@@ -129,7 +129,7 @@ export interface Split {
   labels: string[];
 }
 
-/** A split as the apps show it, with how many inbox threads it holds. The last tab is always "other". */
+/** A split as the apps show it, with how many inbox threads it holds. The first tab is always "other", shown as Inbox: the mail no split takes. */
 export interface SplitTab extends Split {
   count: number;
   unread: number;
