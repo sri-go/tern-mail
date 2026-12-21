@@ -13,7 +13,7 @@ struct MessageBodyView: View {
             MailHTMLView(html: message.bodyHtml, api: model.api)
                 .clipShape(.rect(cornerRadius: cornerRadius))
         } else {
-            Text(message.displayBody)
+            Text(MailLinkPolicy.linked(message.displayBody))
                 .font(.body)
                 .lineSpacing(3)
                 .textSelection(.enabled)
@@ -140,9 +140,28 @@ final class MailImageLoader: NSObject, WKURLSchemeHandler {
 enum MailLinkPolicy {
     /// Whether a link someone clicked inside an email should open outside Tern. Every other
     /// navigation is cancelled, so the web view only ever shows the email itself.
+    /// Web links and email addresses only: never `javascript:`, `file:`, `data:` or schemes that
+    /// would launch some other app on the sender's say-so.
     static func opensExternally(_ url: URL) -> Bool {
-        // TODO(human)
-        return false
+        switch url.scheme?.lowercased() {
+        case "http", "https": return !(url.host ?? "").isEmpty
+        case "mailto": return true
+        default: return false
+        }
+    }
+
+    /// Plain-text mail with its web links and email addresses made clickable.
+    static func linked(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return result }
+        for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let url = match.url, opensExternally(url),
+                  let range = Range(match.range, in: text),
+                  let lower = AttributedString.Index(range.lowerBound, within: result),
+                  let upper = AttributedString.Index(range.upperBound, within: result) else { continue }
+            result[lower..<upper].link = url
+        }
+        return result
     }
 }
 
