@@ -6,6 +6,7 @@ struct MacCommand: Identifiable {
     let group: String
     let title: String
     var shortcut = ""
+    var icon = "command"
     /// Other words it answers to: "archive" finds Done.
     var keywords: [String] = []
     let run: () -> Void
@@ -51,73 +52,68 @@ struct MacCommandPalette: View {
         let commands = commands()
         let shown = filtered(commands)
         let grouped = text.trimmingCharacters(in: .whitespaces).isEmpty
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.18)
-                .ignoresSafeArea()
-                .onTapGesture { close() }
-            VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.title2.weight(.light))
-                        .foregroundStyle(.secondary)
-                    TextField("Type a command or search…", text: $text)
-                        .textFieldStyle(.plain)
-                        .font(.title2)
-                        .focused($focused)
-                        .onSubmit { run(shown, at: selection) }
-                        .onKeyPress(.downArrow) { move(1, in: shown); return .handled }
-                        .onKeyPress(.upArrow) { move(-1, in: shown); return .handled }
-                        .onKeyPress(.escape) { close(); return .handled }
+        GeometryReader { window in
+            ZStack(alignment: .top) {
+                Color.black.opacity(0.25)
+                    .ignoresSafeArea()
+                    .onTapGesture { close() }
+                VStack(spacing: 0) {
+                    // A title, a hairline, then a tall, quiet field: Superhuman's proportions.
+                    VStack(alignment: .leading, spacing: 0) {
+                        Label("Tern Command", systemImage: "command")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 22)
+                            .padding(.bottom, 18)
+                        Divider()
+                        TextField("Type a command or search…", text: $text)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 24))
+                            .focused($focused)
+                            .onSubmit { run(shown, at: selection) }
+                            .onKeyPress(.downArrow) { move(1, in: shown); return .handled }
+                            .onKeyPress(.upArrow) { move(-1, in: shown); return .handled }
+                            .onKeyPress(.escape) { close(); return .handled }
+                            .padding(.vertical, 34)
+                    }
+                    .padding(.horizontal, 32)
+                    list(shown, grouped: grouped, maxHeight: max(220, window.size.height * 0.85 - 260))
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 18)
-                Divider()
-                list(shown, grouped: grouped)
-                Divider()
-                HStack(spacing: 20) {
-                    Text("↑↓ move")
-                    Text("↩ run")
-                    Text("esc close")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 11)
+                .frame(width: min(760, window.size.width - 80))
+                .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
+                .clipShape(.rect(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.3), radius: 40, y: 16)
+                .padding(.top, window.size.height * 0.08)
             }
-            .frame(width: 640)
-            .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.22), radius: 34, y: 14)
-            .padding(.top, 80)
         }
         .onAppear { focused = true }
         .onChange(of: text) { selection = 0 }
     }
 
-    private func list(_ shown: [MacCommand], grouped: Bool) -> some View {
+    private func list(_ shown: [MacCommand], grouped: Bool, maxHeight: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, command in
                         if grouped && (i == 0 || shown[i - 1].group != command.group) {
                             header(command.group)
-                                .font(.caption.weight(.semibold))
-                                .tracking(0.4)
+                                .font(.system(size: 12, weight: .semibold))
+                                .tracking(0.6)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .padding(.horizontal, 22)
-                                .padding(.top, i == 0 ? 6 : 18)
-                                .padding(.bottom, 6)
+                                .padding(.horizontal, 32)
+                                .padding(.top, i == 0 ? 4 : 20)
+                                .padding(.bottom, 8)
                         }
                         row(command, title: grouped ? command.title : command.flatTitle, selected: i == selection)
                             .id(command.id)
                             .onTapGesture { run(shown, at: i) }
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.bottom, 10)
             }
-            .frame(maxHeight: 460)
+            .frame(maxHeight: maxHeight)
             .fixedSize(horizontal: false, vertical: true)
             .onChange(of: selection) {
                 if shown.indices.contains(selection) { proxy.scrollTo(shown[selection].id) }
@@ -126,21 +122,23 @@ struct MacCommandPalette: View {
     }
 
     private func row(_ command: MacCommand, title: String, selected: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(spacing: 18) {
+            Image(systemName: command.icon)
+                .font(.system(size: 19, weight: .light))
+                .foregroundStyle(.secondary)
+                .frame(width: 26)
             Text(title)
-                .font(.system(size: 14))
+                .font(.system(size: 18))
                 .lineLimit(1)
             Spacer(minLength: 16)
             Text(command.shortcut)
-                .font(.system(size: 12).monospaced())
+                .font(.system(size: 15).monospaced())
                 .tracking(1)
-                .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
+                .foregroundStyle(.secondary)
         }
-        .foregroundStyle(selected ? Color.white : Color.primary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(selected ? Color.accentColor : Color.clear, in: .rect(cornerRadius: 8))
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 15)
+        .background(selected ? Color.primary.opacity(0.09) : Color.clear)
         .contentShape(.rect)
     }
 
@@ -159,7 +157,7 @@ struct MacCommandPalette: View {
             .compactMap { i, c in c.score(q).map { (c, $0, i) } }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.2 < $1.2 }
             .map(\.0)
-        let search = MacCommand(id: "search", group: "Mail", title: "Search mail for “\(q)”", shortcut: "") {
+        let search = MacCommand(id: "search", group: "Mail", title: "Search mail for “\(q)”", shortcut: "", icon: "magnifyingglass") {
             ui.query = q
             ui.runSearch(model: model)
         }
@@ -194,54 +192,54 @@ struct MacCommandPalette: View {
         var list: [MacCommand] = []
         if let t = thread {
             list += [
-                MacCommand(id: "done", group: "This thread", title: t.inInbox ? "Done" : "Move to Inbox", shortcut: "E", keywords: ["archive", "mark done"]) {
+                MacCommand(id: "done", group: "This thread", title: t.inInbox ? "Done" : "Move to Inbox", shortcut: "E", icon: t.inInbox ? "checkmark" : "tray.and.arrow.down", keywords: ["archive", "mark done"]) {
                     ui.done(t, model: model)
                 },
-                MacCommand(id: "star", group: "This thread", title: t.starred ? "Unstar" : "Star", shortcut: "S") {
+                MacCommand(id: "star", group: "This thread", title: t.starred ? "Unstar" : "Star", shortcut: "S", icon: t.starred ? "star.slash" : "star") {
                     ui.toggleStar(t, model: model)
                 },
-                MacCommand(id: "snooze", group: "This thread", title: "Snooze…", shortcut: "H", keywords: ["later", "remind"]) {
+                MacCommand(id: "snooze", group: "This thread", title: "Snooze…", shortcut: "H", icon: "clock", keywords: ["later", "remind"]) {
                     ui.snoozing = t
                 },
-                MacCommand(id: "reply", group: "This thread", title: "Reply", shortcut: "R", keywords: ["respond"]) {
+                MacCommand(id: "reply", group: "This thread", title: "Reply", shortcut: "R", icon: "arrowshape.turn.up.left", keywords: ["respond"]) {
                     ui.reply(t.id, all: false, model: model)
                 },
-                MacCommand(id: "replyAll", group: "This thread", title: "Reply all", shortcut: "A", keywords: ["respond all"]) {
+                MacCommand(id: "replyAll", group: "This thread", title: "Reply all", shortcut: "A", icon: "arrowshape.turn.up.left.2", keywords: ["respond all"]) {
                     ui.reply(t.id, all: true, model: model)
                 },
-                MacCommand(id: "unread", group: "This thread", title: t.unread ? "Mark read" : "Mark unread", shortcut: "U") {
+                MacCommand(id: "unread", group: "This thread", title: t.unread ? "Mark read" : "Mark unread", shortcut: "U", icon: t.unread ? "envelope.open" : "envelope.badge") {
                     ui.act(t.unread ? .read : .unread, on: t, model: model)
                 },
             ]
         }
-        let boxes: [(id: String, name: String)] = [("review", "Review")] + MacUI.mailboxes.map { ($0.id, $0.name) }
+        let boxes: [(id: String, name: String, icon: String)] = [("review", "Review", "text.bubble")] + MacUI.mailboxes
         let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3"]
         for box in boxes {
-            list.append(MacCommand(id: "go:\(box.id)", group: "Go to", title: box.name, shortcut: keys[box.id] ?? "") {
+            list.append(MacCommand(id: "go:\(box.id)", group: "Go to", title: box.name, shortcut: keys[box.id] ?? "", icon: box.icon) {
                 ui.choose(box.id, model: model)
             })
         }
         for label in ui.sortedLabels {
-            list.append(MacCommand(id: "go:label:\(label.id)", group: "Go to", title: label.name, keywords: ["sorted \(label.name)"]) {
+            list.append(MacCommand(id: "go:label:\(label.id)", group: "Go to", title: label.name, icon: "tag", keywords: ["sorted \(label.name)"]) {
                 ui.choose("label:\(label.id)", model: model)
             })
         }
         list += [
-            MacCommand(id: "compose", group: "Mail", title: "New message", shortcut: "⌘N", keywords: ["compose", "write"]) {
+            MacCommand(id: "compose", group: "Mail", title: "New message", shortcut: "⌘N", icon: "square.and.pencil", keywords: ["compose", "write"]) {
                 ui.compose = ComposeContext()
             },
-            MacCommand(id: "sync", group: "Mail", title: "Get new mail", shortcut: "⇧⌘N", keywords: ["refresh", "sync", "check mail"]) {
+            MacCommand(id: "sync", group: "Mail", title: "Get new mail", shortcut: "⇧⌘N", icon: "arrow.clockwise", keywords: ["refresh", "sync", "check mail"]) {
                 Task { await model.syncAndReload() }
             },
-            MacCommand(id: "sidebar", group: "App", title: "Toggle sidebar", shortcut: "⌃⌘S", keywords: ["show sidebar", "hide sidebar"]) {
+            MacCommand(id: "sidebar", group: "App", title: "Toggle sidebar", shortcut: "⌃⌘S", icon: "sidebar.left", keywords: ["show sidebar", "hide sidebar"]) {
                 withAnimation { ui.columns = ui.columns == .all ? .doubleColumn : .all }
             },
-            MacCommand(id: "settings", group: "App", title: "Settings…", shortcut: "⌘,", keywords: ["preferences"]) {
+            MacCommand(id: "settings", group: "App", title: "Settings…", shortcut: "⌘,", icon: "gearshape", keywords: ["preferences"]) {
                 openSettings()
             },
         ]
         if updater.canCheck {
-            list.append(MacCommand(id: "update", group: "App", title: "Check for Updates…", keywords: ["update", "version"]) {
+            list.append(MacCommand(id: "update", group: "App", title: "Check for Updates…", icon: "arrow.down.circle", keywords: ["update", "version"]) {
                 updater.checkForUpdates()
             })
         }
