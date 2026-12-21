@@ -31,9 +31,12 @@ struct MailHTMLView: View {
     /// in at its real size instead of popping in and jumping to its height.
     @State private var height: CGFloat?
     @State private var painted = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        MailWebView(document: MailHTML.document(html), api: api, height: $height, painted: $painted)
+        // In dark mode, mostly-text email turns dark too; designed email keeps its own colors.
+        let dark = scheme == .dark && !MailHTML.isDesigned(html)
+        MailWebView(document: MailHTML.document(html, dark: dark), dark: dark, api: api, height: $height, painted: $painted)
             .frame(maxWidth: .infinity)
             .frame(height: height ?? 80)
             .opacity(painted ? 1 : 0)
@@ -61,20 +64,86 @@ enum MailHTML {
 
     /// The email wrapped in a page whose Content-Security-Policy allows inline styles and images
     /// through Tern's proxy only: no scripts, frames, forms, fonts or direct network requests.
-    static func document(_ html: String) -> String {
+    /// `dark` sets mostly-text email in light text on the app's own dark background, the way
+    /// Apple Mail does; only pass it for email that isn't `isDesigned`.
+    static func document(_ html: String, dark: Bool = false) -> String {
         let csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data: \(imageScheme):; form-action 'none'; base-uri 'none'"
+        let colors = dark ? """
+        html { background: transparent; color: #e4e4e4; }
+        body * { color: inherit !important; background-color: transparent !important; border-color: rgba(255, 255, 255, 0.18) !important; }
+        a, a * { color: #7fb4ff !important; }
+        """ : """
+        html { background: #fff; color: #1f1f1f; }
+        """
         return """
         <meta http-equiv="Content-Security-Policy" content="\(csp)">
-        <meta name="color-scheme" content="light only">
+        <meta name="color-scheme" content="\(dark ? "dark" : "light") only">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
-        html { background: #fff; color: #1f1f1f; }
+        \(colors)
         body { margin: 16px; font: 15px/1.45 -apple-system, system-ui, sans-serif; overflow-wrap: break-word; }
         img { max-width: 100%; height: auto; }
         table { max-width: 100%; }
         pre { white-space: pre-wrap; }
         </style>
         """ + proxyingImages(withoutTrackingPixels(html))
+    }
+
+    /// Whether the sender designed the email's look: background images, or layout (the page,
+    /// tables, cells, blocks, style sheets) painted in colors other than pale ones. Those stay
+    /// light in dark mode, since recoloring them breaks the design. Pale panels, highlighted
+    /// words and button links don't count; everything else can safely go dark.
+    static func isDesigned(_ html: String) -> Bool {
+        if html.range(of: #"background-image\s*:|\sbackground\s*=\s*["']|background\s*:[^;"'}]*url\("#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        // bgcolor only ever sits on the page and on table parts.
+        let found = values(in: html, #"\bbgcolor\s*=\s*["']?([^"'\s>]+)"#)
+            // Inline styles on layout blocks.
+            + values(in: html, #"<(?:body|table|thead|tbody|tr|td|th|div|center|section|header|footer|main)\b[^>]*?\sstyle\s*=\s*(?:"[^"]*?|'[^']*?)\bbackground(?:-color)?\s*:\s*([^;"'!]+)"#)
+            // Style sheets, whose rules may paint anything.
+            + styleSheets(html).flatMap { values(in: $0, #"\bbackground(?:-color)?\s*:\s*([^;}!]+)"#) }
+        return found.contains { !isPale($0) }
+    }
+
+    private static func values(in text: String, _ pattern: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map {
+            ns.substring(with: $0.range(at: 1)).trimmingCharacters(in: .whitespaces).lowercased()
+        }
+    }
+
+    private static func styleSheets(_ html: String) -> [String] {
+        values(in: html, #"<style\b[^>]*>([\s\S]*?)</style>"#)
+    }
+
+    /// White, near-white tints and the like: backgrounds that read as "the page" and can go dark.
+    static func isPale(_ value: String) -> Bool {
+        // The color itself: "rgb(…)" whole, else the first word ("#f5f5f5 url(…)" → "#f5f5f5").
+        let v = value.hasPrefix("rgb") ? String(value.prefix { $0 != ")" }) + ")" : value.split(separator: " ").first.map(String.init) ?? value
+        let neutral: Set = ["transparent", "none", "inherit", "initial", "unset", "currentcolor", "white", "whitesmoke",
+                            "snow", "ghostwhite", "ivory", "floralwhite", "seashell", "linen", "oldlace", "aliceblue",
+                            "azure", "mintcream", "honeydew", "lavenderblush", "beige", "#fff", "#ffffff"]
+        if neutral.contains(v) { return true }
+        guard let (r, g, b) = rgb(v) else { return false }
+        // HSL lightness: pale tints of any hue sit above about 0.85.
+        return (max(r, g, b) + min(r, g, b)) / 2 >= 0.85
+    }
+
+    private static func rgb(_ v: String) -> (Double, Double, Double)? {
+        if v.hasPrefix("#") {
+            var hex = String(v.dropFirst())
+            if hex.count == 3 || hex.count == 4 { hex = hex.prefix(3).map { "\($0)\($0)" }.joined() }
+            guard hex.count >= 6, let n = UInt32(hex.prefix(6), radix: 16) else { return nil }
+            return (Double(n >> 16 & 255) / 255, Double(n >> 8 & 255) / 255, Double(n & 255) / 255)
+        }
+        if v.hasPrefix("rgb") {
+            let parts = v.drop { $0 != "(" }.dropFirst().split(whereSeparator: { ",)/ ".contains($0) }).compactMap { Double($0) }
+            guard parts.count >= 3 else { return nil }
+            return (parts[0] / 255, parts[1] / 255, parts[2] / 255)
+        }
+        return nil
     }
 
     /// Drops 1×1 (or 0×0) images, which exist only to report that you opened the email, and Tern's
@@ -193,6 +262,8 @@ typealias PlatformViewRepresentable = UIViewRepresentable
 /// The WKWebView behind MailHTMLView: no JavaScript, no stored cookies or cache, sized to its content.
 struct MailWebView: PlatformViewRepresentable {
     let document: String
+    /// Whether the page is set dark, so the view's own controls and scrollbars match it.
+    var dark = false
     let api: API
     @Binding var height: CGFloat?
     @Binding var painted: Bool
@@ -208,11 +279,14 @@ struct MailWebView: PlatformViewRepresentable {
         view.navigationDelegate = context.coordinator
         let coordinator = context.coordinator
         view.onWidthChange = { [weak view] in if let view { coordinator.measure(view) } }
-        // Emails' own dark-mode styles assume a dark background; the card is always white.
+        // The page paints its own background: white for designed email, none for email set dark,
+        // which then sits on the card's own color.
         #if os(macOS)
-        view.appearance = NSAppearance(named: .aqua)
+        view.setValue(false, forKey: "drawsBackground")
         #else
-        view.overrideUserInterfaceStyle = .light
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
         view.scrollView.isScrollEnabled = false
         #endif
         return view
@@ -221,6 +295,13 @@ struct MailWebView: PlatformViewRepresentable {
     private func update(_ view: MailWKWebView, context: Context) {
         guard context.coordinator.loaded != document else { return }
         context.coordinator.loaded = document
+        // Emails' own dark-mode styles assume a dark background, so the view only goes dark
+        // when the page does.
+        #if os(macOS)
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        #else
+        view.overrideUserInterfaceStyle = dark ? .dark : .light
+        #endif
         view.loadHTMLString(document, baseURL: nil)
     }
 
