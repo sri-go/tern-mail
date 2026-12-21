@@ -166,7 +166,7 @@ Or run `npm run mac`: it builds a Release copy, quits Tern, replaces `/Applicati
 
 ### Updates
 
-Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed hourly and download updates in the background, then show **Relaunch to update** at the foot of the sidebar, or in the toolbar when the sidebar is hidden. Quitting Tern installs a downloaded update too. **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from your Mac.
+Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed when they open, when you come back to them and every 15 minutes, and download updates in the background, then show **Relaunch to update** at the foot of the sidebar, or in the toolbar when the sidebar is hidden. Quitting Tern installs a downloaded update too. **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from your Mac.
 
 Releases are signed with your Apple Development certificate, so they install on your own Macs; other Macs warn that the app isn't notarized. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
 
