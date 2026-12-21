@@ -180,6 +180,7 @@ struct MacThreadList: View {
         }
         // Give the keys back to the list when ⌘K closes.
         .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
+        .onChange(of: ui.listFocus) { focused = true }
     }
 
     /// On a Mac something is always open: keep the selection on a thread that's in the list.

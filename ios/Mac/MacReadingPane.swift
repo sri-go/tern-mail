@@ -17,6 +17,7 @@ struct MacReadingPane: View {
     var body: some View {
         let summary = ui.summary(threadId, model: model)
         let drafts = model.drafts.filter { $0.threadId == threadId }
+        ScrollViewReader { scroller in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 // The list already knows the subject, so it's up before the thread arrives.
@@ -38,6 +39,11 @@ struct MacReadingPane: View {
                         MacMessageCard(message: message)
                     }
                     .transition(.opacity)
+                    if ui.inlineReply?.threadId == threadId {
+                        MacInlineReply()
+                            .id("reply")
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
                 } else {
@@ -47,6 +53,11 @@ struct MacReadingPane: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(.snappy, value: ui.inlineReply?.threadId)
+        }
+        .onChange(of: ui.replyFocus) {
+            withAnimation(.snappy) { scroller.scrollTo("reply", anchor: .bottom) }
+        }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -212,5 +223,97 @@ struct MacDraftCard: View {
         .padding(16)
         .background(Color.accentColor.opacity(0.07), in: .rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+    }
+}
+
+/// The reply box under a thread: Return (or R, A) opens it, ⌘Return sends, Esc goes back to the list.
+struct MacInlineReply: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+    @FocusState private var focused: Bool
+    @State private var sending = false
+    @State private var error: String?
+
+    private var context: ComposeContext? { ui.inlineReply }
+    private var body_: Binding<String> {
+        Binding(get: { ui.inlineReply?.body ?? "" }, set: { ui.inlineReply?.body = $0 })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(recipients)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            TextEditor(text: body_)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 110, maxHeight: 360)
+                .focused($focused)
+                .onExitCommand { ui.leaveReply() }
+            if let error {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            HStack(spacing: 12) {
+                Button {
+                    send()
+                } label: {
+                    if sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(sending || (context?.to ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                .help("Send (⌘Return)")
+
+                Button(ui.inlineReplyAll ? "Reply to sender only" : "Reply all") {
+                    if let id = context?.threadId { ui.reply(id, all: !ui.inlineReplyAll, model: model) }
+                }
+                .buttonStyle(.borderless)
+
+                Button("Open in window") {
+                    ui.compose = context
+                    ui.inlineReply = nil
+                }
+                .buttonStyle(.borderless)
+
+                Spacer()
+                Text("Esc to go back")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(16)
+        .background(.background, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
+        // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.
+        .task(id: ui.replyFocus) {
+            try? await Task.sleep(for: .milliseconds(60))
+            focused = true
+        }
+    }
+
+    private var recipients: String {
+        guard let context else { return "" }
+        if context.to.isEmpty { return "Reply" }
+        return context.cc.isEmpty ? "To \(context.to)" : "To \(context.to), cc \(context.cc)"
+    }
+
+    private func send() {
+        guard let context else { return }
+        sending = true
+        error = nil
+        Task {
+            do {
+                try await model.send(context)
+                ui.inlineReply = nil
+                ui.listFocus += 1
+            } catch {
+                self.error = error.localizedDescription
+            }
+            sending = false
+        }
     }
 }
