@@ -13,12 +13,18 @@ struct TernMacApp: App {
             MacRootView()
                 .environment(model)
                 .environment(ui)
+                .environmentObject(updater)
                 .frame(minWidth: 960, minHeight: 600)
         }
         .defaultSize(width: 1240, height: 780)
         .commands {
             // View → Show/Hide Sidebar, on ⌃⌘S like Mail and Finder.
             SidebarCommands()
+            CommandGroup(after: .sidebar) {
+                Button("Command Palette…") { ui.paletteOpen.toggle() }
+                    .keyboardShortcut("k")
+                    .disabled(!model.signedIn || ui.compose != nil)
+            }
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater)
             }
