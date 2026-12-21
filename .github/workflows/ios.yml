@@ -38,16 +38,18 @@ jobs:
         with:
           path: ~/Library/Developer/CoreSimulator/Devices/${{ env.UDID }}
           key: ${{ env.SIM_KEY }}
-      - name: Start the simulator while the app builds
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          date; xcrun simctl boot "$UDID"; date
       - name: Build for the simulator
         run: |
           set -o pipefail
           xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Start the simulator
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          ps -Ao pcpu,etime,comm -r | head -12
       - name: Screenshots in the simulator
         if: github.event_name == 'workflow_dispatch'
         run: |
