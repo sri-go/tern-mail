@@ -14,7 +14,7 @@
     }
   ],
   "triggers": {
-    // Sync Gmail and wake snoozed threads every two minutes.
+    // Sync Gmail, send scheduled mail and wake snoozed threads every two minutes.
     "crons": ["*/2 * * * *"]
   },
   "vars": {

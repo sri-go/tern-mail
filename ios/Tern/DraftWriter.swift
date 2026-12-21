@@ -222,8 +222,8 @@ final class DraftWriter: Identifiable {
 
     // ---------- sending ----------
 
-    /// Sends it. Returns whether it went, so the composer can close; if not, `error` says why.
-    func send() async -> Bool {
+    /// Sends it, now or at `at`. Returns whether it's on its way, so the composer can close; if not, `error` says why.
+    func send(at: Date? = nil) async -> Bool {
         guard canSend else { return false }
         sending = true
         error = nil
@@ -234,9 +234,8 @@ final class DraftWriter: Identifiable {
             try await save()
             if fields != saved { try await save() }
             guard let draftId else { return false }
-            try await model.api.sendDraft(draftId)
+            try await model.sendDraft(draftId, at: at)
             finished = true
-            model.sentDraft(draftId)
             return true
         } catch {
             self.error = error.localizedDescription

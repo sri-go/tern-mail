@@ -12,8 +12,10 @@ struct Toast: Identifiable, Equatable {
     var pending = false
     /// Undo was asked for while pending; it runs as soon as the ids arrive.
     var undoAsked = false
+    /// The message this bar is about, while the server holds it. Undo stops the send and opens it again.
+    var heldDraft: Int?
 
-    var canUndo: Bool { pending || !actionIds.isEmpty }
+    var canUndo: Bool { pending || !actionIds.isEmpty || heldDraft != nil }
 }
 
 @Observable
@@ -43,6 +45,11 @@ final class AppModel {
     private static let detailLimit = 150
     var loading = false
     var drafts: [Draft] = []
+    /// Messages the server is holding, for Undo Send or until their Send Later time.
+    var scheduled: [Draft] = []
+    /// A message just taken back, for the window to open in the composer.
+    var reopened: ComposeContext?
+    var undoSend: UndoSendSetting?
     var agentActions: [ActionRecord] = []
     var toast: Toast?
     var lastError: String?
@@ -91,6 +98,8 @@ final class AppModel {
         sections = []
         splits = []
         drafts = []
+        scheduled = []
+        reopened = nil
         agentActions = []
     }
 
@@ -351,19 +360,26 @@ final class AppModel {
     /// Undo on the bar, or Z: now if the ids are in, else as soon as they arrive.
     func undoToast() async {
         guard let t = toast else { return }
-        if !t.actionIds.isEmpty {
+        if let held = t.heldDraft {
+            await takeBack(held)
+        } else if !t.actionIds.isEmpty {
             await undo(t.actionIds)
         } else if t.pending {
             toast?.undoAsked = true
         }
     }
 
+    /// Shows the bar for a message the server is holding, with Undo for as long as it's up.
+    func show(_ text: String, heldDraft: Int, seconds: Double) {
+        show(text, actionIds: [], heldDraft: heldDraft, seconds: seconds)
+    }
+
     @discardableResult
-    func show(_ text: String, actionIds: [Int], pending: Bool = false) -> UUID {
-        let t = Toast(text: text, actionIds: actionIds, pending: pending)
+    func show(_ text: String, actionIds: [Int], pending: Bool = false, heldDraft: Int? = nil, seconds: Double = 5) -> UUID {
+        let t = Toast(text: text, actionIds: actionIds, pending: pending, heldDraft: heldDraft)
         withAnimation(.snappy) { toast = t }
         Task {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(seconds))
             // An Undo waiting on the server keeps the bar until it's done.
             if toast?.id == t.id, toast?.undoAsked != true { withAnimation(.snappy) { toast = nil } }
         }
@@ -409,7 +425,9 @@ final class AppModel {
         await guarded {
             async let d = api.drafts()
             async let a = api.actions(actor: "agent")
-            let (ds, acts) = try await (d, a)
+            async let held = api.scheduledDrafts()
+            let (ds, acts, later) = try await (d, a, held)
+            scheduled = later
             drafts = ds
             agentActions = acts
         }
@@ -429,22 +447,6 @@ final class AppModel {
         } else {
             drafts.insert(draft, at: 0)
             await absorbOwnChange()
-        }
-    }
-
-    /// Sends a draft as it stands, from the Send button on its card. Composers send through
-    /// DraftWriter; between them, these are the only ways mail leaves Tern.
-    func send(_ draft: Draft) async throws {
-        try await api.sendDraft(draft.id)
-        sentDraft(draft.id)
-    }
-
-    func sentDraft(_ id: Int) {
-        withAnimation(.snappy) { drafts.removeAll { $0.id == id } }
-        show("Sent", actionId: nil)
-        Task {
-            await loadReview()
-            await reloadThreads()
         }
     }
 
@@ -475,6 +477,7 @@ final class AppModel {
     func loadSorter() async {
         sorter = await guarded { try await api.sorter() }
         readStatusOn = await guarded { try await api.readStatus() }
+        undoSend = await guarded { try await api.undoSend() }
     }
 
     /// Whether sent mail carries the read-status image. Nil until settings load.

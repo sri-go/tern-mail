@@ -80,6 +80,11 @@ struct MailView: View {
                 SettingsView()
             }
         }
+        .onChange(of: model.reopened?.draftId) {
+            guard let taken = model.reopened else { return }
+            model.reopened = nil
+            compose = DraftWriter(taken, model: model)
+        }
         .task {
             switch debugStartScreen() {
             case "review": reviewing = true

@@ -78,6 +78,13 @@ struct MacSettingsView: View {
             }
             .disabled(model.readStatusOn == nil)
 
+            Section {
+                UndoSendPicker()
+            } footer: {
+                Text("How long Tern holds a message after you press Send, so you can take it back.")
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Connect an agent") {
                 LabeledContent("Endpoint") {
                     Text(model.serverURL + "/mcp")

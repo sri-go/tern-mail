@@ -125,6 +125,10 @@ struct Draft: Codable, Identifiable, Hashable {
     var body: String
     var reason: String
     var status: String
+    /// Set while the server holds a message you've sent: when it goes out.
+    var sendAt: Double?
+    /// Why the last attempt to send it didn't work.
+    var sendError: String?
     var forwardOfMessageId: String?
     var attachments: [DraftAttachment]?
 
@@ -156,6 +160,8 @@ struct ActionRecord: Codable, Identifiable, Hashable {
         case "unsnooze": "Unsnoozed"
         case "draft": "Drafted a reply"
         case "discard_draft": "Discarded a draft"
+        case "schedule_send": "Scheduled a send"
+        case "send_failed": "Couldn't send"
         case "send": "Sent"
         default: kind.capitalized
         }
@@ -185,6 +191,19 @@ struct ActResult: Codable {
     var actionId: Int?
     var changed: Bool
     var thread: ThreadSummary?
+}
+
+/// What sending answers. With `sendAt` set the server is holding the message until then.
+struct SendResult: Codable {
+    var actionId: Int?
+    var sendAt: Double?
+    /// How many seconds Undo Send holds it. Nil when it went out at once or was scheduled.
+    var undoSeconds: Int?
+}
+
+struct UndoSendSetting: Codable, Equatable {
+    var seconds: Int
+    var choices: [Int]
 }
 
 struct ReplyInfo: Codable {
