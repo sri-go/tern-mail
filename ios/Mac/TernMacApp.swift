@@ -32,7 +32,7 @@ struct TernMacApp: App {
                 CheckForUpdatesButton(updater: updater, ui: ui)
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Message") { ui.compose = ComposeContext() }
+                Button("New Message") { ui.write(model: model) }
                     .keyboardShortcut("n")
                     .disabled(!model.signedIn)
             }
@@ -76,6 +76,7 @@ struct MacRootView: View {
                     .task {
                         await model.refreshAll()
                         await model.loadReview()
+                        debugOpenThread(model, ui)
                     }
                     .task { await model.followChanges() }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
