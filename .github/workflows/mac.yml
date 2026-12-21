@@ -83,59 +83,6 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
-      - name: TEMP typing test
-        run: |
-          cat > /tmp/keys.swift <<'EOF'
-          import CoreGraphics
-          import Foundation
-          let codes: [Character: CGKeyCode] = ["a":0,"s":1,"d":2,"f":3,"h":4,"g":5,"z":6,"x":7,"c":8,"v":9,"b":11,"q":12,"w":13,"e":14,"r":15,"y":16,"t":17,"1":18,"2":19,"o":31,"u":32,"i":34,"p":35,"l":37,"j":38,"k":40,"n":45,"m":46,".":47,"-":27," ":49, ",":43]
-          let named: [String: CGKeyCode] = ["return":36,"tab":48,"esc":53,"down":125,"up":126,"delete":51,"left":123]
-          func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
-            for down in [true, false] {
-              let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)!
-              e.flags = flags
-              e.post(tap: .cghidEventTap)
-              usleep(30000)
-            }
-          }
-          for arg in CommandLine.arguments.dropFirst() {
-            if arg.hasPrefix("cmd+") { press(codes[arg.last!]!, .maskCommand) }
-            else if arg.hasPrefix("shift+") { press(named[String(arg.dropFirst(6))]!, .maskShift) }
-            else if let k = named[arg] { press(k) }
-            else { for c in arg { press(codes[c]!) } }
-            usleep(250000)
-          }
-          EOF
-          swiftc -o /tmp/keys /tmp/keys.swift
-          security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
-          "$APP" -serverURL http://localhost:8787 -demoSignIn YES > app.log 2>&1 &
-          PID=$!
-          sleep 14
-          osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $PID) to true" || true
-          sleep 2
-          snap() { screencapture -x "/tmp/t-$1.png"; sips -s format jpeg -s formatOptions 60 -Z 1400 "/tmp/t-$1.png" --out "/tmp/t-$1.jpg" >/dev/null; echo "SHOT-BEGIN t-$1"; base64 -i "/tmp/t-$1.jpg" | tr -d '\n'; echo; echo "SHOT-END"; }
-          row() { npx wrangler d1 execute tern --local --json --command "SELECT id, to_addrs, cc_addrs, bcc_addrs, subject, body, marks, status FROM drafts ORDER BY id DESC LIMIT 1" | tr -d '\n'; echo; }
-          /tmp/keys cmd+n; sleep 2
-          /tmp/keys le; sleep 1; snap 1-dropdown
-          /tmp/keys esc; sleep 1; snap 2-after-esc
-          /tmp/keys o; sleep 1; /tmp/keys return ma down up tab; sleep 1; snap 3-two-people
-          /tmp/keys tab tab "hello there" tab; sleep 1
-          /tmp/keys "one " cmd+b "bold" cmd+b " two" return "- item" return "next" return return "1. first" return "second"; sleep 2; snap 4-body
-          row
-          /tmp/keys cmd+z cmd+z; sleep 2; snap 5-undo
-          row
-          /tmp/keys esc; sleep 2; snap 6-closed
-          # The reply box: bold must not touch the sidebar.
-          /tmp/keys down down return; sleep 3
-          /tmp/keys cmd+b "yes" cmd+b " please"; sleep 3; snap 7-reply
-          row
-          /tmp/keys shift+left shift+left cmd+k; sleep 1; snap 8-link
-          /tmp/keys "example.com" return; sleep 3; snap 9-linked
-          row
-          /tmp/keys esc cmd+,; sleep 3; snap 10-settings
-          kill $PID || true
-          tail -20 app.log
       - name: Finish the app to download
         run: |
           while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
