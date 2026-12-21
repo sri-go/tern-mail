@@ -341,7 +341,10 @@ final class AppModel {
         await perform({ _ in action }, on: [thread], bar: bar)
     }
 
-    /// Changes several threads in one movement on screen, then one by one on the server. `bar` is
+    /// How many changes go to the server at once. Kept low: Gmail limits how fast one account can change.
+    private static let batch = 4
+
+    /// Changes several threads in one movement on screen, then a few at a time on the server. `bar` is
     /// the undo bar already up for them, which gets their ids once the server has answered.
     func perform(_ action: (ThreadSummary) -> ThreadAction, on list: [ThreadSummary], bar: UUID?) async {
         var next = threads
@@ -368,18 +371,36 @@ final class AppModel {
         var ids: [Int] = []
         var failed: (rows: [ChangedRow], error: any Error)?
         let box = listMailbox
-        for change in changes {
-            let id = change.row.thread.id
-            do {
-                let result = try await api.act(id, change.action)
-                if let actionId = result.actionId { ids.append(actionId) }
-                // Not if it was undone or changed again meanwhile: the screen is ahead of this answer.
-                if settle(id, change.seq), let updated = result.thread,
-                   let i = threads.firstIndex(where: { $0.id == id }), threads[i] != updated {
-                    threads[i] = updated
+        let api = self.api
+        // The first goes alone: the first snooze ever also makes the snooze label, once.
+        var sent = 0
+        while sent < changes.count {
+            let batch = changes[sent..<min(sent + (sent == 0 ? 1 : Self.batch), changes.count)]
+            sent = batch.endIndex
+            let answers = await withTaskGroup(of: (Int, Result<ActResult, any Error>).self) { group in
+                for (i, change) in zip(batch.indices, batch) {
+                    let id = change.row.thread.id, action = change.action
+                    group.addTask {
+                        do { return (i, .success(try await api.act(id, action))) } catch { return (i, .failure(error)) }
+                    }
                 }
-            } catch {
-                failed = ((failed?.rows ?? []) + (settle(id, change.seq) ? [change.row] : []), error)
+                var answers: [(Int, Result<ActResult, any Error>)] = []
+                for await answer in group { answers.append(answer) }
+                return answers
+            }
+            for (i, answer) in answers {
+                let change = changes[i], id = change.row.thread.id
+                switch answer {
+                case .success(let result):
+                    if let actionId = result.actionId { ids.append(actionId) }
+                    // Not if it was undone or changed again meanwhile: the screen is ahead of this answer.
+                    if settle(id, change.seq), let updated = result.thread,
+                       let i = threads.firstIndex(where: { $0.id == id }), threads[i] != updated {
+                        threads[i] = updated
+                    }
+                case .failure(let error):
+                    failed = ((failed?.rows ?? []) + (settle(id, change.seq) ? [change.row] : []), error)
+                }
             }
         }
         if let failed {
@@ -440,13 +461,21 @@ final class AppModel {
         await undo([actionId])
     }
 
-    /// Reverses several changes, newest first, then reloads once.
+    /// Reverses several changes, then reloads once.
     func undo(_ actionIds: [Int]) async {
         withAnimation(Motion.bar) { toast = nil }
         guard !actionIds.isEmpty else { return }
         var undone = false
-        for id in actionIds.reversed() {
-            if await guarded({ try await api.undo(id) }) != nil { undone = true }
+        let api = self.api
+        // One bar's changes are each to a different thread, so a few can go at once.
+        let ids = Array(actionIds.reversed())
+        for start in stride(from: 0, to: ids.count, by: Self.batch) {
+            await withTaskGroup(of: Bool.self) { group in
+                for id in ids[start..<min(start + Self.batch, ids.count)] {
+                    group.addTask { await self.guarded({ try await api.undo(id) }) != nil }
+                }
+                for await ok in group where ok { undone = true }
+            }
         }
         guard signedIn else { return }
         if !undone { showProblem("Couldn't undo that") }
@@ -506,10 +535,12 @@ final class AppModel {
         withAnimation(Motion.bar) { toast = t }
         Task {
             try? await Task.sleep(for: .seconds(seconds))
-            // A held message goes out on time whatever the pointer does, so its bar does too.
-            while holdingToast, heldDraft == nil, toast?.id == t.id { try? await Task.sleep(for: .seconds(1)) }
-            // An Undo waiting on the server keeps the bar until it's done.
-            if toast?.id == t.id, toast?.undoAsked != true { withAnimation(Motion.bar) { toast = nil } }
+            // A held message goes out on time whatever the pointer does, so its bar does too. A long
+            // change, or an Undo waiting on the server, keeps the bar until it's done.
+            while toast?.id == t.id, toast?.pending == true || (holdingToast && heldDraft == nil) {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            if toast?.id == t.id { withAnimation(Motion.bar) { toast = nil } }
         }
         return t.id
     }

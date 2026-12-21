@@ -205,12 +205,36 @@ struct MacCommandPalette: View {
     // ---------- the commands ----------
 
     private var thread: ThreadSummary? {
-        guard ui.sidebar != "review", let id = ui.selectedThread else { return nil }
+        guard ui.sidebar != "review", !ui.picking, let id = ui.selectedThread else { return nil }
         return ui.summary(id, model: model)
     }
 
     private func commands() -> [MacCommand] {
         var list: [MacCommand] = []
+        let chosen = ui.pickedThreads(model)
+        if !chosen.isEmpty {
+            let inInbox = chosen.contains(where: \.inInbox)
+            let starred = chosen.allSatisfy(\.starred)
+            let unread = chosen.contains(where: \.unread)
+            let group = "\(chosen.count) selected"
+            list += [
+                MacCommand(id: "done", group: group, title: inInbox ? "Done" : "Move to Inbox", shortcut: "E", icon: inInbox ? "checkmark" : "tray.and.arrow.down", keywords: ["archive", "mark done"]) {
+                    ui.done(chosen, model: model)
+                },
+                MacCommand(id: "star", group: group, title: starred ? "Unstar" : "Star", shortcut: "S", icon: starred ? "star.slash" : "star") {
+                    ui.toggleStar(chosen, model: model)
+                },
+                MacCommand(id: "snooze", group: group, title: "Snooze…", shortcut: "H", icon: "clock", keywords: ["later", "remind"]) {
+                    ui.snoozing = chosen[0]
+                },
+                MacCommand(id: "unread", group: group, title: unread ? "Mark read" : "Mark unread", shortcut: "U", icon: unread ? "envelope.open" : "envelope.badge") {
+                    ui.toggleRead(chosen, model: model)
+                },
+                MacCommand(id: "clear", group: group, title: "Clear selection", shortcut: "Esc", icon: "xmark", keywords: ["deselect", "unselect"]) {
+                    ui.picked = []
+                },
+            ]
+        }
         if let t = thread {
             list += [
                 MacCommand(id: "done", group: "This thread", title: t.inInbox ? "Done" : "Move to Inbox", shortcut: "E", icon: t.inInbox ? "checkmark" : "tray.and.arrow.down", keywords: ["archive", "mark done"]) {
@@ -234,7 +258,15 @@ struct MacCommandPalette: View {
                 MacCommand(id: "unread", group: "This thread", title: t.unread ? "Mark read" : "Mark unread", shortcut: "U", icon: t.unread ? "envelope.open" : "envelope.badge") {
                     ui.act(t.unread ? .read : .unread, on: t, model: model)
                 },
+                MacCommand(id: "select", group: "This thread", title: "Select", shortcut: "X", icon: "checkmark.circle", keywords: ["multiple", "multi select"]) {
+                    ui.togglePick(model: model)
+                },
             ]
+        }
+        if ui.sidebar != "review", !ui.visible(model).isEmpty {
+            list.append(MacCommand(id: "selectAll", group: "Mail", title: "Select all", shortcut: "⌘A", icon: "checklist", keywords: ["multiple"]) {
+                ui.pickAll(model: model)
+            })
         }
         let boxes: [(id: String, name: String, icon: String)] = [("review", "Review", "text.bubble")] + MacUI.mailboxes
         let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3"]
