@@ -65,7 +65,7 @@ struct ToastView: View {
             .glassEffect(.regular.interactive(), in: .capsule)
             .padding(.bottom, 84)
             .padding(.horizontal, 24)
-            .transition(Motion.bar(reduced: reduceMotion))
+            .transition(Motion.barTransition(reduced: reduceMotion))
         }
     }
 }

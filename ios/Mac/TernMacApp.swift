@@ -139,7 +139,7 @@ struct MacToast: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
             .padding(20)
-            .transition(Motion.bar(reduced: reduceMotion))
+            .transition(Motion.barTransition(reduced: reduceMotion))
         }
     }
 }

@@ -23,7 +23,7 @@ enum Motion {
     static var bar: Animation { reduced ? fade : .smooth(duration: 0.3) }
 
     /// How the undo bar comes and goes: up from the edge, or only fading under Reduce Motion.
-    static func bar(reduced: Bool) -> AnyTransition {
+    static func barTransition(reduced: Bool) -> AnyTransition {
         reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
 
