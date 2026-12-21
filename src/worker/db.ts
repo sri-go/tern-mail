@@ -1,5 +1,6 @@
 import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
+import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./sorter";
 import { getSplits, splitWhere } from "./splits";
 
@@ -54,6 +55,7 @@ export function rowToMessage(r: Row): Message {
     fromEmail: String(r.from_email ?? ""),
     to: String(r.to_addrs ?? ""),
     cc: String(r.cc_addrs ?? ""),
+    bcc: String(r.bcc_addrs ?? ""),
     replyTo: String(r.reply_to ?? ""),
     subject: String(r.subject ?? ""),
     date: Number(r.date ?? 0),
@@ -82,6 +84,7 @@ export function rowToAction(r: Row): ActionRecord {
 }
 
 export function rowToDraft(r: Row, attachments: DraftAttachment[] = []): Draft {
+  const body = String(r.body ?? "");
   return {
     id: Number(r.id),
     createdAt: Number(r.created_at),
@@ -92,8 +95,11 @@ export function rowToDraft(r: Row, attachments: DraftAttachment[] = []): Draft {
     inReplyToMessageId: r.in_reply_to_message_id == null ? null : String(r.in_reply_to_message_id),
     to: String(r.to_addrs ?? ""),
     cc: String(r.cc_addrs ?? ""),
+    bcc: String(r.bcc_addrs ?? ""),
     subject: String(r.subject ?? ""),
-    body: String(r.body ?? ""),
+    body,
+    marks: cleanMarks(body, json<unknown>(r.marks, [])),
+    signature: Boolean(r.signature ?? 1),
     reason: String(r.reason ?? ""),
     status: r.status as Draft["status"],
     forwardOfMessageId: r.forward_message_id == null ? null : String(r.forward_message_id),
@@ -229,8 +235,8 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
     ...sorted.map((m) =>
       db
         .prepare(
-          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments, bcc_addrs)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           m.id,
@@ -249,6 +255,7 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
           m.referencesHeader,
           JSON.stringify(m.labelIds),
           JSON.stringify(m.attachments),
+          m.bcc,
         ),
     ),
   ];

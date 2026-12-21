@@ -31,6 +31,27 @@ export interface Attachment {
   inline: boolean;
 }
 
+/** A stretch of text that is bold, a link and so on. Positions count UTF-16 units, as both JavaScript and the apps do. */
+export interface Mark {
+  start: number;
+  end: number;
+  style: "bold" | "italic" | "underline" | "strike" | "link";
+  /** Where a link goes. */
+  href?: string;
+}
+
+/** Plain text with its formatting kept beside it. */
+export interface RichText {
+  text: string;
+  marks: Mark[];
+}
+
+/** Someone to complete an address with. */
+export interface Contact {
+  name: string;
+  email: string;
+}
+
 /** A file on a draft that hasn't been sent. */
 export interface DraftAttachment {
   id: number;
@@ -49,6 +70,8 @@ export interface Message {
   fromEmail: string;
   to: string;
   cc: string;
+  /** Only on your own sent mail: Gmail doesn't tell anyone else. */
+  bcc: string;
   replyTo: string;
   subject: string;
   date: number;
@@ -119,8 +142,13 @@ export interface Draft {
   inReplyToMessageId: string | null;
   to: string;
   cc: string;
+  bcc: string;
   subject: string;
   body: string;
+  /** The body's formatting. */
+  marks: Mark[];
+  /** Whether your signature goes below it when it's sent. */
+  signature: boolean;
   reason: string;
   status: "pending" | "sent" | "discarded";
   /** The email this draft forwards. Its text and header go below the body when it is sent. */

@@ -13,6 +13,8 @@ import {
 import { GmailError } from "./gmail";
 import type { OutgoingAttachment } from "./mime";
 import { forwardBody, parseAddressList, formatAddress, replySubject, wrapBase64 } from "./mime";
+import { cleanMarks, isRich, richTextToHtml } from "./richtext";
+import { getSignature } from "./signature";
 import type { MailProvider } from "./provider";
 import { attachMessage, readStatusEnabled, startTracking, stopTracking } from "./readstatus";
 
@@ -239,8 +241,11 @@ export interface DraftInput {
   threadId?: string | null;
   to?: string;
   cc?: string;
+  bcc?: string;
   subject?: string;
   body: string;
+  marks?: unknown;
+  signature?: boolean;
   replyAll?: boolean;
   /** The id of an email in the thread to pass on below the body. */
   forwardOf?: string | null;
@@ -297,12 +302,19 @@ export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
     }
   }
   if (!typing && !parseAddressList(to).length) throw new MailboxError("A draft needs at least one recipient.");
+  // Agents can't add hidden recipients.
+  const bcc = typing ? (input.bcc ?? "") : "";
+  const body = input.body ?? "";
   const t = Date.now();
   const res = await ctx.db
     .prepare(
-      "INSERT INTO drafts (created_at, updated_at, created_by, thread_id, in_reply_to_message_id, to_addrs, cc_addrs, subject, body, reason, forward_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO drafts (created_at, updated_at, created_by, thread_id, in_reply_to_message_id, to_addrs, cc_addrs, bcc_addrs, subject, body, marks, signature, reason, forward_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(t, t, ctx.actor, input.threadId ?? null, inReplyTo, to, cc, subject, input.body ?? "", (ctx.reason ?? "").slice(0, 500), input.forwardOf ?? null)
+    .bind(
+      t, t, ctx.actor, input.threadId ?? null, inReplyTo, to, cc, bcc, subject, body,
+      JSON.stringify(cleanMarks(body, input.marks)), input.signature === false ? 0 : 1,
+      (ctx.reason ?? "").slice(0, 500), input.forwardOf ?? null,
+    )
     .run();
   const draftId = Number(res.meta.last_row_id);
   await record(ctx, "draft", input.threadId ?? null, { draftId, to, subject }, { type: "discard_draft", draftId });
@@ -323,13 +335,19 @@ async function requireMessage(db: Db, threadId: string, messageId: string) {
   return message;
 }
 
-export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draft, "to" | "cc" | "subject" | "body">>) {
+export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draft, "to" | "cc" | "bcc" | "subject" | "body" | "signature">> & { marks?: unknown }) {
   const draft = await requireEditable(ctx.db, id);
+  const body = patch.body ?? draft.body;
+  // An app from before rich text changes the words without the marks, which would then sit on the wrong ones.
+  const marks = patch.marks !== undefined ? cleanMarks(body, patch.marks) : body === draft.body ? draft.marks : [];
   const res = await ctx.db
     .prepare(
-      "UPDATE drafts SET to_addrs = ?, cc_addrs = ?, subject = ?, body = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NULL",
+      "UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, subject = ?, body = ?, marks = ?, signature = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NULL",
     )
-    .bind(patch.to ?? draft.to, patch.cc ?? draft.cc, patch.subject ?? draft.subject, patch.body ?? draft.body, Date.now(), id)
+    .bind(
+      patch.to ?? draft.to, patch.cc ?? draft.cc, patch.bcc ?? draft.bcc, patch.subject ?? draft.subject, body,
+      JSON.stringify(marks), (patch.signature ?? draft.signature) ? 1 : 0, Date.now(), id,
+    )
     .run();
   if (!res.meta.changes) throw new MailboxError("That message is scheduled to send. Cancel the send to change it.", 409);
   return (await getDraft(ctx.db, id))!;
@@ -490,6 +508,9 @@ function requireSender(ctx: Ctx) {
   if (ctx.actor !== "human") throw new MailboxError("Only you can send mail. Agents can draft it for your review.", 403);
 }
 
+/** Anyone it goes to: a message can be all Bcc. */
+const hasRecipient = (draft: Draft) => [draft.to, draft.cc, draft.bcc].some((list) => parseAddressList(list).length > 0);
+
 function requireUploaded(draft: Draft) {
   const partial = draft.attachments.find((a) => !a.uploaded);
   if (partial) throw new MailboxError(`"${partial.filename}" didn't finish uploading. Remove it or attach it again, then send.`);
@@ -499,7 +520,7 @@ async function requireSendable(db: Db, id: number): Promise<Draft> {
   const draft = await getDraft(db, id);
   if (!draft) throw new MailboxError(`No draft with id ${id}`, 404);
   if (draft.status !== "pending") throw new MailboxError("That draft was already sent or discarded.");
-  if (!parseAddressList(draft.to).length) throw new MailboxError("The draft has no valid recipient.");
+  if (!hasRecipient(draft)) throw new MailboxError("The draft has no valid recipient.");
   requireUploaded(draft);
   return draft;
 }
@@ -567,6 +588,24 @@ function sendErrorText(err: unknown): string {
   return refused ? `Not sent. ${(err as Error).message}`.slice(0, 500) : MAYBE_SENT;
 }
 
+/** What goes out: the person's words, their signature, then the email being forwarded, if any. */
+async function outgoingBody(db: Db, draft: Draft): Promise<{ body: string; html?: string }> {
+  const written = { text: draft.body, marks: draft.marks };
+  const signature = draft.signature ? await getSignature(db) : null;
+  let body = written.text;
+  let html = richTextToHtml(written);
+  if (signature?.text) {
+    // Without the blank lines at the end of what was written, so the gap is always the same.
+    const text = body.trimEnd();
+    body = text ? `${text}\n\n${signature.text}` : signature.text;
+    html = `${text ? `${richTextToHtml({ text, marks: written.marks })}<br>` : ""}${richTextToHtml(signature)}`;
+  }
+  if (draft.forwardOfMessageId && draft.threadId) {
+    return forwardBody(body, html, await requireMessage(db, draft.threadId, draft.forwardOfMessageId));
+  }
+  return isRich(written) || (signature && isRich(signature)) ? { body, html } : { body };
+}
+
 /**
  * Hands one draft to Gmail. The draft is claimed first, so however many runs try at once only one
  * sends it; the others get null. With `dueBy`, only a draft that is due by then is claimed, so one
@@ -583,14 +622,11 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
   let tracking: Awaited<ReturnType<typeof startTracking>> | null = null;
   let sent: { messageId: string; threadId: string };
   try {
-    if (!parseAddressList(draft.to).length) throw new MailboxError("The draft has no valid recipient.");
+    if (!hasRecipient(draft)) throw new MailboxError("The draft has no valid recipient.");
     requireUploaded(draft);
     const account = await getAccount(ctx.db);
     if (!account) throw new MailboxError("No account is connected.", 409);
-    const content: { body: string; html?: string } =
-      draft.forwardOfMessageId && draft.threadId
-        ? forwardBody(draft.body, await requireMessage(ctx.db, draft.threadId, draft.forwardOfMessageId))
-        : { body: draft.body };
+    const content = await outgoingBody(ctx.db, draft);
     let inReplyTo: string | undefined;
     let references: string | undefined;
     if (draft.threadId && draft.inReplyToMessageId) {
@@ -603,7 +639,7 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
     const attachments = await loadAttachments(ctx.db, draft);
     tracking = ctx.origin && (await readStatusEnabled(ctx.db)) ? await startTracking(ctx.db, ctx.origin) : null;
     sent = await ctx.provider.send(
-      { from: account.email, to: draft.to, cc: draft.cc, subject: draft.subject, ...content, inReplyTo, references, pixelUrl: tracking?.pixelUrl, attachments },
+      { from: account.email, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, ...content, inReplyTo, references, pixelUrl: tracking?.pixelUrl, attachments },
       draft.threadId,
     );
   } catch (err) {

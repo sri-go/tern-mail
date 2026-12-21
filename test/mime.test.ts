@@ -75,7 +75,7 @@ describe("buildRawMessage", () => {
     expect(text).toContain("Content-Type: multipart/alternative; boundary=");
     const parts = text.split(/\r\n--tern-[^\r]+/).slice(1, 3).map((p) => atob(p.split("\r\n\r\n")[1]!.replace(/\r\n/g, "")));
     expect(parts[0]).toBe("1 < 2\r\nBye");
-    expect(parts[1]).toContain("1 &lt; 2\r\nBye</div>");
+    expect(parts[1]).toContain("<div>1 &lt; 2</div><div>Bye</div>");
     expect(parts[1]).toContain('<img src="https://tern.test/t/abc.gif"');
   });
 });

@@ -1,6 +1,7 @@
 // Reading Gmail's message format and writing outgoing mail.
 
 import type { Attachment, Message } from "../shared/types";
+import { escapeHtml, richTextToHtml } from "./richtext";
 
 export interface GmailHeader {
   name: string;
@@ -33,6 +34,7 @@ export interface ParsedMessage {
   fromEmail: string;
   to: string;
   cc: string;
+  bcc: string;
   replyTo: string;
   subject: string;
   date: number;
@@ -88,7 +90,7 @@ function decodeBytes(bytes: Uint8Array, charset: string | undefined): string {
 
 // ---------- addresses ----------
 
-/** Splits an address list on commas that are outside quotes and angle brackets. */
+/** Splits an address list on commas, semicolons and line breaks that are outside quotes and angle brackets. */
 export function splitAddressList(value: string): string[] {
   const out: string[] = [];
   let current = "";
@@ -98,9 +100,10 @@ export function splitAddressList(value: string): string[] {
     if (ch === '"') inQuotes = !inQuotes;
     else if (ch === "<" && !inQuotes) inAngle = true;
     else if (ch === ">" && !inQuotes) inAngle = false;
-    if (ch === "," && !inQuotes && !inAngle) {
+    if (/[\r\n]/.test(ch) || (/[,;]/.test(ch) && !inQuotes && !inAngle)) {
       if (current.trim()) out.push(current.trim());
       current = "";
+      inQuotes = inAngle = false;
     } else {
       current += ch;
     }
@@ -204,6 +207,7 @@ export function parseGmailMessage(msg: GmailMessage): ParsedMessage {
     fromEmail: from.email,
     to: header(headers, "To"),
     cc: header(headers, "Cc"),
+    bcc: header(headers, "Bcc"),
     replyTo: header(headers, "Reply-To"),
     subject: header(headers, "Subject"),
     date: msg.internalDate ? Number(msg.internalDate) : Number.isFinite(dateHeader) ? dateHeader : 0,
@@ -269,6 +273,8 @@ export interface OutgoingMail {
   from: string;
   to: string;
   cc?: string;
+  /** Gmail delivers to these people and takes the header off everyone else's copy. */
+  bcc?: string;
   subject: string;
   body: string;
   /** An HTML copy of the body. Without it, one is made only when there's a pixel to carry. */
@@ -280,11 +286,8 @@ export interface OutgoingMail {
   attachments?: OutgoingAttachment[];
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-export function textToHtml(text: string): string {
-  return `<div style="white-space:pre-wrap">${escapeHtml(text)}</div>`;
-}
+/** Plain text as HTML, line for line. */
+export const textToHtml = (text: string) => richTextToHtml({ text, marks: [] }, false);
 
 /** Base64 in the 76-character lines email allows. */
 export function wrapBase64(b64: string): string {
@@ -332,11 +335,11 @@ function filePart(a: OutgoingAttachment): Part {
 
 /** Builds an RFC 5322 message, in pieces so a large attachment isn't copied into one long string. */
 export function buildMessage(mail: OutgoingMail): string[] {
-  const lines = [
-    `From: ${encodeAddressHeader(mail.from)}`,
-    `To: ${encodeAddressHeader(mail.to)}`,
-  ];
-  if (mail.cc?.trim()) lines.push(`Cc: ${encodeAddressHeader(mail.cc)}`);
+  const lines = [`From: ${encodeAddressHeader(mail.from)}`];
+  for (const [name, list] of [["To", mail.to], ["Cc", mail.cc], ["Bcc", mail.bcc]] as const) {
+    const people = encodeAddressHeader(list ?? "");
+    if (people) lines.push(`${name}: ${people}`);
+  }
   lines.push(`Subject: ${encodeHeaderValue(mail.subject)}`);
   if (mail.inReplyTo) lines.push(`In-Reply-To: ${mail.inReplyTo}`);
   if (mail.references) lines.push(`References: ${mail.references}`);
@@ -362,7 +365,7 @@ export function buildRawMessage(mail: OutgoingMail): string {
 }
 
 /** The body of a forward: what the person wrote, then the email they're passing on, as text and as HTML. */
-export function forwardBody(note: string, original: Pick<Message, "fromName" | "fromEmail" | "to" | "cc" | "subject" | "date" | "bodyText" | "bodyHtml">) {
+export function forwardBody(note: string, noteHtml: string, original: Pick<Message, "fromName" | "fromEmail" | "to" | "cc" | "subject" | "date" | "bodyText" | "bodyHtml">) {
   const lines = [
     "---------- Forwarded message ---------",
     `From: ${formatAddress({ name: original.fromName, email: original.fromEmail })}`,
@@ -376,7 +379,7 @@ export function forwardBody(note: string, original: Pick<Message, "fromName" | "
   const text = original.bodyText.trim() ? original.bodyText : htmlToText(original.bodyHtml);
   return {
     body: `${lead}${head}\n\n${text}`,
-    html: `${lead ? textToHtml(lead) : ""}<div>${lines.map(escapeHtml).join("<br>")}</div><br>${original.bodyHtml.trim() ? embeddable(original.bodyHtml) : textToHtml(original.bodyText)}`,
+    html: `${lead ? `${noteHtml}<br>` : ""}<div>${lines.map(escapeHtml).join("<br>")}</div><br>${original.bodyHtml.trim() ? embeddable(original.bodyHtml) : textToHtml(original.bodyText)}`,
   };
 }
 
