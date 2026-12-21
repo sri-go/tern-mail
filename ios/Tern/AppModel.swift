@@ -5,7 +5,8 @@ import SwiftUI
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     let text: String
-    let actionId: Int?
+    /// The changes Undo reverses: one per thread, several when a whole stack changed at once.
+    let actionIds: [Int]
 }
 
 /// What the person is writing: a new message, a reply, or an agent's draft they're editing.
@@ -233,8 +234,10 @@ final class AppModel {
 
     // ---------- changing mail ----------
 
-    /// Changes a thread at once on screen, then on the server, and offers Undo.
-    func perform(_ action: ThreadAction, on thread: ThreadSummary, quiet: Bool = false) async {
+    /// Changes a thread at once on screen, then on the server, and offers Undo. Returns the
+    /// logged change, so a caller acting on several threads can offer one Undo for them all.
+    @discardableResult
+    func perform(_ action: ThreadAction, on thread: ThreadSummary, quiet: Bool = false) async -> Int? {
         let before = threads
         let next = Self.predicted(thread, action)
         withAnimation(.snappy) {
@@ -249,15 +252,26 @@ final class AppModel {
             }
             if !quiet { show(action.doneText, actionId: result.actionId) }
             await refreshSections()
+            return result.actionId
         } catch {
             withAnimation(.snappy) { threads = before }
             show(error.localizedDescription, actionId: nil)
+            return nil
         }
     }
 
     func undo(_ actionId: Int) async {
+        await undo([actionId])
+    }
+
+    /// Reverses several changes, newest first, then reloads once.
+    func undo(_ actionIds: [Int]) async {
         toast = nil
-        if await guarded({ try await api.undo(actionId) }) != nil {
+        var undone = false
+        for id in actionIds.reversed() {
+            if await guarded({ try await api.undo(id) }) != nil { undone = true }
+        }
+        if undone {
             await reloadThreads()
             await refreshSections()
             await loadReview()
@@ -265,7 +279,11 @@ final class AppModel {
     }
 
     func show(_ text: String, actionId: Int?) {
-        let t = Toast(text: text, actionId: actionId)
+        show(text, actionIds: actionId.map { [$0] } ?? [])
+    }
+
+    func show(_ text: String, actionIds: [Int]) {
+        let t = Toast(text: text, actionIds: actionIds)
         withAnimation(.snappy) { toast = t }
         Task {
             try? await Task.sleep(for: .seconds(5))

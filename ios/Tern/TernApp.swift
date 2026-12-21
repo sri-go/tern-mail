@@ -43,9 +43,9 @@ struct ToastView: View {
                 Text(toast.text)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
-                if let actionId = toast.actionId {
+                if !toast.actionIds.isEmpty {
                     Button("Undo") {
-                        Task { await model.undo(actionId) }
+                        Task { await model.undo(toast.actionIds) }
                     }
                     .font(.subheadline.weight(.semibold))
                 }

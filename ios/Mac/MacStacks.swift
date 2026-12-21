@@ -67,8 +67,12 @@ extension MacUI {
             selectedThread = rest.isEmpty ? nil : rest[min(at, rest.count - 1)]
         }
         Task {
-            for thread in threads { await model.perform(action(thread), on: thread, quiet: true) }
-            model.show("\(threads.count) emails updated", actionId: nil)
+            var ids: [Int] = []
+            for thread in threads {
+                if let id = await model.perform(action(thread), on: thread, quiet: true) { ids.append(id) }
+            }
+            let text = threads.first.map { action($0).doneText } ?? "Done"
+            model.show("\(text) · \(threads.count) emails", actionIds: ids)
         }
     }
 }

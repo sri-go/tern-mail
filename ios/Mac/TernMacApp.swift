@@ -99,9 +99,9 @@ struct MacToast: View {
                 Text(toast.text)
                     .font(.callout.weight(.medium))
                     .lineLimit(2)
-                if let actionId = toast.actionId {
+                if !toast.actionIds.isEmpty {
                     Button("Undo") {
-                        Task { await model.undo(actionId) }
+                        Task { await model.undo(toast.actionIds) }
                     }
                     .buttonStyle(.borderless)
                 }
