@@ -10,6 +10,7 @@ struct MacMailWindow: View {
         @Bindable var ui = ui
         NavigationSplitView(columnVisibility: $ui.columns) {
             MacSidebar()
+                .safeAreaInset(edge: .bottom, spacing: 0) { MacRelaunchRow() }
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
         } content: {
             Group {
@@ -67,6 +68,7 @@ struct MacMailWindow: View {
                 Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
             }
         }
+        .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
             if ui.paletteOpen { MacCommandPalette() }
@@ -112,7 +114,6 @@ struct MacSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) { MacRelaunchRow() }
     }
 
     private func count(_ id: String) -> Int {

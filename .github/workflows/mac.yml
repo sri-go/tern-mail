@@ -69,6 +69,37 @@ jobs:
           shoot inbox-dark "-snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          # The hidden sidebar, with a real pointer: rest on the left edge, pick Sent, press J, move away.
+          cat > pointer.swift <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let a = CommandLine.arguments
+          func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap); usleep(60_000) }
+          if a[1] == "key" {
+              post(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[2])!, keyDown: true))
+              post(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[2])!, keyDown: false))
+          } else {
+              let p = CGPoint(x: Double(a[2])!, y: Double(a[3])!)
+              // Arrive in steps, as a hand does.
+              for i in stride(from: 40.0, through: 0, by: -8) {
+                  post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: p.x + i, y: p.y), mouseButton: .left))
+              }
+              if a[1] == "click" {
+                  post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left))
+                  post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left))
+              }
+          }
+          SWIFT
+          swiftc pointer.swift -o pointer
+          security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+          open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO
+          sleep 12
+          osascript -e 'tell application "System Events" to tell process "Tern" to get {position, size} of window 1' || true
+          ./pointer move 500 400; sleep 1; screencapture -x shots/screen-hover-1-before.png
+          ./pointer move 5 400; sleep 1; screencapture -x shots/screen-hover-2-edge.png
+          ./pointer click 90 270; sleep 2; screencapture -x shots/screen-hover-3-sent.png
+          ./pointer key 38; sleep 1; ./pointer move 500 400; sleep 1; screencapture -x shots/screen-hover-4-away.png
+          pkill -x Tern || true
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
