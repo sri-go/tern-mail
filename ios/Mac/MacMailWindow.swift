@@ -148,6 +148,7 @@ struct MacThreadList: View {
 
     var body: some View {
         @Bindable var ui = ui
+        ScrollViewReader { scroller in
         List(selection: $ui.selectedThread) {
             ForEach(MailStacks.group(threads), id: \.[0].id) { group in
                 if group.count > 1 && !ui.openStacks.contains(group[0].id) {
@@ -189,6 +190,13 @@ struct MacThreadList: View {
         }
         .listStyle(.inset)
         .focused($focused)
+        // The arrows move like J and K. The list's own arrow keys lose their place in an open stack
+        // and jump to the top, and can't select the emails of an open conversation at all.
+        .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+            guard press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
+            ui.step(press.key == .downArrow ? 1 : -1, model: model)
+            return .handled
+        }
         .onKeyPress(phases: .down) { press in
             ui.handleKey(press.characters, model: model)
         }
@@ -217,6 +225,11 @@ struct MacThreadList: View {
         // Give the keys back to the list when ⌘K closes.
         .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
         .onChange(of: ui.listFocus) { focused = true }
+        // Moving by key can land on a row that's out of view.
+        .onChange(of: ui.steps) {
+            if let row = ui.focusedMessage ?? ui.selectedThread { scroller.scrollTo(row) }
+        }
+        }
     }
 
     @ViewBuilder
