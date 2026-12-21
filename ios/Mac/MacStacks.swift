@@ -80,13 +80,7 @@ extension MacUI {
         }
         let text = threads.first.map { action($0).doneText } ?? "Done"
         let bar = model.showPending("\(text) · \(threads.count) emails")
-        Task {
-            var ids: [Int] = []
-            for thread in threads {
-                if let id = await model.perform(action(thread), on: thread, quiet: true) { ids.append(id) }
-            }
-            await model.resolve(bar, actionIds: ids)
-        }
+        Task.immediate { await model.perform(action, on: threads, bar: bar) }
     }
 }
 
@@ -142,7 +136,7 @@ struct MacStackHeader: View {
 
     var body: some View {
         Button {
-            withAnimation(.snappy) { _ = ui.openStacks.remove(threads[0].id) }
+            withAnimation(Motion.move) { _ = ui.openStacks.remove(threads[0].id) }
             ui.selectedThread = threads[0].id
             ui.focusedMessage = nil
         } label: {
@@ -185,7 +179,9 @@ struct MacConversationRows: View {
     var body: some View {
         MacStackHeader(threads: [thread], count: detail?.messages.count ?? thread.messageCount)
             .task(id: thread.id) {
-                if let fresh = try? await model.detail(thread.id) { detail = fresh }
+                if let fresh = try? await model.detail(thread.id), fresh != detail {
+                    withAnimation(Motion.move) { detail = fresh }
+                }
             }
         if let detail {
             let newest = detail.messages.last?.id

@@ -6,9 +6,9 @@ struct APIError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-private struct ErrorBody: Decodable { let error: String? }
+private nonisolated struct ErrorBody: Decodable { let error: String? }
 /// For replies whose content the app doesn't need, such as {"ok": true}.
-struct Empty: Decodable {}
+nonisolated struct Empty: Decodable {}
 
 enum ThreadAction {
     case archive, unarchive, read, unread, star, unstar, unsnooze
@@ -56,7 +56,7 @@ struct API {
         self.token = token
     }
 
-    private func call<T: Decodable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil) async throws -> T {
+    private func call<T: Decodable & Sendable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil) async throws -> T {
         guard var comps = URLComponents(string: base + path), comps.scheme == "https" || comps.host == "localhost" else {
             throw APIError(message: "That server address doesn't look right. It should start with https://", status: 0)
         }
@@ -74,7 +74,12 @@ struct API {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? "The server said no (\(status))."
             throw APIError(message: message, status: status)
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        return try await Self.decode(data)
+    }
+
+    /// Off the main thread: a list or a long thread takes long enough to decode to drop frames.
+    @concurrent private nonisolated static func decode<T: Decodable & Sendable>(_ data: Data) async throws -> T {
+        try JSONDecoder().decode(T.self, from: data)
     }
 
     private static func path(_ id: String) -> String {
@@ -99,7 +104,6 @@ struct API {
     func signInURL(challenge: String) -> URL? { URL(string: "\(base)/auth/login?app=\(challenge)") }
 
     func exchange(code: String, verifier: String) async throws -> String {
-        struct TokenReply: Decodable { let token: String }
         let reply: TokenReply = try await call("/auth/app-token", method: "POST", json: ["code": code, "verifier": verifier])
         return reply.token
     }
@@ -151,8 +155,7 @@ struct API {
     }
 
     func changes() async throws -> Changes {
-        struct Reply: Decodable { let changedAt: Double; let syncedAt: Double?; let actedAt: Double? }
-        let reply: Reply = try await call("/api/changes")
+        let reply: ChangesReply = try await call("/api/changes")
         // An older server sends only the combined time.
         return Changes(syncedAt: reply.syncedAt ?? reply.changedAt, actedAt: reply.actedAt ?? reply.changedAt)
     }
@@ -205,10 +208,11 @@ struct API {
         return reply.enabled
     }
 
-    private struct ReadStatusReply: Decodable { let enabled: Bool }
+    private nonisolated struct ReadStatusReply: Decodable { let enabled: Bool }
+    private nonisolated struct TokenReply: Decodable { let token: String }
+    private nonisolated struct ChangesReply: Decodable { let changedAt: Double; let syncedAt: Double?; let actedAt: Double? }
 
     func rotateAgentToken() async throws -> String {
-        struct TokenReply: Decodable { let token: String }
         let reply: TokenReply = try await call("/api/settings/mcp-token", method: "POST")
         return reply.token
     }

@@ -83,16 +83,18 @@ struct MacRootView: View {
                 MacSignInView()
             }
         }
-        .animation(.snappy, value: model.signedIn)
+        .animation(Motion.move, value: model.signedIn)
         .task { await debugDemoSignIn(model) }
         .task { await macSnapshotIfAsked() }
     }
 }
 
 /// The undo bar: a small dark card in the bottom-left corner for a few seconds, with an accent
-/// edge, what just happened, Undo (or Z) and a close button.
+/// edge, what just happened, Undo (or Z) and a close button. It changes its words when the next
+/// change comes, rather than two bars passing each other.
 struct MacToast: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let toast = model.toast {
@@ -100,6 +102,7 @@ struct MacToast: View {
                 Text(toast.text)
                     .font(.callout)
                     .lineLimit(2)
+                    .contentTransition(.opacity)
                 if toast.canUndo {
                     Button("Undo") {
                         Task { await model.undoToast() }
@@ -110,7 +113,7 @@ struct MacToast: View {
                     .help("Undo (Z)")
                 }
                 Button {
-                    withAnimation(.snappy) { model.toast = nil }
+                    withAnimation(Motion.move) { model.toast = nil }
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.semibold))
@@ -125,17 +128,16 @@ struct MacToast: View {
             .padding(.leading, 18)
             .padding(.trailing, 12)
             .padding(.vertical, 12)
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+            // On the card alone: a shadow around everything is redrawn from the text and buttons too.
+            .background(Color(nsColor: .controlBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 3)), in: .rect(cornerRadius: 6))
             .overlay(alignment: .leading) {
                 UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6)
                     .fill(Color.accentColor)
                     .frame(width: 3)
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
-            .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
             .padding(20)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .id(toast.id)
+            .transition(Motion.bar(reduced: reduceMotion))
         }
     }
 }

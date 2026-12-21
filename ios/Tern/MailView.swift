@@ -143,14 +143,16 @@ struct ThreadList: View {
                 }
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if swipeable {
-                        Button {
-                            Task { await model.perform(.archive, on: thread) }
+                        // As a destructive button the row carries on off the edge with the swipe,
+                        // instead of sliding back first. Only where Done takes it off the list.
+                        Button(role: leaves(thread) ? .destructive : nil) {
+                            Task.immediate { await model.perform(.archive, on: thread) }
                         } label: {
                             Label("Done", systemImage: "checkmark")
                         }
                         .tint(.green)
                         Button {
-                            Task { await model.perform(thread.starred ? .unstar : .star, on: thread) }
+                            Task.immediate { await model.perform(thread.starred ? .unstar : .star, on: thread) }
                         } label: {
                             Label(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star")
                         }
@@ -166,7 +168,7 @@ struct ThreadList: View {
                         }
                         .tint(.orange)
                         Button {
-                            Task { await model.perform(thread.unread ? .read : .unread, on: thread) }
+                            Task.immediate { await model.perform(thread.unread ? .read : .unread, on: thread) }
                         } label: {
                             Label(thread.unread ? "Read" : "Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge")
                         }
@@ -182,7 +184,7 @@ struct ThreadList: View {
             if threads.isEmpty && !model.loading {
                 ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(model.mailboxTitle) right now."))
             } else if threads.isEmpty {
-                ProgressView()
+                LoadingIndicator()
             }
         }
         .confirmationDialog("Snooze until", isPresented: Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } }), titleVisibility: .visible) {
@@ -195,6 +197,10 @@ struct ThreadList: View {
                 }
             }
         }
+    }
+
+    private func leaves(_ thread: ThreadSummary) -> Bool {
+        !AppModel.belongs(AppModel.predicted(thread, .archive), in: model.mailbox)
     }
 }
 

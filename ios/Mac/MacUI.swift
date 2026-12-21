@@ -89,13 +89,15 @@ final class MacUI {
         searchResults = nil
         selectedThread = nil
         selectedDraft = nil
-        Task {
+        // Runs up to the first request at once, so the title, list and email change together.
+        Task.immediate {
             if id == "review" {
                 await model.loadReview()
             } else {
                 await model.select(mailbox: id)
             }
         }
+        if id != "review" { selectedThread = model.threads.first?.id }
     }
 
     /// Searches all mail for what's in the search field and shows the matches in the list.
@@ -120,7 +122,8 @@ final class MacUI {
             let rest = list.filter { $0.id != t.id }
             selectedThread = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
         }
-        Task { await model.perform(action, on: t) }
+        // At once, so the row leaves in the same frame the selection moves on.
+        Task.immediate { await model.perform(action, on: t) }
     }
 
     func done(_ t: ThreadSummary, model: AppModel) {
@@ -203,16 +206,16 @@ final class MacUI {
         let list = visible(model)
         let conversation = MailStacks.oneSender(t)
         if characters == "\r", foldedStack(at: id, in: list) != nil || (conversation && !openStacks.contains(id)) {
-            withAnimation(.snappy) { _ = openStacks.insert(id) }
+            withAnimation(Motion.move) { _ = openStacks.insert(id) }
             return .handled
         }
         if characters == "\u{1B}", conversation, openStacks.contains(id) {
-            withAnimation(.snappy) { _ = openStacks.remove(id) }
+            withAnimation(Motion.move) { _ = openStacks.remove(id) }
             focusedMessage = nil
             return .handled
         }
         if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {
-            withAnimation(.snappy) { _ = openStacks.remove(stack[0].id) }
+            withAnimation(Motion.move) { _ = openStacks.remove(stack[0].id) }
             selectedThread = stack[0].id
             return .handled
         }

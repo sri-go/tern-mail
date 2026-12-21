@@ -1,6 +1,6 @@
 import Foundation
 
-enum Fmt {
+nonisolated enum Fmt {
     /// A list time: the clock today, the weekday this week, else the date.
     static func short(_ ms: Double, now: Date = .now) -> String {
         let d = ms.serverDate
@@ -16,7 +16,7 @@ enum Fmt {
     }
 
     static func relative(_ ms: Double) -> String {
-        RelativeDateTimeFormatter().localizedString(for: ms.serverDate, relativeTo: .now)
+        ms.serverDate.formatted(.relative(presentation: .numeric))
     }
 }
 

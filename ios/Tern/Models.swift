@@ -1,8 +1,9 @@
 import Foundation
 
 // The shapes Tern's server sends. They mirror src/shared/types.ts. Times are milliseconds since 1970.
+// They're nonisolated so replies decode off the main thread, which would otherwise drop frames.
 
-struct ThreadSummary: Codable, Identifiable, Hashable {
+nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
     let id: String
     var subject: String
     var snippet: String
@@ -20,7 +21,7 @@ struct ThreadSummary: Codable, Identifiable, Hashable {
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
 }
 
-struct Message: Codable, Identifiable, Hashable {
+nonisolated struct Message: Codable, Identifiable, Hashable {
     let id: String
     var threadId: String
     var fromName: String
@@ -39,7 +40,7 @@ struct Message: Codable, Identifiable, Hashable {
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
 
     /// Whether the message has HTML for MessageBodyView to render.
-    var hasHTML: Bool { !bodyHtml.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var hasHTML: Bool { bodyHtml.contains { !$0.isWhitespace } }
 
     /// The message as plain text, for mail with no HTML part.
     var displayBody: String {
@@ -51,7 +52,7 @@ struct Message: Codable, Identifiable, Hashable {
 
 /// How often a sent message's hidden image was loaded. A hint, not proof: some mail apps
 /// load images before anyone reads, and others block them.
-struct ReadStatus: Codable, Hashable {
+nonisolated struct ReadStatus: Codable, Hashable {
     var opens: Int
     var firstOpenedAt: Double?
     var lastOpenedAt: Double?
@@ -62,7 +63,7 @@ struct ReadStatus: Codable, Hashable {
     }
 }
 
-struct ThreadDetail: Codable, Identifiable {
+nonisolated struct ThreadDetail: Codable, Identifiable, Hashable {
     let id: String
     var subject: String
     var starred: Bool
@@ -73,20 +74,20 @@ struct ThreadDetail: Codable, Identifiable {
     var messages: [Message]
 }
 
-struct MailLabel: Codable, Identifiable, Hashable {
+nonisolated struct MailLabel: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var type: String
 }
 
 /// One of the sections in the segmented control: a mailbox such as "inbox", or "label:<id>".
-struct MailSection: Codable, Identifiable, Hashable {
+nonisolated struct MailSection: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var count: Int
 }
 
-struct Draft: Codable, Identifiable, Hashable {
+nonisolated struct Draft: Codable, Identifiable, Hashable {
     let id: Int
     var createdAt: Double
     var updatedAt: Double
@@ -101,7 +102,7 @@ struct Draft: Codable, Identifiable, Hashable {
     var status: String
 }
 
-struct ActionRecord: Codable, Identifiable, Hashable {
+nonisolated struct ActionRecord: Codable, Identifiable, Hashable {
     let id: Int
     var createdAt: Double
     var actor: String
@@ -131,7 +132,7 @@ struct ActionRecord: Codable, Identifiable, Hashable {
     }
 }
 
-struct AccountStatus: Codable {
+nonisolated struct AccountStatus: Codable {
     var email: String
     var demo: Bool
     var gmailConnected: Bool
@@ -142,7 +143,7 @@ struct AccountStatus: Codable {
 }
 
 /// The built-in sorter's switches, and whether it can reach Claude ("connected", "missing" or "demo").
-struct SorterStatus: Codable {
+nonisolated struct SorterStatus: Codable {
     var enabled: Bool
     var archiveNoise: Bool
     var claude: String
@@ -150,23 +151,23 @@ struct SorterStatus: Codable {
     var lastError: String?
 }
 
-struct ActResult: Codable {
+nonisolated struct ActResult: Codable {
     var actionId: Int?
     var changed: Bool
     var thread: ThreadSummary?
 }
 
-struct ReplyInfo: Codable {
+nonisolated struct ReplyInfo: Codable {
     var to: String
     var cc: String
     var subject: String
 }
 
-extension Double {
+nonisolated extension Double {
     /// A server time (milliseconds since 1970) as a Date.
     var serverDate: Date { Date(timeIntervalSince1970: self / 1000) }
 }
 
-extension Date {
+nonisolated extension Date {
     var serverMillis: Int { Int(timeIntervalSince1970 * 1000) }
 }

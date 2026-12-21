@@ -60,6 +60,20 @@ struct ComposerView: View {
             }
         }
         .interactiveDismissDisabled(sending)
+        .task { await fillRecipients() }
+    }
+
+    /// A reply opens before its recipients are known. Anything typed meanwhile stays.
+    private func fillRecipients() async {
+        guard let threadId = context.threadId, context.draftId == nil, context.to.isEmpty else { return }
+        do {
+            let reply = try await model.replyContext(for: threadId, all: context.replyAll)
+            if context.to.isEmpty { context.to = reply.to }
+            if context.cc.isEmpty { context.cc = reply.cc }
+            if context.subject.isEmpty { context.subject = reply.subject }
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func send() async {

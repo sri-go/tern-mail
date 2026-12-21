@@ -10,7 +10,7 @@ struct MessageBodyView: View {
 
     var body: some View {
         if message.hasHTML {
-            MailHTMLView(html: message.bodyHtml, api: model.api)
+            MailHTMLView(id: message.id, html: message.bodyHtml, api: model.api)
                 .clipShape(.rect(cornerRadius: cornerRadius))
         } else {
             Text(MailLinkPolicy.linked(message.displayBody))
@@ -25,29 +25,46 @@ struct MessageBodyView: View {
 /// Renders email HTML with scripts off. Its images come only through Tern's server, so senders
 /// never see this device's address. Email is written by strangers, so every layer assumes it is hostile.
 struct MailHTMLView: View {
+    /// The message's id, which its height is remembered under.
+    let id: String
     let html: String
     let api: API
-    /// Nil until the page has loaded and been measured; it stays hidden till then, so it fades
-    /// in at its real size instead of popping in and jumping to its height.
+    /// Nil until the page has loaded and been measured, unless this email was open before; it
+    /// stays hidden till then, so it fades in at its real size instead of popping in.
     @State private var height: CGFloat?
     @State private var painted = false
     /// The page the web view shows, built off the main thread once per email and theme.
     @State private var page: MailHTML.Page?
     @Environment(\.colorScheme) private var scheme
 
+    /// Every email's last height, so opening one again makes room for it in one movement.
+    private static var heights: [String: CGFloat] = [:]
+
+    init(id: String, html: String, api: API) {
+        self.id = id
+        self.html = html
+        self.api = api
+        _height = State(initialValue: Self.heights[id])
+    }
+
     var body: some View {
         let darkMode = scheme == .dark
-        Group {
-            if let page {
-                MailWebView(document: page.document, dark: page.dark, api: api, height: $height, painted: $painted)
-            } else {
-                Color.clear
+        // The room for the email grows smoothly, while the web view inside goes straight to its
+        // full size: WebKit redraws on every size change, so animating the view itself stutters.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: height ?? 80)
+            .overlay(alignment: .top) {
+                if let page {
+                    MailWebView(document: page.document, dark: page.dark, api: api, height: $height, painted: $painted)
+                        .frame(height: height ?? 80)
+                        .transaction(value: height) { $0.animation = nil }
+                        .opacity(painted ? 1 : 0)
+                        .animation(Motion.fade, value: painted)
+                }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: height ?? 80)
-        .opacity(painted ? 1 : 0)
-        .animation(.easeOut(duration: 0.2), value: painted)
+            .clipped()
+            .onChange(of: height) { Self.heights[id] = height }
         .task(id: darkMode) {
             if let hit = MailHTML.cachedPage(html, darkMode: darkMode) {
                 page = hit
@@ -68,7 +85,7 @@ struct LoadingIndicator: View {
             .opacity(shown ? 1 : 0)
             .task {
                 try? await Task.sleep(for: .milliseconds(400))
-                withAnimation(.easeIn(duration: 0.2)) { shown = true }
+                withAnimation(Motion.fade) { shown = true }
             }
     }
 }
@@ -298,8 +315,23 @@ enum MailLinkPolicy {
         }
     }
 
+    private final class Linked {
+        let text: AttributedString
+        init(_ text: AttributedString) { self.text = text }
+    }
+
+    /// Finding links is slow enough on long mail to show, and views ask again on every redraw.
+    private static let linkedTexts = NSCache<NSString, Linked>()
+
     /// Plain-text mail with its web links and email addresses made clickable.
     static func linked(_ text: String) -> AttributedString {
+        if let hit = linkedTexts.object(forKey: text as NSString) { return hit.text }
+        let result = findingLinks(text)
+        linkedTexts.setObject(Linked(result), forKey: text as NSString)
+        return result
+    }
+
+    private static func findingLinks(_ text: String) -> AttributedString {
         var result = AttributedString(text)
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return result }
         for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
@@ -328,12 +360,16 @@ struct MailWebView: PlatformViewRepresentable {
     @Binding var height: CGFloat?
     @Binding var painted: Bool
 
+    /// One store for every email, in memory only. A store each would make WebKit start a new
+    /// process for each email opened.
+    private static let store = WKWebsiteDataStore.nonPersistent()
+
     func makeCoordinator() -> Coordinator { Coordinator(height: $height, painted: $painted) }
 
     private func makeWebView(context: Context) -> MailWKWebView {
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = Self.store
         config.setURLSchemeHandler(MailImageLoader(api: api), forURLScheme: MailHTML.imageScheme)
         let view = MailWKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
@@ -379,6 +415,9 @@ struct MailWebView: PlatformViewRepresentable {
         var loaded: String?
         /// Set once the email itself has loaded; a width change before that measures an empty page.
         var finished = false
+        /// One measurement at a time: while a pane is being resized, widths change every frame.
+        private var measuring = false
+        private var measureAgain = false
 
         init(height: Binding<CGFloat?>, painted: Binding<Bool>) {
             self.height = height
@@ -391,16 +430,46 @@ struct MailWebView: PlatformViewRepresentable {
 
         /// Page scripts are off, but the app can still ask the page how tall it is. This runs in
         /// the app's own script world, which the email's content can't see or touch.
+        ///
+        /// Emails have no doctype, and in such pages the body reports at least the view's own
+        /// height, so asking it plainly made the email taller each time its width changed. For the
+        /// length of the question the body is a box of its own, as tall as what's in it.
         func measure(_ webView: WKWebView) {
-            let script = "(() => { const b = document.body; if (!b) return 0; const s = getComputedStyle(b); return Math.ceil(b.scrollHeight + parseFloat(s.marginTop) + parseFloat(s.marginBottom)); })()"
-            webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self, weak webView] result in
+            guard finished else { return }
+            guard !measuring else { measureAgain = true; return }
+            measuring = true
+            webView.evaluateJavaScript(Self.measureScript, in: nil, in: .defaultClient) { [weak self, weak webView] result in
                 guard let self else { return }
-                if case .success(let value) = result, let h = value as? Double, h > 0 {
-                    height.wrappedValue = CGFloat(h)
+                measuring = false
+                if case .success(let value) = result, let h = value as? Double, h > 0, height.wrappedValue != CGFloat(h) {
+                    // The first height opens up the room; later ones follow a resize as it happens.
+                    if painted.wrappedValue { height.wrappedValue = CGFloat(h) } else { withAnimation(Motion.move) { height.wrappedValue = CGFloat(h) } }
                 }
-                if finished, !painted.wrappedValue, let webView { revealOncePainted(webView) }
+                guard let webView else { return }
+                if measureAgain {
+                    measureAgain = false
+                    measure(webView)
+                } else if !painted.wrappedValue {
+                    revealOncePainted(webView)
+                }
             }
         }
+
+        static let measureScript = """
+        (() => {
+          const b = document.body, h = document.documentElement;
+          if (!b) return 0;
+          const kept = [h, b].map(e => e.getAttribute("style"));
+          h.style.setProperty("overflow", "hidden", "important");
+          b.style.setProperty("overflow", "hidden", "important");
+          b.style.setProperty("height", "max-content", "important");
+          b.style.setProperty("min-height", "0", "important");
+          const s = getComputedStyle(b);
+          const height = Math.ceil(b.scrollHeight + parseFloat(s.marginTop) + parseFloat(s.marginBottom));
+          [h, b].forEach((e, i) => kept[i] === null ? e.removeAttribute("style") : e.setAttribute("style", kept[i]));
+          return height;
+        })()
+        """
 
         /// WebKit reports a page finished before it has drawn it, and draws the rest only once the
         /// view has grown to the measured height. Waiting two animation frames after that means

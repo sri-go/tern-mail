@@ -27,6 +27,8 @@ struct MacMailWindow: View {
             } else if let id = ui.selectedThread {
                 MacReadingPane(threadId: id, cached: model.cachedDetail(id))
                     .id(id)
+            } else if model.loading {
+                Color.clear
             } else {
                 ContentUnavailableView("No message selected", systemImage: "envelope")
             }
@@ -60,7 +62,11 @@ struct MacMailWindow: View {
         }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
-            if ui.paletteOpen { MacCommandPalette() }
+            ZStack {
+                if ui.paletteOpen { MacCommandPalette().transition(.opacity) }
+            }
+            .allowsHitTesting(ui.paletteOpen)
+            .animation(Motion.fade, value: ui.paletteOpen)
         }
         .task { await loadLabels() }
         // Label names change only when the set of labels does, not with every unread count.
@@ -142,7 +148,7 @@ struct MacThreadList: View {
                         // A second click on a selected stack opens it, as Return does.
                         .simultaneousGesture(TapGesture().onEnded {
                             if ui.selectedThread == group[0].id {
-                                withAnimation(.snappy) { _ = ui.openStacks.insert(group[0].id) }
+                                withAnimation(Motion.move) { _ = ui.openStacks.insert(group[0].id) }
                             }
                         })
                 } else if group.count == 1, MailStacks.oneSender(group[0]), ui.openStacks.contains(group[0].id) {
@@ -157,7 +163,7 @@ struct MacThreadList: View {
                             // As with a stack of threads, a second click on a selected one opens it.
                             .simultaneousGesture(TapGesture().onEnded {
                                 if group.count == 1, MailStacks.oneSender(thread), ui.selectedThread == thread.id {
-                                    withAnimation(.snappy) { _ = ui.openStacks.insert(thread.id) }
+                                    withAnimation(Motion.move) { _ = ui.openStacks.insert(thread.id) }
                                 }
                             })
                             .padding(.leading, group.count > 1 ? 10 : 0)
@@ -183,6 +189,8 @@ struct MacThreadList: View {
                     ui.searchResults == nil ? "Nothing here" : "No matches",
                     systemImage: ui.searchResults == nil ? "tray" : "magnifyingglass"
                 )
+            } else if threads.isEmpty {
+                LoadingIndicator()
             }
         }
         .onAppear { keepSelection() }
@@ -223,7 +231,7 @@ struct MacThreadList: View {
             }
         }
         if threads.count > 1 {
-            Button("Open Stack") { withAnimation(.snappy) { _ = ui.openStacks.insert(thread.id) } }
+            Button("Open Stack") { withAnimation(Motion.move) { _ = ui.openStacks.insert(thread.id) } }
         }
         Divider()
         Button("Reply") { ui.reply(thread.id, all: false, model: model) }
