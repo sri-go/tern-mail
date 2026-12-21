@@ -211,11 +211,17 @@ struct MacMessageCard: View {
                         .accessibilityLabel("Fold this email")
                     }
                 }
+                // In a conversation, a click anywhere on the header folds the email, like the chevron.
+                .contentShape(.rect)
+                .onTapGesture { collapse?() }
                 if !message.to.isEmpty {
                     Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                        .onTapGesture { collapse?() }
                 }
                 if !message.hasHTML {
                     MessageBodyView(message: message)
