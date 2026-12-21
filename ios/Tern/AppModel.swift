@@ -213,8 +213,14 @@ final class AppModel {
     }
 
     func refreshSections() async {
-        if let s = await guarded({ try await api.sections() }), sections != s { sections = s }
-        if let tabs = await guarded({ try await api.splits() }), splits != tabs { splits = tabs }
+        let api = self.api
+        await guarded {
+            async let secs = api.sections()
+            async let tabs = api.splits()
+            let (s, t) = try await (secs, tabs)
+            if sections != s { sections = s }
+            if splits != t { splits = t }
+        }
     }
 
     func select(split id: String) async {
@@ -256,6 +262,12 @@ final class AppModel {
     func select(mailbox id: String) async {
         guard id != mailbox else { return }
         await open { mailbox = id }
+    }
+
+    /// Results from the server's own copy of the mail, for showing while the person types. Nil if
+    /// it failed or the person typed on; the full search that follows reports any real error.
+    func quickSearch(_ query: String) async -> [ThreadSummary]? {
+        try? await api.threads(mailbox: "all", query: query, localOnly: true)
     }
 
     func search(_ query: String) async -> [ThreadSummary] {
