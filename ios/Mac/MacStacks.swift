@@ -46,7 +46,7 @@ extension MacUI {
         return MailStacks.group(threads).first { $0.count > 1 && openStacks.contains($0[0].id) && $0.contains { $0.id == id } }
     }
 
-    /// The rows J and K move through: a folded stack is one stop, its newest email. In an open
+    /// The rows J, K and the arrows move through: a folded stack is one stop, its newest email. In an open
     /// conversation each email is a stop, "thread#message", newest first.
     func stops(_ threads: [ThreadSummary], model: AppModel? = nil) -> [String] {
         MailStacks.group(threads).flatMap { group -> [String] in
