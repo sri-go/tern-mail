@@ -35,12 +35,19 @@ jobs:
           grep -q "BUILD SUCCEEDED" release.log
           ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
           ls -la Tern-mac.zip
+      - name: Start this branch's Worker in demo mode, for the screenshots
+        run: |
+          npm ci
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply tern --local
+          nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
       - name: Screenshots
         run: |
           APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
           mkdir -p shots
           shoot() {
-            "$APP" -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
+            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
             PID=$!
             sleep 12
             screencapture -x "shots/screen-$1.png" || true
@@ -49,6 +56,9 @@ jobs:
             kill $PID 2>/dev/null || true
           }
           shoot inbox ""
+          shoot invoice "-startTab invoice"
+          shoot forward "-startTab forward"
+          # After the forward, so its saved draft is there.
           shoot review "-startTab review"
           shoot inbox-dark "-snapshotDark YES"
           ls -la shots
