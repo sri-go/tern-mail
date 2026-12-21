@@ -95,6 +95,8 @@ export function rowToDraft(r: Row): Draft {
     body: String(r.body ?? ""),
     reason: String(r.reason ?? ""),
     status: r.status as Draft["status"],
+    sendAt: r.send_at == null ? null : Number(r.send_at),
+    sendError: r.send_error == null ? null : String(r.send_error),
   };
 }
 
