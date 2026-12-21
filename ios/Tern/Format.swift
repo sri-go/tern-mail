@@ -6,17 +6,25 @@ nonisolated enum Fmt {
         let d = ms.serverDate
         let cal = Calendar.current
         if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
-        if let days = cal.dateComponents([.day], from: d, to: now).day, days < 6 { return d.formatted(.dateTime.weekday(.abbreviated)) }
+        if let days = cal.dateComponents([.day], from: d, to: now).day, (0..<6).contains(days) { return d.formatted(.dateTime.weekday(.abbreviated)) }
         if cal.isDate(d, equalTo: now, toGranularity: .year) { return d.formatted(.dateTime.month(.abbreviated).day()) }
         return d.formatted(date: .abbreviated, time: .omitted)
     }
 
-    static func long(_ ms: Double) -> String {
-        ms.serverDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+    /// An email's own time in full, with the year once it's not this one.
+    static func long(_ ms: Double, now: Date = .now) -> String {
+        let d = ms.serverDate
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()
+        return d.formatted(Calendar.current.isDate(d, equalTo: now, toGranularity: .year) ? style : style.year())
     }
 
-    static func relative(_ ms: Double) -> String {
-        ms.serverDate.formatted(.relative(presentation: .numeric))
+    /// How long ago, for up to a week; then the date, which says more than "340 days ago".
+    static func relative(_ ms: Double, now: Date = .now) -> String {
+        let d = ms.serverDate
+        let ago = now.timeIntervalSince(d)
+        if abs(ago) < 60 { return "just now" }
+        if abs(ago) < 7 * 24 * 60 * 60 { return d.formatted(.relative(presentation: .numeric)) }
+        return short(ms, now: now)
     }
 }
 

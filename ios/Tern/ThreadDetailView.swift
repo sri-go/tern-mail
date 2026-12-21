@@ -143,7 +143,7 @@ struct ThreadDetailView: View {
         do {
             compose = DraftWriter(try await model.forwardContext(for: thread.id, messageId: messageId), model: model)
         } catch {
-            model.show(error.localizedDescription, actionId: nil)
+            model.showProblem(error.localizedDescription)
         }
     }
 }
@@ -161,11 +161,14 @@ struct MessageCard: View {
                     Text(message.fromEmail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 Spacer()
                 Text(Fmt.long(message.date))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             .contentShape(.rect)
             .contextMenu {

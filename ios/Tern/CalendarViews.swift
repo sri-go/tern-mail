@@ -66,7 +66,7 @@ private struct ConnectCalendarButton: View {
             Button {
                 Task { await connect() }
             } label: {
-                if busy { ProgressView().controlSize(.small) } else { Text("Connect Google Calendar") }
+                BusyLabel(title: "Connect Google Calendar", busy: busy)
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy)

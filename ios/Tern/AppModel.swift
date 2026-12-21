@@ -17,6 +17,8 @@ struct Toast: Identifiable, Equatable {
     var listMailbox = ""
     /// The message this bar is about, while the server holds it. Undo stops the send and opens it again.
     var heldDraft: Int?
+    /// It says something went wrong, so it stays up longer and feels different on the phone.
+    var problem = false
 
     var canUndo: Bool { pending || !actionIds.isEmpty || heldDraft != nil }
 }
@@ -73,7 +75,11 @@ final class AppModel {
     var agentActions: [ActionRecord] = []
     let calendar = CalendarStore()
     var toast: Toast?
-    var lastError: String?
+    /// The pointer or a finger is on the bar, so it waits: Undo mustn't slip away from under them.
+    @ObservationIgnored var holdingToast = false
+    @ObservationIgnored private var lastError: String?
+    /// Why the list on screen couldn't be loaded, until a load works.
+    private(set) var loadProblem: String?
 
     var signedIn: Bool { token != nil }
     var api: API { API(base: serverURL, token: token) }
@@ -135,9 +141,15 @@ final class AppModel {
             clearSession()
             return nil
         } catch {
-            lastError = error.localizedDescription
+            if !Task.isCancelled { lastError = error.localizedDescription }
             return nil
         }
+    }
+
+    /// Notes whether the list loaded, so an empty one can tell "no mail" from "couldn't ask".
+    private func noteLoad(ok: Bool) {
+        let problem = ok || Task.isCancelled ? nil : lastError
+        if loadProblem != problem { loadProblem = problem }
     }
 
     // ---------- loading ----------
@@ -150,7 +162,7 @@ final class AppModel {
         // The tabs decide which list to load, so they come first.
         if let tabs = await guarded({ try await api.splits() }), splits != tabs { splits = tabs }
         let box = listMailbox
-        await guarded {
+        let loaded: Void? = await guarded {
             async let me = api.me()
             async let secs = api.sections()
             async let list = api.threads(mailbox: box)
@@ -162,6 +174,7 @@ final class AppModel {
             if listMailbox == box { setThreads(withInFlight(l), animation: threads.isEmpty ? nil : Motion.move) }
             if drafts != d { withAnimation(Motion.move) { drafts = d } }
         }
+        if listMailbox == box { noteLoad(ok: loaded != nil) }
         await preloadSplits()
     }
 
@@ -194,7 +207,9 @@ final class AppModel {
     func reloadIfChanged() async {
         guard signedIn, let changed = try? await api.changes() else { return }
         defer { seenChange = changed }
-        guard let seen = seenChange, changed.syncedAt > seen.syncedAt || changed.actedAt > seen.actedAt else { return }
+        let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? false
+        // The server answers again after a load that failed, so try that load again too.
+        guard news || loadProblem != nil else { return }
         await refreshAll(quietly: true)
         await loadReview()
     }
@@ -209,9 +224,10 @@ final class AppModel {
     /// `animated` moves rows that changed; off when the list is a different tab's altogether.
     func reloadThreads(animated: Bool = true) async {
         let box = listMailbox
-        if let list = await guarded({ try await api.threads(mailbox: box) }), listMailbox == box {
-            setThreads(withInFlight(list), animation: animated ? Motion.move : nil)
-        }
+        let list = await guarded { try await api.threads(mailbox: box) }
+        guard listMailbox == box else { return }
+        noteLoad(ok: list != nil)
+        if let list { setThreads(withInFlight(list), animation: animated ? Motion.move : nil) }
     }
 
     func refreshSections() async {
@@ -238,6 +254,7 @@ final class AppModel {
         let box = listMailbox
         let cached = lists[box]
         opening = cached == nil ? box : nil
+        noteLoad(ok: true)
         setThreads(withInFlight(cached ?? []), animation: nil)
         await reloadThreads(animated: cached != nil)
         if opening == box { opening = nil }
@@ -272,8 +289,9 @@ final class AppModel {
         try? await api.threads(mailbox: "all", query: query, localOnly: true)
     }
 
-    func search(_ query: String) async -> [ThreadSummary] {
-        await guarded { try await api.threads(mailbox: "all", query: query) } ?? []
+    func search(_ query: String) async -> Result<[ThreadSummary], APIError> {
+        if let found = await guarded({ try await api.threads(mailbox: "all", query: query) }) { return .success(found) }
+        return .failure(APIError(message: lastError ?? "The search didn't finish. Try again.", status: 0))
     }
 
     func detail(_ id: String) async throws -> ThreadDetail {
@@ -403,7 +421,7 @@ final class AppModel {
         }
         if let failed {
             if box == listMailbox { putBack(failed.rows) }
-            show(failed.error.localizedDescription, actionId: nil)
+            showProblem(failed.error.localizedDescription)
             if ids.isEmpty { return }
         }
         if let bar { await resolve(bar, actionIds: ids) }
@@ -476,7 +494,7 @@ final class AppModel {
             }
         }
         guard signedIn else { return }
-        if !undone { show("Couldn't undo that", actionId: nil) }
+        if !undone { showProblem("Couldn't undo that") }
         await reloadThreads()
         await refreshSections()
         await loadReview()
@@ -485,6 +503,11 @@ final class AppModel {
 
     func show(_ text: String, actionId: Int?) {
         show(text, actionIds: actionId.map { [$0] } ?? [])
+    }
+
+    /// Says something went wrong.
+    func showProblem(_ text: String) {
+        show(text, actionIds: [], seconds: 8, problem: true)
     }
 
     /// Shows the bar at once, with Undo, for a change the server hasn't confirmed yet.
@@ -523,13 +546,16 @@ final class AppModel {
     }
 
     @discardableResult
-    func show(_ text: String, actionIds: [Int], pending: Bool = false, heldDraft: Int? = nil, seconds: Double = 5) -> UUID {
-        let t = Toast(text: text, actionIds: actionIds, pending: pending, heldDraft: heldDraft)
+    func show(_ text: String, actionIds: [Int], pending: Bool = false, heldDraft: Int? = nil, seconds: Double = 5, problem: Bool = false) -> UUID {
+        let t = Toast(text: text, actionIds: actionIds, pending: pending, heldDraft: heldDraft, problem: problem)
         withAnimation(Motion.bar) { toast = t }
         Task {
             try? await Task.sleep(for: .seconds(seconds))
-            // A long change, or an Undo waiting on the server, keeps the bar until it's done.
-            while toast?.id == t.id, toast?.pending == true { try? await Task.sleep(for: .seconds(1)) }
+            // A held message goes out on time whatever the pointer does, so its bar does too. A long
+            // change, or an Undo waiting on the server, keeps the bar until it's done.
+            while toast?.id == t.id, toast?.pending == true || (holdingToast && heldDraft == nil) {
+                try? await Task.sleep(for: .seconds(1))
+            }
             if toast?.id == t.id { withAnimation(Motion.bar) { toast = nil } }
         }
         return t.id

@@ -44,7 +44,7 @@ struct MacMailWindow: View {
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
         .onSubmit(of: .search) { ui.runSearch(model: model) }
         .onChange(of: ui.query) {
-            if ui.query.isEmpty { ui.searchResults = nil }
+            if ui.query.isEmpty { ui.endSearch() }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
@@ -208,7 +208,9 @@ struct MacThreadList: View {
             return ui.handleKey(press.characters, model: model)
         }
         .overlay {
-            if threads.isEmpty && !model.loading {
+            if threads.isEmpty, !model.loading, ui.searchResults == nil, let problem = model.loadProblem {
+                LoadProblem(problem: problem) { Task { await model.refreshAll() } }
+            } else if threads.isEmpty && !model.loading {
                 ContentUnavailableView(
                     ui.searchResults == nil ? "Nothing here" : "No matches",
                     systemImage: ui.searchResults == nil ? "tray" : "magnifyingglass"
@@ -334,7 +336,7 @@ struct MacThreadRow: View {
                         .fontWeight(unread ? .semibold : .regular)
                         .lineLimit(1)
                     if stackCount > 1 {
-                        Text("· \(stackCount) emails")
+                        Text("· \(stackCount.formatted()) emails")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if thread.messageCount > 1 {
@@ -350,6 +352,7 @@ struct MacThreadRow: View {
                     }
                     Text(Fmt.short(thread.lastMessageAt))
                         .font(.caption)
+                        .fixedSize()
                         .foregroundStyle(.secondary)
                 }
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
@@ -361,12 +364,8 @@ struct MacThreadRow: View {
                     .lineLimit(2)
                 let names = thread.labels.compactMap { ui.labelName($0) }
                 if !names.isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(names, id: \.self) { name in
-                            MacChip(text: name)
-                        }
-                    }
-                    .padding(.top, 2)
+                    LabelChips(names: names)
+                        .padding(.top, 2)
                 }
             }
         }
@@ -392,17 +391,4 @@ struct MacThreadRow: View {
     }
 
     private var unread: Bool { stack.count > 1 ? stack.contains(where: \.unread) : thread.unread }
-}
-
-struct MacChip: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption2.weight(.medium))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(Color.accentColor)
-            .background(Color.accentColor.opacity(0.14), in: .capsule)
-    }
 }

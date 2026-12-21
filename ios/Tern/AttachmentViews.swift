@@ -106,7 +106,7 @@ struct AttachmentList: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle(shrinks: false))
             .accessibilityLabel("Open \(file.filename)")
             if loading.contains(file.partId) {
                 ProgressView().controlSize(.small)
@@ -135,7 +135,7 @@ struct AttachmentList: View {
             do {
                 try use(try await AttachmentFile.download(file, from: message.id, api: model.api))
             } catch {
-                model.show("Couldn't open \(file.filename): \(error.localizedDescription)", actionId: nil)
+                model.showProblem("Couldn't open \(file.filename): \(error.localizedDescription)")
             }
             loading.remove(file.partId)
         }
@@ -180,17 +180,29 @@ struct DraftFiles: View {
     }
 
     private func row(_ name: String, icon: String, detail: String, bad: Bool, remove: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
+        // A problem is a sentence, so it goes under the name instead of squeezing it out.
+        let words = bad ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(spacing: 8))
+        return HStack(spacing: 8) {
             Image(systemName: icon)
                 .foregroundStyle(.secondary)
-            Text(name)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(bad ? Color.red : Color.secondary)
+            words {
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(detail)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(bad ? Color.red : Color.secondary)
+                    .layoutPriority(1)
+            }
             Spacer(minLength: 4)
-            Button(action: remove) { Image(systemName: "xmark.circle.fill") }
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill")
+                    #if os(iOS)
+                    .frame(width: 44, height: 44, alignment: .trailing)
+                    .contentShape(.rect)
+                    #endif
+            }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Remove \(name)")
