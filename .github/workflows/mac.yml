@@ -75,18 +75,21 @@ jobs:
           }
           SWIFT
           swiftc pointer.swift -o pointer
-          for off in YES NO; do
+          for v in none can spring inline track moved full; do
           security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
           ./pointer move 500 400
-          open -n --stderr "$PWD/err-$off.log" ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -hoverOff $off -SUEnableAutomaticChecks NO
-          sleep 12
+          open -n --stderr "$PWD/err-$v.log" ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -hoverOff YES -variant $v -SUEnableAutomaticChecks NO
+          sleep 11
+          X=5
+          if [ $v = moved ]; then osascript -e 'tell application "System Events" to tell process "Tern" to set size of window 1 to {960, 620}' -e 'tell application "System Events" to tell process "Tern" to set position of window 1 to {60, 60}' || true; X=65; fi
+          if [ $v = full ]; then osascript -e 'tell application "System Events" to tell process "Tern" to set value of attribute "AXFullScreen" of window 1 to true' || true; sleep 4; fi
           osascript -e 'tell application "System Events" to tell process "Tern" to get {position, size} of window 1' || true
-          ./pointer move 5 400
-          for i in 1 2 3 4; do screencapture -x shots/screen-hover-$off-1edge-$i.png; sleep 0.7; done
+          ./pointer move $X 400
+          sleep 2; screencapture -x shots/screen-hover-$v-1edge.png
           ./pointer move 500 400
-          for i in 1 2 3 4; do screencapture -x shots/screen-hover-$off-2away-$i.png; sleep 0.7; done
+          sleep 2; screencapture -x shots/screen-hover-$v-2away.png
           pkill -x Tern || true; sleep 1
-          echo "== $off"; grep DBG err-$off.log | cut -c1-300 || true
+          echo "== $v"; grep DBG err-$v.log | cut -c1-400 || true
           done
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
