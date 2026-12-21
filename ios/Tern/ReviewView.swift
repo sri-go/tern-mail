@@ -22,6 +22,11 @@ struct ReviewView: View {
                         }
                     }
                 }
+                if !model.scheduled.isEmpty {
+                    Section("Scheduled") {
+                        ForEach(model.scheduled) { ScheduledRow(draft: $0) }
+                    }
+                }
                 if !model.agentActions.isEmpty {
                     Section("What your agents did") {
                         ForEach(model.agentActions) { action in
@@ -32,7 +37,7 @@ struct ReviewView: View {
             }
             .listStyle(.insetGrouped)
             .overlay {
-                if model.drafts.isEmpty && model.agentActions.isEmpty {
+                if model.drafts.isEmpty && model.scheduled.isEmpty && model.agentActions.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
                 }
             }

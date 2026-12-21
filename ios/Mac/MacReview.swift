@@ -33,6 +33,11 @@ struct MacReviewList: View {
                     .tag(draft.id)
                 }
             }
+            if !model.scheduled.isEmpty {
+                Section("Scheduled") {
+                    ForEach(model.scheduled) { ScheduledRow(draft: $0) }
+                }
+            }
             Section("What agents did") {
                 if model.agentActions.isEmpty {
                     Text("Nothing yet.")

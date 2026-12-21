@@ -49,6 +49,11 @@ struct MacMailWindow: View {
         .sheet(item: $ui.compose) { context in
             MacComposer(context: context)
         }
+        .onChange(of: model.reopened?.id) {
+            guard let taken = model.reopened else { return }
+            model.reopened = nil
+            ui.compose = taken
+        }
         .confirmationDialog(
             "Snooze until",
             isPresented: Binding(get: { ui.snoozing != nil }, set: { if !$0 { ui.snoozing = nil } }),
