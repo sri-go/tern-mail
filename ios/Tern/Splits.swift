@@ -53,6 +53,7 @@ extension MailLabel {
 /// Shows nothing when the inbox isn't split.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
+    @Namespace private var underline
 
     var body: some View {
         if model.splitsOn {
@@ -86,9 +87,15 @@ struct SplitTabBar: View {
             Task { await model.select(split: tab.id) }
         } label: {
             HStack(spacing: 4) {
+                // The semibold copy holds the width, so tabs don't shift when the bold one moves.
                 Text(tab.name)
-                    .fontWeight(on ? .semibold : .regular)
-                    .foregroundStyle(on ? .primary : .secondary)
+                    .fontWeight(.semibold)
+                    .hidden()
+                    .overlay {
+                        Text(tab.name)
+                            .fontWeight(on ? .semibold : .regular)
+                            .foregroundStyle(on ? .primary : .secondary)
+                    }
                 if tab.count > 0 {
                     Text("\(tab.count)")
                         .foregroundStyle(.secondary)
@@ -98,9 +105,12 @@ struct SplitTabBar: View {
             .padding(.top, 6)
             .padding(.bottom, 9)
             .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(on ? Color.accentColor : .clear)
-                    .frame(height: 2)
+                if on {
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(height: 2)
+                        .matchedGeometryEffect(id: "underline", in: underline)
+                }
             }
             .contentShape(Rectangle())
         }

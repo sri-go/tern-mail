@@ -36,6 +36,8 @@ final class AppModel {
     /// The chosen tab's id; falls back to the first tab when it's gone.
     var split = ""
     var threads: [ThreadSummary] = []
+    /// Each split's last list, so switching tabs shows mail at once while the fresh list loads.
+    @ObservationIgnored private var splitLists: [String: [ThreadSummary]] = [:]
     var loading = false
     var drafts: [Draft] = []
     var agentActions: [ActionRecord] = []
@@ -77,6 +79,7 @@ final class AppModel {
         token = nil
         account = nil
         threads = []
+        splitLists = [:]
         sections = []
         splits = []
         drafts = []
@@ -118,6 +121,18 @@ final class AppModel {
             if listMailbox == box { threads = l }
             drafts = d
         }
+        await preloadSplits()
+    }
+
+    /// Loads the tabs you aren't on, so moving to one is instant.
+    private func preloadSplits() async {
+        guard splitsOn else { return }
+        let api = self.api
+        let others = splits.map { "split:\($0.id)" }.filter { $0 != listMailbox }
+        await withTaskGroup(of: (String, [ThreadSummary]?).self) { group in
+            for box in others { group.addTask { (box, try? await api.threads(mailbox: box)) } }
+            for await (box, list) in group { if let list { splitLists[box] = list } }
+        }
     }
 
     // ---------- staying current ----------
@@ -143,10 +158,11 @@ final class AppModel {
         await loadReview()
     }
 
-    func reloadThreads() async {
+    /// `animated` moves rows that changed; off when the list is a different tab's altogether.
+    func reloadThreads(animated: Bool = true) async {
         let box = listMailbox
         if let list = await guarded({ try await api.threads(mailbox: box) }), listMailbox == box {
-            withAnimation(.snappy) { threads = list }
+            if animated { withAnimation(.snappy) { threads = list } } else { threads = list }
         }
     }
 
@@ -157,8 +173,12 @@ final class AppModel {
 
     func select(split id: String) async {
         guard id != activeSplit else { return }
-        split = id
-        await reloadThreads()
+        splitLists[listMailbox] = threads
+        withAnimation(.snappy) { split = id }
+        // Swap the whole list in one step: rows sliding from one tab's mail into another's reads as noise.
+        let cached = splitLists[listMailbox]
+        if let cached { threads = cached }
+        await reloadThreads(animated: cached != nil)
     }
 
     /// Saves the splits and reloads the inbox. Returns the server's complaint if it refused them.
