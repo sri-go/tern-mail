@@ -144,10 +144,17 @@ struct API {
     }
 
     /// When mail last changed on the server, in milliseconds. Cheap enough to ask every few seconds.
-    func changes() async throws -> Double {
-        struct Reply: Decodable { let changedAt: Double }
+    /// When sync last stored changed mail, and when the last change was made.
+    struct Changes: Equatable {
+        var syncedAt: Double
+        var actedAt: Double
+    }
+
+    func changes() async throws -> Changes {
+        struct Reply: Decodable { let changedAt: Double; let syncedAt: Double?; let actedAt: Double? }
         let reply: Reply = try await call("/api/changes")
-        return reply.changedAt
+        // An older server sends only the combined time.
+        return Changes(syncedAt: reply.syncedAt ?? reply.changedAt, actedAt: reply.actedAt ?? reply.changedAt)
     }
 
     func sync() async throws { let _: Empty = try await call("/api/sync", method: "POST") }

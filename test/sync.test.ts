@@ -100,6 +100,17 @@ describe("syncGmail's inbox and starred coverage", () => {
     expect((await getThreadRow(db, "starred-old"))!.starred).toBe(true);
   });
 
+  it("leaves a thread alone when Gmail's copy matches what's stored", async () => {
+    const state = { threads: { a: gmailThread("a", ["INBOX", "UNREAD"]) } };
+    const client = new GmailClient(env, db, fakeGmail(state).impl);
+    expect(await refreshThread(client, db, "a")).toBe(true);
+    expect(await refreshThread(client, db, "a")).toBe(false);
+
+    state.threads.a = gmailThread("a", ["INBOX"]);
+    expect(await refreshThread(client, db, "a")).toBe(true);
+    expect((await getThreadRow(db, "a"))!.unread).toBe(false);
+  });
+
   it("catches up an account that synced before, once", async () => {
     const state = {
       threads: { a: gmailThread("a", ["INBOX"]), missed: gmailThread("missed", ["STARRED"]) },

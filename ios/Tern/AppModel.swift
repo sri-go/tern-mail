@@ -148,7 +148,7 @@ final class AppModel {
 
     // ---------- staying current ----------
 
-    @ObservationIgnored private var seenChange: Double?
+    @ObservationIgnored private var seenChange: API.Changes?
 
     /// While the app is open: every 15 seconds, asks whether mail changed on the server (new
     /// mail, which Gmail push delivers within seconds, or another device acting) and reloads
@@ -164,9 +164,16 @@ final class AppModel {
     func reloadIfChanged() async {
         guard signedIn, let changed = try? await api.changes() else { return }
         defer { seenChange = changed }
-        guard let seen = seenChange, changed > seen else { return }
+        guard let seen = seenChange, changed.syncedAt > seen.syncedAt || changed.actedAt > seen.actedAt else { return }
         await refreshAll(quietly: true)
         await loadReview()
+    }
+
+    /// After a change made here, which this app has already shown: marks it seen, so the next
+    /// check doesn't reload everything for it. New mail is tracked apart and still reloads.
+    private func absorbOwnChange() async {
+        guard let changed = try? await api.changes() else { return }
+        if seenChange == nil { seenChange = changed } else { seenChange?.actedAt = changed.actedAt }
     }
 
     /// `animated` moves rows that changed; off when the list is a different tab's altogether.
@@ -261,6 +268,7 @@ final class AppModel {
             }
             if let pending { await resolve(pending, actionIds: result.actionId.map { [$0] } ?? []) }
             await refreshSections()
+            await absorbOwnChange()
             return result.actionId
         } catch {
             withAnimation(.snappy) { threads = before }
@@ -284,6 +292,7 @@ final class AppModel {
             await reloadThreads()
             await refreshSections()
             await loadReview()
+            await absorbOwnChange()
         }
     }
 
