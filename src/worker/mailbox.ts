@@ -315,9 +315,18 @@ export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draf
   return (await getDraft(ctx.db, id))!;
 }
 
-/** Once a draft is sent or discarded, the "drafted" entry in the log has nothing left to undo. */
+/**
+ * Once a draft is sent or discarded, the "drafted" entry in the log has nothing left to undo.
+ * That entry is never older than the draft, so only the log since then is read, by its date index.
+ */
 async function closeDraftUndo(db: Db, draftId: number) {
-  await db.prepare("UPDATE actions SET undo = NULL WHERE kind = 'draft' AND json_extract(params, '$.draftId') = ?").bind(draftId).run();
+  await db
+    .prepare(
+      `UPDATE actions SET undo = NULL WHERE created_at >= (SELECT created_at FROM drafts WHERE id = ?)
+       AND kind = 'draft' AND json_extract(params, '$.draftId') = ?`,
+    )
+    .bind(draftId, draftId)
+    .run();
 }
 
 export async function discardDraft(ctx: Ctx, id: number) {

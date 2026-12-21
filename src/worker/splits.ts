@@ -91,14 +91,17 @@ export async function listSplitTabs(db: Db): Promise<SplitTab[]> {
   const splits = await getSplits(db);
   if (!splits.length) return [];
   const tabs = [{ id: OTHER, name: "Inbox", labels: [] }, ...splits];
-  return Promise.all(
-    tabs.map(async (s) => {
-      const where = splitWhere(splits, s.id)!;
-      const r = await db
-        .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(unread), 0) AS u FROM threads WHERE ${where.sql}`)
-        .bind(...where.binds)
-        .first<{ n: number; u: number }>();
-      return { ...s, count: Number(r?.n ?? 0), unread: Number(r?.u ?? 0) };
-    }),
-  );
+  // Every count in one pass over the inbox. CASE stops at the first split that matches, the same
+  // rule as splitWhere, and binds each label once (D1 allows 100 values a query).
+  const matches = splits.map((s) => anyLabel(s.labels));
+  const tab = `CASE ${matches.map((m, i) => `WHEN ${m.sql} THEN ${i}`).join(" ")} ELSE -1 END`;
+  const { results } = await db
+    .prepare(`SELECT ${tab} AS tab, COUNT(*) AS n, SUM(unread) AS u FROM threads WHERE ${INBOX} GROUP BY 1`)
+    .bind(...matches.flatMap((m) => m.binds))
+    .all<{ tab: number; n: number; u: number }>();
+  const counts = new Map(results.map((r) => [Number(r.tab), r]));
+  return tabs.map((s, i) => {
+    const r = counts.get(i - 1); // the Inbox tab comes first and holds what no split matched
+    return { ...s, count: Number(r?.n ?? 0), unread: Number(r?.u ?? 0) };
+  });
 }

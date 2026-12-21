@@ -41,7 +41,16 @@ struct SearchView: View {
                 }
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
-                results = await model.search(q)
+                if let quick = await model.quickSearch(q), !Task.isCancelled, !quick.isEmpty {
+                    results = quick
+                    searched = true
+                }
+                // Gmail is asked once the typing stops: each such search can copy mail in.
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                let full = await model.search(q)
+                guard !Task.isCancelled else { return }
+                results = full
                 searched = true
             }
         }
