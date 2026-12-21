@@ -21,6 +21,11 @@ const values = [
   ...Object.values(config.vars ?? {}),
 ];
 // Short values such as "false" would blank out ordinary words in the log and give nothing away.
-const secret = [...new Set(values.filter((v) => typeof v === "string" && v.length > 5))];
+const whole = values.filter((v) => typeof v === "string" && v.length > 5);
+// Wrangler cuts long values short when it prints them, and a mask only hides an exact match. So
+// the names inside a value (a project id, a subdomain) are hidden on their own too; plain words
+// such as "projects" are left alone.
+const names = whole.flatMap((v) => v.split(/[@/:.]/)).filter((part) => part.length > 5 && /[-_\d]/.test(part));
+const secret = [...new Set([...whole, ...names])];
 for (const value of secret) console.log(`::add-mask::${value}`);
 console.log(`Hid ${secret.length} settings from this log.`);
