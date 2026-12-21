@@ -59,9 +59,11 @@ extension MacUI {
         }
     }
 
-    /// What a key acts on: the whole stack when its folded row is selected, else the one thread.
+    /// What a key acts on: everything selected, or the whole stack when its folded row is selected,
+    /// else the one thread.
     func targets(_ thread: ThreadSummary, model: AppModel) -> [ThreadSummary] {
-        foldedStack(at: thread.id, in: visible(model)) ?? [thread]
+        if picked.contains(thread.id) { return pickedThreads(model) }
+        return foldedStack(at: thread.id, in: visible(model)) ?? [thread]
     }
 
     /// Applies an action to several threads at once, moving the selection past them first.
@@ -73,10 +75,15 @@ extension MacUI {
         let ids = Set(threads.map(\.id))
         let leaving = threads.filter { !AppModel.belongs(AppModel.predicted($0, action($0)), in: model.mailbox) }
         if searchResults == nil, !leaving.isEmpty, let id = selectedThread, ids.contains(id) {
+            // The next one down that stays, or the last one above when there's none.
             let all = stops(visible(model))
             let at = all.firstIndex(of: id) ?? 0
-            let rest = all.filter { !ids.contains($0) }
-            selectedThread = rest.isEmpty ? nil : rest[min(at, rest.count - 1)]
+            selectedThread = all[at...].first { !ids.contains($0) } ?? all[..<at].last { !ids.contains($0) }
+        }
+        if searchResults != nil {
+            picked = []
+        } else if !leaving.isEmpty {
+            picked.subtract(ids)
         }
         let text = threads.first.map { action($0).doneText } ?? "Done"
         let bar = model.showPending("\(text) · \(threads.count) emails")
@@ -103,6 +110,9 @@ struct PaperStack: ViewModifier {
     func body(content: Content) -> some View {
         if on {
             content
+                // The card stays white on a selected row, so its text mustn't turn white as other rows' does.
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .environment(\.backgroundProminence, .standard)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
                 .background(.background, in: .rect(cornerRadius: 8))
@@ -186,9 +196,14 @@ struct MacConversationRows: View {
         if let detail {
             let newest = detail.messages.last?.id
             ForEach(detail.messages.reversed()) { message in
-                let picked = ui.selectedThread == thread.id && (ui.focusedMessage ?? newest) == message.id
-                MacConversationMessageRow(message: message, picked: picked)
+                let here = ui.selectedThread == thread.id && (ui.focusedMessage ?? newest) == message.id
+                // Selecting takes the whole conversation: that's what an action changes.
+                MacConversationMessageRow(message: message, picked: ui.picking ? ui.picked.contains(thread.id) : here)
                     .onTapGesture {
+                        let keys = MacUI.clickModifiers
+                        if keys.contains(.shift) { return ui.extendPick(to: thread.id, model: model) }
+                        if keys.contains(.command) { return ui.addPick(thread.id, model: model) }
+                        ui.picked = []
                         ui.selectedThread = thread.id
                         ui.focusedMessage = message.id
                     }

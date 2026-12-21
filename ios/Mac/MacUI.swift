@@ -15,6 +15,9 @@ final class MacUI {
     /// The email picked inside an open conversation stack; the reading pane opens that one.
     /// Nil means the conversation's newest. Set it after `selectedThread`, which clears it.
     var focusedMessage: String?
+    /// The threads selected together, and where that selection started. See MacSelection.swift.
+    var picked: Set<String> = []
+    var pickAnchor: String?
     /// The reply being written in the box under the open thread, if any.
     var inlineReply: DraftWriter?
     var inlineReplyAll = false
@@ -22,7 +25,7 @@ final class MacUI {
     var replyFocus = 0
     var listFocus = 0
     /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
-    private(set) var steps = 0
+    var steps = 0
     var selectedDraft: Int?
     var compose: DraftWriter?
     /// Whether the draft open in Review has changes that aren't saved yet.
@@ -44,7 +47,10 @@ final class MacUI {
             sortedLabels = Self.sorterLabels.compactMap { byName[$0] }
         }
     }
-    var searchResults: [ThreadSummary]?
+    var searchResults: [ThreadSummary]? {
+        // Another list now, so nothing selected in the last one carries over.
+        didSet { picked = [] }
+    }
     /// What's in the toolbar's search field.
     var query = ""
     var paletteOpen = false
@@ -126,10 +132,14 @@ final class MacUI {
     /// Changes a thread, and if it's about to leave the list, selects the next one first.
     func act(_ action: ThreadAction, on t: ThreadSummary, model: AppModel) {
         let list = visible(model)
-        if searchResults == nil, !AppModel.belongs(AppModel.predicted(t, action), in: model.mailbox),
-           let i = list.firstIndex(where: { $0.id == t.id }) {
-            let rest = list.filter { $0.id != t.id }
-            selectedThread = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
+        if searchResults != nil {
+            picked = []
+        } else if !AppModel.belongs(AppModel.predicted(t, action), in: model.mailbox) {
+            picked.remove(t.id)
+            if selectedThread == t.id, let i = list.firstIndex(where: { $0.id == t.id }) {
+                let rest = list.filter { $0.id != t.id }
+                selectedThread = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
+            }
         }
         // At once, so the row leaves in the same frame the selection moves on.
         Task.immediate { await model.perform(action, on: t) }
@@ -151,6 +161,7 @@ final class MacUI {
     /// Opens the reply box under the thread at once, carrying on with a reply you'd started there,
     /// and fills in the recipients when the server answers.
     func reply(_ threadId: String, all: Bool, model: AppModel) {
+        picked = []
         selectedThread = threadId
         let writer: DraftWriter
         if let open = inlineReply {
@@ -225,7 +236,8 @@ final class MacUI {
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
     /// A reply all, F forward, U unread, J and K to move (as the arrows do), C to write, Z to undo. On a folded stack, Return opens it,
-    /// E, S and U act on all of it; Esc folds an open stack back up.
+    /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
+    /// extend the selection, and then E, S, H and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {
         case "j":
@@ -233,6 +245,15 @@ final class MacUI {
             return .handled
         case "k":
             step(-1, model: model)
+            return .handled
+        case "x":
+            togglePick(model: model)
+            return .handled
+        case "J":
+            extendPick(1, model: model)
+            return .handled
+        case "K":
+            extendPick(-1, model: model)
             return .handled
         case "c":
             write(model: model)
@@ -244,6 +265,20 @@ final class MacUI {
             return .handled
         default:
             break
+        }
+        let chosen = pickedThreads(model)
+        if !chosen.isEmpty {
+            switch characters {
+            case "\u{1B}": picked = []
+            case "e": done(chosen, model: model)
+            case "s": toggleStar(chosen, model: model)
+            case "h": snoozing = chosen[0]
+            case "u": toggleRead(chosen, model: model)
+            // Replying and forwarding are for one email at a time. Letters stop here all the same: the
+            // list would take them as the start of a sender's name, jump there and drop the selection.
+            default: return characters.allSatisfy { $0.isLetter || $0.isNumber || $0 == "\r" } ? .handled : .ignored
+            }
+            return .handled
         }
         guard let id = selectedThread, let t = summary(id, model: model) else { return .ignored }
         let list = visible(model)
@@ -264,17 +299,13 @@ final class MacUI {
         }
         let all = targets(t, model: model)
         switch characters {
-        case "e": act({ $0.inInbox ? .archive : .unarchive }, on: all, model: model)
-        case "s":
-            let star = !all.allSatisfy(\.starred)
-            act({ _ in star ? .star : .unstar }, on: all, model: model)
+        case "e": done(all, model: model)
+        case "s": toggleStar(all, model: model)
         case "h": snoozing = t
         case "\r", "r": reply(t.id, all: false, model: model)
         case "a": reply(t.id, all: true, model: model)
         case "f": forward(t.id, model: model)
-        case "u":
-            let read = all.contains(where: \.unread)
-            act({ _ in read ? .read : .unread }, on: all, model: model)
+        case "u": toggleRead(all, model: model)
         default: return .ignored
         }
         return .handled
