@@ -26,11 +26,13 @@ func macSnapshotIfAsked() async {
 
 /// For the same screenshots: `-startTab invoice` opens the demo email that has a file, and
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
-/// `-startTab conversation` opens the one with several emails.
+/// `-startTab conversation` opens the one with several emails, and `-startTab compose` a new message
+/// with some of everything in it.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
     if screen == "conversation" { ui.selectedThread = "demo-project" }
+    if screen == "compose" { debugCompose(model) { ui.compose = $0 } }
     guard screen == "invoice" || screen == "forward" else { return }
     ui.selectedThread = "demo-invoice"
     guard screen == "forward" else { return }
@@ -50,7 +52,7 @@ func debugSendLater(_ model: AppModel, _ ui: MacUI) {
     guard let screen = debugStartScreen(), screen == "scheduled" || screen == "undo" else { return }
     Task {
         func draft(_ body: String) async throws -> Int {
-            try await model.api.createDraft(threadId: "demo-landlord", to: "Dan Okafor <dan@harborproperty.example>", cc: "", subject: "Re: Radiator repair visit", body: body).id
+            try await model.api.createDraft(threadId: "demo-landlord", .init(to: "Dan Okafor <dan@harborproperty.example>", subject: "Re: Radiator repair visit", body: body)).id
         }
         do {
             await model.setUndoSend(20)

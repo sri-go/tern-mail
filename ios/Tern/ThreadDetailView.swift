@@ -171,8 +171,8 @@ struct MessageCard: View {
             .contextMenu {
                 Button("Forward this email", systemImage: "arrowshape.turn.up.right", action: forward)
             }
-            if !message.to.isEmpty {
-                Text("To \(message.to)\(message.cc.isEmpty ? "" : ", cc \(message.cc)")")
+            if let recipients = message.recipients {
+                Text(recipients)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

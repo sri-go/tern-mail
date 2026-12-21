@@ -65,6 +65,14 @@ struct SettingsView: View {
                     Text("Split the inbox into tabs by label, like Important or Newsletters.")
                 }
 
+                Section {
+                    NavigationLink {
+                        SignaturePage()
+                    } label: {
+                        LabeledContent("Signature", value: signatureSummary)
+                    }
+                }
+
                 if let on = model.readStatusOn {
                     Section {
                         Toggle("Read status", isOn: Binding(
@@ -135,6 +143,11 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var signatureSummary: String {
+        guard let signature = model.signature else { return "" }
+        return signature.isBlank ? "None" : signature.text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
     }
 
     private var splitsSummary: String {

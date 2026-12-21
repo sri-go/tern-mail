@@ -45,7 +45,7 @@ struct ReviewView: View {
                 titleVisibility: .visible,
                 presenting: confirmSend
             ) { draft in
-                Button("Send to \(draft.to)") {
+                Button("Send") {
                     Task {
                         do {
                             try await model.sendDraft(draft.id)
@@ -56,7 +56,7 @@ struct ReviewView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { draft in
-                Text(draft.cc.isEmpty ? "It goes out from your Gmail." : "It goes out from your Gmail, with cc to \(draft.cc).")
+                Text("It goes out from your Gmail. \(draft.recipients)")
             }
     }
 
@@ -90,7 +90,7 @@ struct DraftRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text(draft.to.isEmpty ? "No recipient yet" : "To \(draft.to)")
+            Text(draft.recipients)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
             if !draft.subject.isEmpty {
@@ -98,7 +98,7 @@ struct DraftRow: View {
                     .font(.subheadline)
                     .lineLimit(1)
             }
-            Text(draft.body)
+            Text(draft.content.attributed)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(4)
@@ -113,7 +113,7 @@ struct DraftRow: View {
             HStack(spacing: 10) {
                 Button("Send", action: send)
                     .buttonStyle(.glassProminent)
-                    .disabled(draft.to.isEmpty)
+                    .disabled(!draft.hasRecipient)
                 Button("Edit", action: edit)
                     .buttonStyle(.glass)
                 Spacer()

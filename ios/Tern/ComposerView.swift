@@ -8,23 +8,12 @@ struct ComposerView: View {
     @State private var pickFiles = false
     @State private var pickPhotos = false
     @State private var photos: [PhotosPickerItem] = []
-    @FocusState private var bodyFocused: Bool
+    @State private var control = RichTextControl()
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("To", text: $writer.fields.to)
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Cc", text: $writer.fields.cc)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Subject", text: $writer.fields.subject)
-                }
+                Section { RecipientFields(writer: writer) }
                 if !writer.files.isEmpty || !writer.uploads.isEmpty {
                     Section { DraftFiles(writer: writer) }
                 }
@@ -35,14 +24,14 @@ struct ComposerView: View {
                     }
                 }
                 Section {
-                    TextEditor(text: $writer.fields.body)
-                        .frame(minHeight: 260)
-                        .focused($bodyFocused)
+                    RichTextEditor(content: $writer.fields.content, control: control, minHeight: 220)
+                    SignaturePreview(writer: writer)
                 } footer: {
                     if writer.forwardOf != nil { Text("The forwarded email goes below this.") }
                 }
             }
             .disabled(writer.sending)
+            .phoneFormatBar(control)
             .navigationTitle(writer.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -99,7 +88,7 @@ struct ComposerView: View {
                 if !photos.isEmpty { photos = [] }
             }
             .onAppear {
-                if writer.threadId != nil && writer.forwardOf == nil && writer.fields.body.isEmpty { bodyFocused = true }
+                if writer.threadId != nil && writer.forwardOf == nil && writer.fields.body.isEmpty { control.focus() }
             }
         }
         .interactiveDismissDisabled(writer.sending)

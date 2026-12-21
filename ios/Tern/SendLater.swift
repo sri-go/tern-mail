@@ -170,7 +170,7 @@ struct ScheduledRow: View {
                 Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
                     .fontWeight(.medium)
                     .lineLimit(1)
-                Text("To \(draft.to)")
+                Text(draft.recipients)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
