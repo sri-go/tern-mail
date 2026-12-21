@@ -71,6 +71,8 @@ jobs:
           shoot scheduled "-startTab scheduled"
           shoot undo "-startTab undo"
           shoot inbox-dark "-snapshotDark YES"
+          shoot conversation "-startTab conversation"
+          shoot conversation-dark "-startTab conversation -snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
