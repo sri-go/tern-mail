@@ -147,6 +147,13 @@ export async function getThreadRow(db: Db, id: string): Promise<ThreadSummary | 
   return r ? rowToThread(r) : null;
 }
 
+/** The stored threads among these ids, in no particular order. */
+export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummary[]> {
+  if (!ids.length) return [];
+  const { results } = await db.prepare(`SELECT * FROM threads WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+  return results.map(rowToThread);
+}
+
 export async function getMessages(db: Db, threadId: string): Promise<Message[]> {
   const { results } = await db
     .prepare(

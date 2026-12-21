@@ -1,0 +1,39 @@
+import type { ThreadSummary } from "../shared/types";
+import type { Db } from "./db";
+import { getAccount, getThreadRows, listThreads } from "./db";
+import type { Env } from "./env";
+import { isDemo } from "./env";
+import { GmailClient } from "./gmail";
+import { refreshThread } from "./sync";
+
+/** How many threads one search may copy in from Gmail, to stay within Cloudflare's per-request limits. */
+export const GMAIL_FETCH_PER_SEARCH = 15;
+
+/**
+ * Searches Tern's copy of your mail and Gmail together. Gmail covers mail Tern never synced
+ * and understands its own operators (from:, has:attachment, before:). Threads Gmail finds that
+ * Tern lacks are fetched and stored, so they open like any other. If Gmail can't be reached,
+ * the local results still come back.
+ */
+export async function searchMail(env: Env, db: Db, query: string, limit: number, gmail?: GmailClient): Promise<ThreadSummary[]> {
+  const local = await listThreads(db, { mailbox: "all", query, limit });
+  if (isDemo(env) || !(await getAccount(db))?.refresh_token) return local;
+
+  let remote: ThreadSummary[];
+  try {
+    const client = gmail ?? new GmailClient(env, db);
+    const ids = ((await client.listThreads(query, Math.min(limit, 50))).threads ?? []).map((t) => t.id);
+    const known = new Set((await getThreadRows(db, ids)).map((t) => t.id));
+    const missing = ids.filter((id) => !known.has(id)).slice(0, GMAIL_FETCH_PER_SEARCH);
+    for (let i = 0; i < missing.length; i += 5) {
+      await Promise.all(missing.slice(i, i + 5).map((id) => refreshThread(client, db, id)));
+    }
+    remote = await getThreadRows(db, ids);
+  } catch (err) {
+    console.warn("Gmail search failed; showing local results", err);
+    return local;
+  }
+
+  const byId = new Map([...local, ...remote].map((t) => [t.id, t]));
+  return [...byId.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt).slice(0, limit);
+}

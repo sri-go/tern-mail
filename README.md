@@ -8,6 +8,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 
 ## What's in it
 
+- **Search:** the apps' search box looks through Tern's copy of your mail and asks Gmail too, so older mail and Gmail operators like `from:` and `has:attachment` work. Up to 15 threads Tern doesn't have yet are copied in per search.
 - **For agents:** an MCP server at `/mcp` with tools to list, search and read threads, archive, label, star, snooze, mark read, draft replies and new emails, read the action log and undo. There is no send tool.
 - **Review queue:** every draft from the agent, with its reason, editable before you send. Below it, everything the agent did, each with Undo.
 - **Mac:** three panes and single-key shortcuts. See [The Mac app](#the-mac-app).
