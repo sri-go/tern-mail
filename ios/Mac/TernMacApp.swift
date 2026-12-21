@@ -16,6 +16,8 @@ struct TernMacApp: App {
         }
         .defaultSize(width: 1240, height: 780)
         .commands {
+            // View → Show/Hide Sidebar, on ⌃⌘S like Mail and Finder.
+            SidebarCommands()
             CommandGroup(replacing: .newItem) {
                 Button("New Message") { ui.compose = ComposeContext() }
                     .keyboardShortcut("n")
