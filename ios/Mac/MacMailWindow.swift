@@ -39,15 +39,15 @@ struct MacMailWindow: View {
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
-                    ui.compose = ComposeContext()
+                    ui.write(model: model)
                 } label: {
                     Label("New Message", systemImage: "square.and.pencil")
                 }
                 .help("New message (C)")
             }
         }
-        .sheet(item: $ui.compose) { context in
-            MacComposer(context: context)
+        .sheet(item: $ui.compose) { writer in
+            MacComposer(writer: writer)
         }
         .confirmationDialog(
             "Snooze until",
@@ -228,6 +228,7 @@ struct MacThreadList: View {
         Divider()
         Button("Reply") { ui.reply(thread.id, all: false, model: model) }
         Button("Reply All") { ui.reply(thread.id, all: true, model: model) }
+        Button("Forward") { ui.forward(thread.id, model: model) }
     }
 
     /// On a Mac something is always open: keep the selection on a thread that's in the list.

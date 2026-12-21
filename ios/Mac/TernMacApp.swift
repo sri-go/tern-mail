@@ -32,7 +32,7 @@ struct TernMacApp: App {
                 CheckForUpdatesButton(updater: updater)
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Message") { ui.compose = ComposeContext() }
+                Button("New Message") { ui.write(model: model) }
                     .keyboardShortcut("n")
                     .disabled(!model.signedIn)
             }

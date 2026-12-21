@@ -7,7 +7,7 @@ struct ThreadDetailView: View {
     let thread: ThreadSummary
     @State private var detail: ThreadDetail?
     @State private var error: String?
-    @State private var compose: ComposeContext?
+    @State private var compose: DraftWriter?
     @State private var showSnooze = false
 
     private var starred: Bool { detail?.starred ?? thread.starred }
@@ -21,7 +21,7 @@ struct ThreadDetailView: View {
                     .padding(.bottom, 4)
                 if let detail {
                     ForEach(detail.messages) { message in
-                        MessageCard(message: message)
+                        MessageCard(message: message) { Task { await forward(message.id) } }
                     }
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -74,6 +74,12 @@ struct ThreadDetailView: View {
                 } label: {
                     Label("Reply all", systemImage: "arrowshape.turn.up.left.2")
                 }
+                Spacer()
+                Button {
+                    Task { await forward(nil) }
+                } label: {
+                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                }
             }
         }
         .confirmationDialog("Snooze until", isPresented: $showSnooze, titleVisibility: .visible) {
@@ -86,8 +92,8 @@ struct ThreadDetailView: View {
                 }
             }
         }
-        .sheet(item: $compose) { context in
-            ComposerView(context: context)
+        .sheet(item: $compose) { writer in
+            ComposerView(writer: writer)
         }
         .task {
             await load()
@@ -110,8 +116,21 @@ struct ThreadDetailView: View {
     }
 
     private func startReply(all: Bool) async {
+        // Carry on with a reply you'd started here.
+        if let saved = model.savedReply(in: thread.id) {
+            compose = DraftWriter(ComposeContext(saved), model: model)
+            return
+        }
         do {
-            compose = try await model.replyContext(for: thread.id, all: all)
+            compose = DraftWriter(try await model.replyContext(for: thread.id, all: all), model: model)
+        } catch {
+            model.show(error.localizedDescription, actionId: nil)
+        }
+    }
+
+    private func forward(_ messageId: String?) async {
+        do {
+            compose = DraftWriter(try await model.forwardContext(for: thread.id, messageId: messageId), model: model)
         } catch {
             model.show(error.localizedDescription, actionId: nil)
         }
@@ -120,6 +139,7 @@ struct ThreadDetailView: View {
 
 struct MessageCard: View {
     let message: Message
+    let forward: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -136,6 +156,10 @@ struct MessageCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .contentShape(.rect)
+            .contextMenu {
+                Button("Forward this email", systemImage: "arrowshape.turn.up.right", action: forward)
+            }
             if !message.to.isEmpty {
                 Text("To \(message.to)\(message.cc.isEmpty ? "" : ", cc \(message.cc)")")
                     .font(.caption)
@@ -143,6 +167,7 @@ struct MessageCard: View {
                     .lineLimit(2)
             }
             MessageBodyView(message: message)
+            AttachmentList(message: message)
             if let status = message.readStatus {
                 Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)
