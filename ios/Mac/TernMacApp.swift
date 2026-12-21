@@ -18,9 +18,12 @@ struct TernMacApp: App {
         }
         .defaultSize(width: 1240, height: 780)
         .commands {
-            // View → Show/Hide Sidebar, on ⌃⌘S like Mail and Finder.
-            SidebarCommands()
-            CommandGroup(after: .sidebar) {
+            // View → Show/Hide Sidebar, on ⌘B like Superhuman and most editors.
+            CommandGroup(replacing: .sidebar) {
+                Button(ui.columns == .all ? "Hide Sidebar" : "Show Sidebar") {
+                    withAnimation { ui.columns = ui.columns == .all ? .doubleColumn : .all }
+                }
+                .keyboardShortcut("b")
                 Button("Command Palette…") { ui.paletteOpen.toggle() }
                     .keyboardShortcut("k")
                     .disabled(!model.signedIn || ui.compose != nil)
