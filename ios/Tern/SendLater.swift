@@ -25,17 +25,12 @@ enum SendLater {
     }
 }
 
-extension ComposeContext {
-    init(draft d: Draft) {
-        self.init(threadId: d.threadId, draftId: d.id, to: d.to, cc: d.cc, subject: d.subject, body: d.body)
-    }
-}
-
 extension AppModel {
     /// Sends a saved draft, now or at `at`. Now means after the Undo Send seconds: the bar offers
-    /// Undo for that long. This is the only way mail leaves Tern.
+    /// Undo for that long. Every Send button, in a composer or on a draft's card, ends up here.
     func sendDraft(_ id: Int, at: Date? = nil) async throws {
         let result = try await api.sendDraft(id, at: at)
+        withAnimation(.snappy) { drafts.removeAll { $0.id == id } }
         if let seconds = result.undoSeconds {
             show("Sending…", heldDraft: id, seconds: Double(seconds))
             Task { await followHeldSend(id, seconds: seconds) }
@@ -44,8 +39,10 @@ extension AppModel {
         } else {
             show("Sent", actionId: nil)
         }
-        await loadReview()
-        await reloadThreads()
+        Task {
+            await loadReview()
+            await reloadThreads()
+        }
     }
 
     /// Once the hold is over, says how it went. The Worker sends it whether or not this runs.
@@ -69,7 +66,7 @@ extension AppModel {
     func takeBack(_ id: Int) async {
         toast = nil
         do {
-            reopened = ComposeContext(draft: try await api.cancelSend(id))
+            reopened = ComposeContext(try await api.cancelSend(id))
         } catch {
             show(error.localizedDescription, actionId: nil)
         }
@@ -129,6 +126,8 @@ struct SendLaterMenu: View {
             Label("Send later", systemImage: "clock")
                 .labelStyle(.iconOnly)
         }
+        .menuIndicator(.hidden)
+        .fixedSize()
         .help("Send later")
         .accessibilityLabel("Send later")
         .sheet(isPresented: $picking) {
@@ -193,6 +192,19 @@ struct ScheduledRow: View {
             .fixedSize()
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Why a message came back instead of going out.
+struct SendProblem: View {
+    let draft: Draft
+
+    var body: some View {
+        if let problem = draft.sendError {
+            Label(problem, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
     }
 }
 

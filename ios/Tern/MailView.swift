@@ -5,7 +5,7 @@ import SwiftUI
 /// Settings sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
-    @State private var compose: ComposeContext?
+    @State private var compose: DraftWriter?
     @State private var reviewing = false
     @State private var showSearch = false
     @State private var showSettings = false
@@ -46,7 +46,7 @@ struct MailView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        compose = ComposeContext()
+                        compose = DraftWriter(ComposeContext(), model: model)
                     } label: {
                         Image(systemName: "square.and.pencil")
                     }
@@ -70,8 +70,8 @@ struct MailView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             }
-            .sheet(item: $compose) { context in
-                ComposerView(context: context)
+            .sheet(item: $compose) { writer in
+                ComposerView(writer: writer)
             }
             .sheet(isPresented: $showSearch) {
                 SearchView()
@@ -80,10 +80,10 @@ struct MailView: View {
                 SettingsView()
             }
         }
-        .onChange(of: model.reopened?.id) {
+        .onChange(of: model.reopened?.draftId) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
-            compose = taken
+            compose = DraftWriter(taken, model: model)
         }
         .task {
             switch debugStartScreen() {

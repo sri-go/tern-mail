@@ -4,23 +4,16 @@ import SwiftUI
 /// Nothing an agent writes leaves Tern until you press Send here.
 struct ReviewView: View {
     @Environment(AppModel.self) private var model
-    @State private var compose: ComposeContext?
+    @State private var compose: DraftWriter?
     @State private var confirmSend: Draft?
 
     var body: some View {
             List {
-                if !model.drafts.isEmpty {
-                    Section("Drafts waiting for you") {
-                        ForEach(model.drafts) { draft in
-                            DraftRow(draft: draft) {
-                                confirmSend = draft
-                            } edit: {
-                                compose = ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body)
-                            } discard: {
-                                Task { await model.discard(draft) }
-                            }
-                        }
-                    }
+                if !model.agentDrafts.isEmpty {
+                    Section("Drafts waiting for you") { rows(model.agentDrafts) }
+                }
+                if !model.yourDrafts.isEmpty {
+                    Section("Your drafts") { rows(model.yourDrafts) }
                 }
                 if !model.scheduled.isEmpty {
                     Section("Scheduled") {
@@ -43,8 +36,8 @@ struct ReviewView: View {
             }
             .refreshable { await model.loadReview() }
             .task { await model.loadReview() }
-            .sheet(item: $compose) { context in
-                ComposerView(context: context)
+            .sheet(item: $compose) { writer in
+                ComposerView(writer: writer)
             }
             .confirmationDialog(
                 "Send this draft?",
@@ -55,7 +48,7 @@ struct ReviewView: View {
                 Button("Send to \(draft.to)") {
                     Task {
                         do {
-                            try await model.send(ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body))
+                            try await model.sendDraft(draft.id)
                         } catch {
                             model.show(error.localizedDescription, actionId: nil)
                         }
@@ -63,8 +56,20 @@ struct ReviewView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { draft in
-                Text(draft.cc.isEmpty ? "It goes out from your Gmail right away." : "It goes out from your Gmail right away, with cc to \(draft.cc).")
+                Text(draft.cc.isEmpty ? "It goes out from your Gmail." : "It goes out from your Gmail, with cc to \(draft.cc).")
             }
+    }
+
+    private func rows(_ drafts: [Draft]) -> some View {
+        ForEach(drafts) { draft in
+            DraftRow(draft: draft) {
+                confirmSend = draft
+            } edit: {
+                compose = DraftWriter(ComposeContext(draft), model: model)
+            } discard: {
+                Task { await model.discardDraft(draft.id) }
+            }
+        }
     }
 }
 
@@ -85,7 +90,7 @@ struct DraftRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text("To \(draft.to)")
+            Text(draft.to.isEmpty ? "No recipient yet" : "To \(draft.to)")
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
             if !draft.subject.isEmpty {
@@ -97,6 +102,8 @@ struct DraftRow: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(4)
+            DraftExtras(draft: draft)
+            SendProblem(draft: draft)
             if !draft.reason.isEmpty {
                 Text("Why: \(draft.reason)")
                     .font(.caption)
@@ -106,6 +113,7 @@ struct DraftRow: View {
             HStack(spacing: 10) {
                 Button("Send", action: send)
                     .buttonStyle(.glassProminent)
+                    .disabled(draft.to.isEmpty)
                 Button("Edit", action: edit)
                     .buttonStyle(.glass)
                 Spacer()

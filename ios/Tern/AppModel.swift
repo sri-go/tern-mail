@@ -18,17 +18,6 @@ struct Toast: Identifiable, Equatable {
     var canUndo: Bool { pending || !actionIds.isEmpty || heldDraft != nil }
 }
 
-/// What the person is writing: a new message, a reply, or an agent's draft they're editing.
-struct ComposeContext: Identifiable {
-    let id = UUID()
-    var threadId: String?
-    var draftId: Int?
-    var to = ""
-    var cc = ""
-    var subject = ""
-    var body = ""
-}
-
 @Observable
 final class AppModel {
     static let defaultServer = "https://tern-mail.sri-gowda.workers.dev"
@@ -67,7 +56,11 @@ final class AppModel {
 
     var signedIn: Bool { token != nil }
     var api: API { API(base: serverURL, token: token) }
-    var pendingCount: Int { drafts.count }
+    /// Drafts agents wrote, waiting for you to send or discard them.
+    var agentDrafts: [Draft] { drafts.filter { !$0.isMine } }
+    /// Emails you started and haven't sent.
+    var yourDrafts: [Draft] { drafts.filter(\.isMine) }
+    var pendingCount: Int { agentDrafts.count }
     var mailboxTitle: String { sections.first { $0.id == mailbox }?.name ?? "Inbox" }
 
     /// Whether the inbox shows as tabs right now.
@@ -428,21 +421,38 @@ final class AppModel {
         }
     }
 
-    func discard(_ draft: Draft) async {
-        withAnimation(.snappy) { drafts.removeAll { $0.id == draft.id } }
-        _ = await guarded { try await api.discardDraft(draft.id) }
+    func discardDraft(_ id: Int) async {
+        withAnimation(.snappy) { drafts.removeAll { $0.id == id } }
+        _ = await guarded { try await api.discardDraft(id) }
         await loadReview()
+        await absorbOwnChange()
     }
 
-    /// Saves what the person wrote or approved, then sends it, now or at `at`.
-    func send(_ c: ComposeContext, at: Date? = nil) async throws {
-        let id: Int
-        if let draftId = c.draftId {
-            id = try await api.updateDraft(draftId, to: c.to, cc: c.cc, subject: c.subject, body: c.body).id
+    /// Keeps the lists in step with a draft a composer just saved.
+    func savedDraft(_ draft: Draft) async {
+        if let i = drafts.firstIndex(where: { $0.id == draft.id }) {
+            drafts[i] = draft
         } else {
-            id = try await api.createDraft(threadId: c.threadId, to: c.to, cc: c.cc, subject: c.subject, body: c.body).id
+            drafts.insert(draft, at: 0)
+            await absorbOwnChange()
         }
-        try await sendDraft(id, at: at)
+    }
+
+    /// The reply you'd started in this thread, if you left one unfinished.
+    func savedReply(in threadId: String) -> Draft? {
+        yourDrafts.first { $0.threadId == threadId && $0.forwardOfMessageId == nil }
+    }
+
+    /// A forward of one email in a thread, or of its newest.
+    func forwardContext(for threadId: String, messageId: String? = nil) async throws -> ComposeContext {
+        var detail = cachedDetail(threadId)
+        // A copy held from before may not say which files the email has.
+        if detail?.messages.contains(where: { $0.attachments == nil }) ?? true { detail = try await self.detail(threadId) }
+        let messages = detail?.messages ?? []
+        guard let message = messages.first(where: { $0.id == messageId }) ?? messages.last else {
+            throw APIError(message: "That thread has no emails to forward.", status: 0)
+        }
+        return ComposeContext(forwarding: message)
     }
 
     func replyContext(for threadId: String, all: Bool) async throws -> ComposeContext {

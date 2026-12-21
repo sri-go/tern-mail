@@ -35,6 +35,8 @@ struct Message: Codable, Identifiable, Hashable {
     var bodyHtml: String
     /// Set on mail sent from Tern with read status on.
     var readStatus: ReadStatus?
+    /// Nil when the server couldn't list them.
+    var attachments: [MailAttachment]?
 
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
 
@@ -47,6 +49,30 @@ struct Message: Codable, Identifiable, Hashable {
         if !text.isEmpty { return text }
         return PlainText.fromHTML(bodyHtml)
     }
+}
+
+/// A file in an email. The file itself is downloaded when you open it.
+struct MailAttachment: Codable, Identifiable, Hashable {
+    var partId: String
+    var filename: String
+    var mimeType: String
+    var size: Int
+    var contentId: String?
+    /// Shown inside the email's body rather than attached as a file.
+    var inline: Bool
+
+    var id: String { partId }
+}
+
+/// A file on a draft.
+struct DraftAttachment: Codable, Identifiable, Hashable {
+    let id: Int
+    var filename: String
+    var mimeType: String
+    var size: Int
+    var contentId: String?
+    /// False if the upload was cut off.
+    var uploaded: Bool
 }
 
 /// How often a sent message's hidden image was loaded. A hint, not proof: some mail apps
@@ -103,6 +129,11 @@ struct Draft: Codable, Identifiable, Hashable {
     var sendAt: Double?
     /// Why the last attempt to send it didn't work.
     var sendError: String?
+    var forwardOfMessageId: String?
+    var attachments: [DraftAttachment]?
+
+    /// Written by you, and saved until you finish it, rather than by an agent.
+    var isMine: Bool { createdBy == "human" }
 }
 
 struct ActionRecord: Codable, Identifiable, Hashable {
