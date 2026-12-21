@@ -4,6 +4,7 @@ Agent-first Gmail client: a Cloudflare Worker + D1 backend, and native SwiftUI a
 
 - `npm test` runs unit tests and API tests. API tests sign in like the apps (`test/api.ts`) and call the real Hono app with an in-memory SQLite DB.
 - `npm run typecheck` checks the Worker and the tests.
+- Merging to main deploys: a change under `src/` or `migrations/` goes to the live Worker (`.github/workflows/worker.yml`), and a change under `ios/` ships a Mac update. CI logs are public, so never print the Worker's config or secrets in a workflow.
 - Build the apps with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project ios/Tern.xcodeproj -scheme Tern` (or `-scheme TernMac`) if `xcode-select` points at the Command Line Tools.
 - Every mailbox change goes through `src/worker/mailbox.ts`, which logs the actor, reason and inverse. Keep it that way so the review log and undo stay complete.
 - Agents must never be able to send mail. `sendDraft` refuses any actor but `human`, and the MCP server has no send tool.

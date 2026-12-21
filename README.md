@@ -59,6 +59,21 @@ In `wrangler.jsonc`, set `ALLOWED_EMAIL` to your Gmail address and keep `DEMO_MO
 npm run deploy
 ```
 
+### Deploy from GitHub (optional)
+
+With three repository secrets set, every merge to main that touches the Worker runs the tests, applies any new D1 migrations and deploys (`.github/workflows/worker.yml`). Without them the deploy step skips. Pull requests only run the tests, and never see the secrets.
+
+- `CLOUDFLARE_API_TOKEN`: in the Cloudflare dashboard, **My Profile → API Tokens → Create Token**, start from the **Edit Cloudflare Workers** template, add **Account → D1 → Edit**, and limit it to your account.
+- `CLOUDFLARE_ACCOUNT_ID`: the id `npx wrangler whoami` prints.
+- `WRANGLER_CONFIG`: the Wrangler config of the Worker to deploy, so your email and database id stay out of the repository. If you keep yours in an untracked file, as with `wrangler.personal.jsonc` here:
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN      # paste the token when asked
+gh secret set WRANGLER_CONFIG < wrangler.personal.jsonc
+```
+
+Set `WRANGLER_CONFIG` again whenever that file changes. CI logs of a public repository are public, so the workflow hides the config's values (`scripts/mask-worker-config.mjs`) before Wrangler prints them. Worker secrets such as `GOOGLE_CLIENT_ID` stay on the Worker and aren't touched by a deploy.
+
 A cron trigger syncs Gmail and wakes snoozed threads every two minutes. Only one sync runs at a time: a push or refresh that arrives while one is running is picked up by that run when it finishes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
 
 ### Instant mail (optional)

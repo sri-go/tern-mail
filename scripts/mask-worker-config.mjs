@@ -1,0 +1,26 @@
+// Used by .github/workflows/worker.yml before it deploys. The Worker's settings (the allowed
+// email, the database id, the Google project) come from a repository secret, but Wrangler prints
+// them when it deploys, and this repository's CI logs are public. This tells GitHub to hide each
+// value in the log. It fails, so nothing deploys, if the settings can't be read.
+import { readFileSync } from "node:fs";
+
+const file = process.argv[2];
+if (!file) throw new Error("Usage: node scripts/mask-worker-config.mjs <wrangler config>");
+
+/** Wrangler's config allows comments and trailing commas; JSON.parse doesn't. */
+function parseJsonc(text) {
+  const bare = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, string) => string ?? "");
+  return JSON.parse(bare.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+const config = parseJsonc(readFileSync(file, "utf8"));
+const values = [
+  config.name,
+  config.account_id,
+  ...(config.d1_databases ?? []).flatMap((d) => [d.database_id, d.database_name]),
+  ...Object.values(config.vars ?? {}),
+];
+// Short values such as "false" would blank out ordinary words in the log and give nothing away.
+const secret = [...new Set(values.filter((v) => typeof v === "string" && v.length > 5))];
+for (const value of secret) console.log(`::add-mask::${value}`);
+console.log(`Hid ${secret.length} settings from this log.`);
