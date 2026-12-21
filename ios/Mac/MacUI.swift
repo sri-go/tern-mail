@@ -6,7 +6,15 @@ import SwiftUI
 @Observable
 final class MacUI {
     var sidebar: String = debugStartScreen() == "review" ? "review" : "inbox"
-    var selectedThread: String?
+    var selectedThread: String? {
+        didSet { if inlineReply?.threadId != selectedThread { inlineReply = nil } }
+    }
+    /// The reply being written in the box under the open thread, if any.
+    var inlineReply: ComposeContext?
+    var inlineReplyAll = false
+    /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
+    var replyFocus = 0
+    var listFocus = 0
     var selectedDraft: Int?
     var compose: ComposeContext?
     var snoozing: ThreadSummary?
@@ -110,14 +118,31 @@ final class MacUI {
         act(t.starred ? .unstar : .star, on: t, model: model)
     }
 
+    /// Opens the reply box under the thread at once, keeping anything already typed there, and
+    /// fills in the recipients when the server answers.
     func reply(_ threadId: String, all: Bool, model: AppModel) {
+        let body = inlineReply?.threadId == threadId ? inlineReply?.body ?? "" : ""
+        selectedThread = threadId
+        let opening = ComposeContext(threadId: threadId, body: body)
+        inlineReply = opening
+        inlineReplyAll = all
+        replyFocus += 1
         Task {
             do {
-                compose = try await model.replyContext(for: threadId, all: all)
+                var context = try await model.replyContext(for: threadId, all: all)
+                guard inlineReply?.id == opening.id else { return }
+                context.body = inlineReply?.body ?? ""
+                inlineReply = context
             } catch {
                 model.show(error.localizedDescription, actionId: nil)
             }
         }
+    }
+
+    /// Leaves the reply box for the list; the box stays open only if something's written in it.
+    func leaveReply() {
+        if inlineReply?.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { inlineReply = nil }
+        listFocus += 1
     }
 
     func step(_ delta: Int, model: AppModel) {
@@ -130,7 +155,7 @@ final class MacUI {
         selectedThread = list[min(max(i + delta, 0), list.count - 1)].id
     }
 
-    /// The single-key shortcuts from the web app: E done, S star, H snooze, R reply,
+    /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
     /// A reply all, U unread, J and K to move, C to write.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {
@@ -151,7 +176,7 @@ final class MacUI {
         case "e": done(t, model: model)
         case "s": toggleStar(t, model: model)
         case "h": snoozing = t
-        case "r": reply(t.id, all: false, model: model)
+        case "\r", "r": reply(t.id, all: false, model: model)
         case "a": reply(t.id, all: true, model: model)
         case "u": act(t.unread ? .read : .unread, on: t, model: model)
         default: return .ignored
