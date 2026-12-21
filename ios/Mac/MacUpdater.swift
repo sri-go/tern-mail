@@ -14,11 +14,20 @@ final class MacUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
 
     override init() {
         super.init()
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+        controller = SPUStandardUpdaterController(startingUpdater: !Self.takingScreenshot, updaterDelegate: self, userDriverDelegate: nil)
         controller.updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
         #if DEBUG
         // For screenshots: `-demoUpdateReady YES` shows the button without an update.
         if UserDefaults.standard.bool(forKey: "demoUpdateReady") { relaunch = {} }
+        #endif
+    }
+
+    /// The build machine's copy would otherwise replace itself with the latest release between shots.
+    private static var takingScreenshot: Bool {
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "snapshotTo") != nil
+        #else
+        return false
         #endif
     }
 
