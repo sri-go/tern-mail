@@ -51,5 +51,5 @@ EOF
 
 gh release create "$tag" "$out/Tern.zip" "$out/appcast.xml" --repo "$repo" --latest --target "$(git rev-parse HEAD)" \
   --title "Tern for Mac $version" \
-  --notes "Built from $(git rev-parse --short HEAD). Installed copies update themselves within the hour, or use Tern → Check for Updates…"
+  --notes "Built from $(git rev-parse --short HEAD). Installed copies download it within about 15 minutes, or use Tern → Check for Updates…"
 echo "Published $tag."
