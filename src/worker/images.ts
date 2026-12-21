@@ -1,3 +1,5 @@
+import { isPixelUrl, PIXEL } from "./readstatus";
+
 /**
  * Fetches an email's remote images for the apps, so senders see Cloudflare's address instead
  * of yours and can't learn where you are. It sits behind the app's sign-in, so it can't be
@@ -15,6 +17,9 @@ export async function proxyImage(raw: string | undefined, fetchImpl: typeof fetc
     return new Response("Bad image address", { status: 400 });
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return new Response("Bad image address", { status: 400 });
+
+  // Your own read-status pixel, in a sent copy or quoted in a reply: loading it would count you.
+  if (isPixelUrl(url)) return new Response(PIXEL, { headers: { "Content-Type": "image/gif", "Cache-Control": "private, max-age=86400" } });
 
   let upstream: Response;
   try {

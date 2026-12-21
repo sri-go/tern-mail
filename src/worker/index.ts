@@ -54,7 +54,7 @@ app.post("/auth/logout", async (c) => {
 // Public: recipients' mail apps load this image. It always answers with the same pixel,
 // so it gives nothing away about which tokens exist.
 app.get("/t/:token", async (c) => {
-  await recordOpen(db(c.env), c.req.param("token").replace(/\.gif$/, ""));
+  await recordOpen(db(c.env), c.req.param("token").replace(/\.gif$/, ""), c.req.header("cf-connecting-ip"));
   return c.body(PIXEL, 200, { "Content-Type": "image/gif", "Cache-Control": "no-store, max-age=0" });
 });
 

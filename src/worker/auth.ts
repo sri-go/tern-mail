@@ -6,6 +6,7 @@ import { seedDemo } from "./demo";
 import type { AppEnv } from "./env";
 import { isDemo } from "./env";
 import { GMAIL_SCOPES } from "./gmail";
+import { noteOwnAddress } from "./readstatus";
 
 const STATE_COOKIE = "tern_oauth_state";
 const APP_COOKIE = "tern_app_challenge";
@@ -45,15 +46,17 @@ function sessionToken(c: Context<AppEnv>): string | undefined {
  * (each one a request) doesn't look the session up once per image. Signing out here clears it;
  * another isolate may honor a signed-out token for up to a minute. */
 const SESSION_CACHE_MS = 60_000;
-const checkedSessions = new Map<string, { email: string; expiresAt: number; checkedAt: number }>();
+const checkedSessions = new Map<string, { email: string; expiresAt: number; checkedAt: number; ip?: string }>();
 
 export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string | null> {
   const token = sessionToken(c);
   if (!token) return null;
   const hash = await sha256(token);
   const now = Date.now();
+  const ip = c.req.header("cf-connecting-ip");
   const cached = checkedSessions.get(hash);
-  if (cached && now - cached.checkedAt < SESSION_CACHE_MS) return cached.expiresAt < now ? null : cached.email;
+  // A changed address checks again, so the new one is noted before your own mail loads from it.
+  if (cached && cached.ip === ip && now - cached.checkedAt < SESSION_CACHE_MS) return cached.expiresAt < now ? null : cached.email;
   const row = await db
     .prepare("SELECT email, expires_at FROM sessions WHERE token_hash = ?")
     .bind(hash)
@@ -63,7 +66,8 @@ export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string |
     return null;
   }
   if (checkedSessions.size >= 100) checkedSessions.clear();
-  checkedSessions.set(hash, { email: row.email, expiresAt: row.expires_at, checkedAt: now });
+  checkedSessions.set(hash, { email: row.email, expiresAt: row.expires_at, checkedAt: now, ip });
+  c.executionCtx.waitUntil(noteOwnAddress(db, ip, now).catch((err) => console.error("noting the app's address failed", err)));
   return row.email;
 }
 
