@@ -12,10 +12,19 @@ struct Toast: Identifiable, Equatable {
     var pending = false
     /// Undo was asked for while pending; it runs as soon as the ids arrive.
     var undoAsked = false
+    /// The rows as they were, and the list they were in, so Undo can put them back at once.
+    var rows: [ChangedRow] = []
+    var listMailbox = ""
     /// The message this bar is about, while the server holds it. Undo stops the send and opens it again.
     var heldDraft: Int?
 
     var canUndo: Bool { pending || !actionIds.isEmpty || heldDraft != nil }
+}
+
+/// A thread as it was before a change, and its place in the list if it was showing.
+struct ChangedRow: Equatable {
+    let thread: ThreadSummary
+    let index: Int?
 }
 
 @Observable
@@ -28,22 +37,33 @@ final class AppModel {
     private(set) var token: String? = Keychain.read("session")
 
     var account: AccountStatus?
-    var sections: [MailSection] = []
+    var sections: [MailSection] = [] {
+        // Indexed once here, and only when a name changes, so new counts don't redraw every row.
+        didSet {
+            let names = Dictionary(sections.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            if names != sectionNames { sectionNames = names }
+        }
+    }
+    private var sectionNames: [String: String] = [:]
     var mailbox = "inbox"
     /// The split inbox's tabs, with "other" last. Empty when the person has no splits.
     var splits: [SplitTab] = []
     /// The chosen tab's id; falls back to the first tab when it's gone.
     var split = ""
     var threads: [ThreadSummary] = []
-    /// Each split's last list, so switching tabs shows mail at once while the fresh list loads.
-    @ObservationIgnored private var splitLists: [String: [ThreadSummary]] = [:]
+    /// Each split's and mailbox's last list, so switching shows mail at once while the fresh list loads.
+    @ObservationIgnored private var lists: [String: [ThreadSummary]] = [:]
     /// Threads' full contents, so opening one shows it at once; each open still fetches it fresh.
     @ObservationIgnored private var details: [String: ThreadDetail] = [:]
     /// When each held thread was last stored or read, so the cache drops the least recent first.
     @ObservationIgnored private var detailUse: [String: Int] = [:]
     @ObservationIgnored private var detailClock = 0
     private static let detailLimit = 150
-    var loading = false
+    private var refreshing = false
+    /// The list being opened for the first time, while the server fetches it.
+    private var opening: String?
+    /// Whether an empty list is only empty because its mail is on the way.
+    var loading: Bool { refreshing || opening != nil }
     var drafts: [Draft] = []
     /// Messages the server is holding, for Undo Send or until their Send Later time.
     var scheduled: [Draft] = []
@@ -71,7 +91,7 @@ final class AppModel {
 
     /// A user label's name, for the chips on each row.
     func labelName(_ id: String) -> String? {
-        sections.first { $0.id == "label:\(id)" }?.name
+        sectionNames["label:\(id)"]
     }
 
     // ---------- signing in and out ----------
@@ -93,7 +113,8 @@ final class AppModel {
         token = nil
         account = nil
         threads = []
-        splitLists = [:]
+        lists = [:]
+        inFlight = [:]
         details = [:]
         sections = []
         splits = []
@@ -121,11 +142,11 @@ final class AppModel {
 
     /// Reloads everything. `quietly` skips the loading indicator, for background refreshes.
     func refreshAll(quietly: Bool = false) async {
-        if !quietly { loading = true }
-        defer { if !quietly { loading = false } }
+        if !quietly { refreshing = true }
+        defer { if !quietly { refreshing = false } }
         let api = self.api
         // The tabs decide which list to load, so they come first.
-        if let tabs = await guarded({ try await api.splits() }) { splits = tabs }
+        if let tabs = await guarded({ try await api.splits() }), splits != tabs { splits = tabs }
         let box = listMailbox
         await guarded {
             async let me = api.me()
@@ -134,9 +155,10 @@ final class AppModel {
             async let pending = api.drafts()
             let (m, s, l, d) = try await (me, secs, list, pending)
             account = m
-            sections = s
-            if listMailbox == box { threads = l }
-            drafts = d
+            if sections != s { sections = s }
+            // The first list just appears; after that, new mail slides in.
+            if listMailbox == box { setThreads(withInFlight(l), animation: threads.isEmpty ? nil : Motion.move) }
+            if drafts != d { withAnimation(Motion.move) { drafts = d } }
         }
         await preloadSplits()
     }
@@ -148,7 +170,7 @@ final class AppModel {
         let others = splits.map { "split:\($0.id)" }.filter { $0 != listMailbox }
         await withTaskGroup(of: (String, [ThreadSummary]?).self) { group in
             for box in others { group.addTask { (box, try? await api.threads(mailbox: box)) } }
-            for await (box, list) in group { if let list { splitLists[box] = list } }
+            for await (box, list) in group { if let list { lists[box] = list } }
         }
     }
 
@@ -186,7 +208,7 @@ final class AppModel {
     func reloadThreads(animated: Bool = true) async {
         let box = listMailbox
         if let list = await guarded({ try await api.threads(mailbox: box) }), listMailbox == box {
-            if animated { withAnimation(.snappy) { threads = list } } else { threads = list }
+            setThreads(withInFlight(list), animation: animated ? Motion.move : nil)
         }
     }
 
@@ -196,26 +218,34 @@ final class AppModel {
             async let secs = api.sections()
             async let tabs = api.splits()
             let (s, t) = try await (secs, tabs)
-            sections = s
-            splits = t
+            if sections != s { sections = s }
+            if splits != t { splits = t }
         }
     }
 
     func select(split id: String) async {
         guard id != activeSplit else { return }
-        splitLists[listMailbox] = threads
-        withAnimation(.snappy) { split = id }
-        // Swap the whole list in one step: rows sliding from one tab's mail into another's reads as noise.
-        let cached = splitLists[listMailbox]
-        if let cached { threads = cached }
+        await open { split = id }
+    }
+
+    /// Moves to another list, showing it as last seen while the fresh one loads. The whole list
+    /// swaps in one step: rows sliding from one list's mail into another's reads as noise.
+    private func open(_ move: () -> Void) async {
+        lists[listMailbox] = threads.isEmpty ? nil : threads
+        move()
+        let box = listMailbox
+        let cached = lists[box]
+        opening = cached == nil ? box : nil
+        setThreads(withInFlight(cached ?? []), animation: nil)
         await reloadThreads(animated: cached != nil)
+        if opening == box { opening = nil }
     }
 
     /// Saves the splits and reloads the inbox. Returns the server's complaint if it refused them.
     func saveSplits(_ drafts: [SplitDraft]) async -> String? {
         do {
             let tabs = try await api.saveSplits(drafts)
-            withAnimation(.snappy) { splits = tabs }
+            splits = tabs
             await reloadThreads()
             return nil
         } catch {
@@ -231,8 +261,7 @@ final class AppModel {
 
     func select(mailbox id: String) async {
         guard id != mailbox else { return }
-        mailbox = id
-        await reloadThreads()
+        await open { mailbox = id }
     }
 
     /// Results from the server's own copy of the mail, for showing while the person types. Nil if
@@ -287,33 +316,106 @@ final class AppModel {
 
     // ---------- changing mail ----------
 
-    /// Changes a thread at once on screen, then on the server, and offers Undo. Returns the
-    /// logged change, so a caller acting on several threads can offer one Undo for them all.
-    @discardableResult
-    func perform(_ action: ThreadAction, on thread: ThreadSummary, quiet: Bool = false) async -> Int? {
+    /// Changes a thread at once on screen, then on the server, and offers Undo.
+    func perform(_ action: ThreadAction, on thread: ThreadSummary, quiet: Bool = false) async {
         // The bar goes up with the change itself, not a round trip later.
-        let pending = quiet ? nil : showPending(action.doneText)
-        let before = threads
-        let next = Self.predicted(thread, action)
-        withAnimation(.snappy) {
-            if let i = threads.firstIndex(where: { $0.id == thread.id }) {
-                if Self.belongs(next, in: mailbox) { threads[i] = next } else { threads.remove(at: i) }
+        let bar = quiet ? nil : showPending(action.doneText)
+        await perform({ _ in action }, on: [thread], bar: bar)
+    }
+
+    /// Changes several threads in one movement on screen, then one by one on the server. `bar` is
+    /// the undo bar already up for them, which gets their ids once the server has answered.
+    func perform(_ action: (ThreadSummary) -> ThreadAction, on list: [ThreadSummary], bar: UUID?) async {
+        var next = threads
+        var changes: [(row: ChangedRow, action: ThreadAction, seq: Int)] = []
+        for thread in list {
+            let index = threads.firstIndex { $0.id == thread.id }
+            // The list's copy is the current one; a screen may still hold the thread as it was opened.
+            let current = index.map { threads[$0] } ?? thread
+            let action = action(thread)
+            actionSeq += 1
+            changes.append((ChangedRow(thread: current, index: index), action, actionSeq))
+            inFlight[thread.id] = (actionSeq, action)
+            if let i = next.firstIndex(where: { $0.id == thread.id }) {
+                let changed = Self.predicted(current, action)
+                if Self.belongs(changed, in: mailbox) { next[i] = changed } else { next.remove(at: i) }
             }
         }
-        do {
-            let result = try await api.act(thread.id, action)
-            if let updated = result.thread, let i = threads.firstIndex(where: { $0.id == updated.id }) {
-                threads[i] = updated
-            }
-            if let pending { await resolve(pending, actionIds: result.actionId.map { [$0] } ?? []) }
-            await refreshSections()
-            await absorbOwnChange()
-            return result.actionId
-        } catch {
-            withAnimation(.snappy) { threads = before }
-            show(error.localizedDescription, actionId: nil)
-            return nil
+        setThreads(next, animation: bar == nil ? Motion.fade : Motion.move)
+        if let bar, toast?.id == bar {
+            toast?.rows = changes.map(\.row)
+            toast?.listMailbox = listMailbox
         }
+
+        var ids: [Int] = []
+        var failed: (rows: [ChangedRow], error: any Error)?
+        let box = listMailbox
+        for change in changes {
+            let id = change.row.thread.id
+            do {
+                let result = try await api.act(id, change.action)
+                if let actionId = result.actionId { ids.append(actionId) }
+                // Not if it was undone or changed again meanwhile: the screen is ahead of this answer.
+                if settle(id, change.seq), let updated = result.thread,
+                   let i = threads.firstIndex(where: { $0.id == id }), threads[i] != updated {
+                    threads[i] = updated
+                }
+            } catch {
+                failed = ((failed?.rows ?? []) + (settle(id, change.seq) ? [change.row] : []), error)
+            }
+        }
+        if let failed {
+            if box == listMailbox { putBack(failed.rows) }
+            show(failed.error.localizedDescription, actionId: nil)
+            if ids.isEmpty { return }
+        }
+        if let bar { await resolve(bar, actionIds: ids) }
+        await refreshSections()
+        await absorbOwnChange()
+    }
+
+    /// Changes shown here that the server hasn't confirmed, by thread, each with its number so
+    /// only the latest one counts.
+    @ObservationIgnored private var inFlight: [String: (seq: Int, action: ThreadAction)] = [:]
+    @ObservationIgnored private var actionSeq = 0
+
+    /// Marks a change as answered. False if a later change or an Undo has taken its place.
+    private func settle(_ id: String, _ seq: Int) -> Bool {
+        guard inFlight[id]?.seq == seq else { return false }
+        inFlight[id] = nil
+        return true
+    }
+
+    /// A list from the server with the changes it may not know about yet, so a reload landing
+    /// mid-change can't bring a row back for a moment.
+    private func withInFlight(_ list: [ThreadSummary]) -> [ThreadSummary] {
+        guard !inFlight.isEmpty else { return list }
+        return list.compactMap { thread in
+            guard let change = inFlight[thread.id] else { return thread }
+            let changed = Self.predicted(thread, change.action)
+            return Self.belongs(changed, in: mailbox) ? changed : nil
+        }
+    }
+
+    /// Returns rows to how and where they were before a change.
+    private func putBack(_ rows: [ChangedRow]) {
+        var next = threads
+        for row in rows.sorted(by: { ($0.index ?? 0) < ($1.index ?? 0) }) {
+            guard let index = row.index else { continue }
+            if let i = next.firstIndex(where: { $0.id == row.thread.id }) {
+                next[i] = row.thread
+            } else {
+                next.insert(row.thread, at: min(index, next.count))
+            }
+        }
+        setThreads(next, animation: Motion.move)
+    }
+
+    /// Shows a list, unless it's the one already showing: redrawing every row for nothing costs
+    /// frames in whatever is moving at the time.
+    private func setThreads(_ list: [ThreadSummary], animation: Animation?) {
+        guard threads != list else { return }
+        if let animation { withAnimation(animation) { threads = list } } else { threads = list }
     }
 
     func undo(_ actionId: Int) async {
@@ -322,17 +424,18 @@ final class AppModel {
 
     /// Reverses several changes, newest first, then reloads once.
     func undo(_ actionIds: [Int]) async {
-        toast = nil
+        withAnimation(Motion.move) { toast = nil }
+        guard !actionIds.isEmpty else { return }
         var undone = false
         for id in actionIds.reversed() {
             if await guarded({ try await api.undo(id) }) != nil { undone = true }
         }
-        if undone {
-            await reloadThreads()
-            await refreshSections()
-            await loadReview()
-            await absorbOwnChange()
-        }
+        guard signedIn else { return }
+        if !undone { show("Couldn't undo that", actionId: nil) }
+        await reloadThreads()
+        await refreshSections()
+        await loadReview()
+        await absorbOwnChange()
     }
 
     func show(_ text: String, actionId: Int?) {
@@ -360,13 +463,13 @@ final class AppModel {
     /// Undo on the bar, or Z: now if the ids are in, else as soon as they arrive.
     func undoToast() async {
         guard let t = toast else { return }
-        if let held = t.heldDraft {
-            await takeBack(held)
-        } else if !t.actionIds.isEmpty {
-            await undo(t.actionIds)
-        } else if t.pending {
-            toast?.undoAsked = true
-        }
+        if let held = t.heldDraft { return await takeBack(held) }
+        guard t.canUndo, !t.undoAsked else { return }
+        if t.pending { toast?.undoAsked = true }
+        // The rows come back with the click; the server catches up behind them.
+        for row in t.rows { inFlight[row.thread.id] = nil }
+        if t.listMailbox == listMailbox { putBack(t.rows) }
+        if !t.pending { await undo(t.actionIds) }
     }
 
     /// Shows the bar for a message the server is holding, with Undo for as long as it's up.
@@ -377,11 +480,11 @@ final class AppModel {
     @discardableResult
     func show(_ text: String, actionIds: [Int], pending: Bool = false, heldDraft: Int? = nil, seconds: Double = 5) -> UUID {
         let t = Toast(text: text, actionIds: actionIds, pending: pending, heldDraft: heldDraft)
-        withAnimation(.snappy) { toast = t }
+        withAnimation(Motion.move) { toast = t }
         Task {
             try? await Task.sleep(for: .seconds(seconds))
             // An Undo waiting on the server keeps the bar until it's done.
-            if toast?.id == t.id, toast?.undoAsked != true { withAnimation(.snappy) { toast = nil } }
+            if toast?.id == t.id, toast?.undoAsked != true { withAnimation(Motion.move) { toast = nil } }
         }
         return t.id
     }
@@ -427,14 +530,14 @@ final class AppModel {
             async let a = api.actions(actor: "agent")
             async let held = api.scheduledDrafts()
             let (ds, acts, later) = try await (d, a, held)
-            scheduled = later
-            drafts = ds
-            agentActions = acts
+            if scheduled != later { withAnimation(Motion.move) { scheduled = later } }
+            if drafts != ds { withAnimation(Motion.move) { drafts = ds } }
+            if agentActions != acts { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = acts } }
         }
     }
 
     func discardDraft(_ id: Int) async {
-        withAnimation(.snappy) { drafts.removeAll { $0.id == id } }
+        withAnimation(Motion.move) { drafts.removeAll { $0.id == id } }
         _ = await guarded { try await api.discardDraft(id) }
         await loadReview()
         await absorbOwnChange()

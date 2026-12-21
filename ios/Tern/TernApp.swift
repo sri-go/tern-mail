@@ -28,7 +28,7 @@ struct RootView: View {
                 SignInView()
             }
         }
-        .animation(.snappy, value: model.signedIn)
+        .animation(Motion.move, value: model.signedIn)
         .task { await debugDemoSignIn(model) }
     }
 }
@@ -36,13 +36,23 @@ struct RootView: View {
 /// The undo bar: a glass capsule that floats above the bottom bar for a few seconds.
 struct ToastView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ZStack {
+            bar
+        }
+        .sensoryFeedback(trigger: model.toast?.id) { _, new in new == nil ? nil : .success }
+    }
+
+    // One bar that changes its words when the next change comes, rather than two passing each other.
+    @ViewBuilder private var bar: some View {
         if let toast = model.toast {
             HStack(spacing: 16) {
                 Text(toast.text)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
+                    .contentTransition(.opacity)
                 if toast.canUndo {
                     Button("Undo") {
                         Task { await model.undoToast() }
@@ -55,9 +65,7 @@ struct ToastView: View {
             .glassEffect(.regular.interactive(), in: .capsule)
             .padding(.bottom, 84)
             .padding(.horizontal, 24)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .id(toast.id)
-            .sensoryFeedback(.success, trigger: toast.id)
+            .transition(Motion.bar(reduced: reduceMotion))
         }
     }
 }

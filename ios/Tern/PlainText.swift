@@ -1,6 +1,6 @@
 import Foundation
 
-enum PlainText {
+nonisolated enum PlainText {
     /// Turns an HTML email into readable plain text without rendering it.
     static func fromHTML(_ html: String) -> String {
         var s = html

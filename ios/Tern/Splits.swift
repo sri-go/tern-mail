@@ -4,7 +4,7 @@ import SwiftUI
 // the inbox threads that carry any of its labels. The server decides which tab a thread is in.
 
 /// A tab of the split inbox, with how many inbox threads it holds. The first one is always "other", shown as Inbox: the mail no split takes.
-struct SplitTab: Codable, Identifiable, Hashable {
+nonisolated struct SplitTab: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var labels: [String]
@@ -68,10 +68,13 @@ struct SplitTabBar: View {
                     .padding(.horizontal, 16)
                 }
                 .onChange(of: model.activeSplit) {
-                    withAnimation(.snappy) { proxy.scrollTo(model.activeSplit, anchor: .center) }
+                    withAnimation(Motion.quick) { proxy.scrollTo(model.activeSplit, anchor: .center) }
                 }
             }
             .overlay(alignment: .bottom) { Divider() }
+            // Animated here, not where the tab is chosen, so the list below swaps without sliding.
+            .animation(Motion.quick, value: model.activeSplit)
+            .animation(Motion.quick, value: model.splits)
             #if os(iOS)
             .font(.subheadline)
             .sensoryFeedback(.selection, trigger: model.activeSplit)
@@ -92,14 +95,15 @@ struct SplitTabBar: View {
                     .fontWeight(.semibold)
                     .hidden()
                     .overlay {
-                        Text(tab.name)
-                            .fontWeight(on ? .semibold : .regular)
-                            .foregroundStyle(on ? .primary : .secondary)
+                        // Two copies that crossfade: a weight change can't animate smoothly.
+                        Text(tab.name).fontWeight(.semibold).opacity(on ? 1 : 0)
+                        Text(tab.name).foregroundStyle(.secondary).opacity(on ? 0 : 1)
                     }
                 if tab.count > 0 {
                     Text("\(tab.count)")
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .contentTransition(.numericText(value: Double(tab.count)))
                 }
             }
             .padding(.top, 6)
