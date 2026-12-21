@@ -5,7 +5,9 @@ import type { Db } from "./db";
 import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
+import type { GmailClient } from "./gmail";
 import { GmailError } from "./gmail";
+import { exclusively } from "./lease";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
@@ -16,7 +18,8 @@ import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./re
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
 import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
-import { MAIL_CHANGED_KEY, syncGmail } from "./sync";
+import type { SyncResult } from "./sync";
+import { MAIL_CHANGED_KEY, syncGmail, THREADS_PER_RUN } from "./sync";
 
 type App = AppEnv;
 const app = new Hono<App>();
@@ -224,12 +227,7 @@ app.get("/api/changes", async (c) => {
   return c.json({ changedAt: Math.max(syncedAt, actedAt), syncedAt, actedAt });
 });
 
-app.post("/api/sync", async (c) => {
-  const woke = await mailbox.wakeSnoozed(db(c.env), providerFor(c.env, db(c.env)));
-  const synced = isDemo(c.env) ? { demo: true } : await syncGmail(c.env, db(c.env));
-  const sorted = await sortNewMail(c.env);
-  return c.json({ ...synced, woke, sorted: sorted.sorted });
-});
+app.post("/api/sync", async (c) => c.json(await syncAndSort(c.env)));
 
 app.get("/api/sorter", async (c) => c.json(await sorterStatus(c.env, db(c.env))));
 
@@ -279,11 +277,28 @@ function sortNewMail(env: Env, limit = 10) {
   return runSorter(db(env), providerFor(env, db(env)), classifierFor(env), { limit });
 }
 
-/** Wakes snoozes, syncs and sorts: the 2-minute schedule, and each Gmail push. */
-async function syncAndSort(env: Env) {
-  await mailbox.wakeSnoozed(db(env), providerFor(env, db(env)));
-  if (!isDemo(env)) await syncGmail(env, db(env));
-  await sortNewMail(env);
+/**
+ * Wakes snoozes, syncs and sorts: the 2-minute schedule, each Gmail push and pull-to-refresh.
+ * Only one run does this at a time. A second one that arrives meanwhile reports `busy` and leaves
+ * the first to go round again for it (see lease.ts).
+ */
+async function syncAndSort(env: Env, gmail?: GmailClient) {
+  const d = db(env);
+  const done: { woke: number; fetched: number; synced: SyncResult | { demo: true } | null } = { woke: 0, fetched: 0, synced: null };
+  const ran = await exclusively(d, "sync", async () => {
+    done.woke += await mailbox.wakeSnoozed(d, providerFor(env, d));
+    if (isDemo(env)) {
+      done.synced = { demo: true };
+      return;
+    }
+    // A second round shares the first one's allowance of threads to fetch.
+    const result = await syncGmail(env, d, gmail, THREADS_PER_RUN - done.fetched);
+    done.fetched += result.fetched;
+    done.synced = { ...result, fetched: done.fetched };
+  });
+  if (!ran) return { busy: true, woke: 0, sorted: 0 };
+  const sorted = await sortNewMail(env);
+  return { ...done.synced, woke: done.woke, sorted: sorted.sorted };
 }
 
 export default {
@@ -298,4 +313,4 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-export { app };
+export { app, syncAndSort };

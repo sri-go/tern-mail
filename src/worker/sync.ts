@@ -103,7 +103,11 @@ export interface SyncResult {
   fullResync: boolean;
 }
 
-export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, db)): Promise<SyncResult> {
+/**
+ * One sync run. `maxThreads` is how many threads it may still fetch: less than a full run's worth
+ * when an earlier round of the same Worker run has used part of the allowance.
+ */
+export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, db), maxThreads = THREADS_PER_RUN): Promise<SyncResult> {
   const account = await getAccount(db);
   if (!account?.refresh_token) return { queued: 0, fetched: 0, remaining: 0, fullResync: false };
 
@@ -147,7 +151,7 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
         // Gmail forgets history after about a week; start over from a fresh list.
         if (err instanceof GmailError && err.status === 404) {
           await db.prepare("UPDATE account SET history_id = NULL WHERE id = 1").run();
-          return syncGmail(env, db, gmail);
+          return syncGmail(env, db, gmail, maxThreads);
         }
         throw err;
       }
@@ -164,7 +168,7 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
     }
 
     queue = [...new Set(queue)];
-    const batch = queue.slice(0, THREADS_PER_RUN);
+    const batch = queue.slice(0, Math.max(0, Math.min(maxThreads, THREADS_PER_RUN)));
     let changed = 0;
     for (let i = 0; i < batch.length; i += 5) {
       const results = await Promise.all(batch.slice(i, i + 5).map((id) => refreshThread(gmail, db, id)));
