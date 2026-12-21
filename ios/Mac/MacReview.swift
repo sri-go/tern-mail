@@ -148,6 +148,10 @@ struct MacDraftEditor: View {
             subject = draft.subject
             text = draft.body
         }
+        .onChange(of: [to, cc, subject, text]) {
+            ui.draftEdited = [to, cc, subject, text] != [draft.to, draft.cc, draft.subject, draft.body]
+        }
+        .onDisappear { ui.draftEdited = false }
     }
 
     private func send() {
