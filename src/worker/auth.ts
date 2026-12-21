@@ -41,20 +41,38 @@ function sessionToken(c: Context<AppEnv>): string | undefined {
   return c.req.header("authorization")?.match(/^Bearer\s+([0-9a-f]{64})$/i)?.[1];
 }
 
+/** Sessions this isolate checked in the last minute, by token hash, so a page of email images
+ * (each one a request) doesn't look the session up once per image. Signing out here clears it;
+ * another isolate may honor a signed-out token for up to a minute. */
+const SESSION_CACHE_MS = 60_000;
+const checkedSessions = new Map<string, { email: string; expiresAt: number; checkedAt: number }>();
+
 export async function sessionEmail(c: Context<AppEnv>, db: Db): Promise<string | null> {
   const token = sessionToken(c);
   if (!token) return null;
+  const hash = await sha256(token);
+  const now = Date.now();
+  const cached = checkedSessions.get(hash);
+  if (cached && now - cached.checkedAt < SESSION_CACHE_MS) return cached.expiresAt < now ? null : cached.email;
   const row = await db
     .prepare("SELECT email, expires_at FROM sessions WHERE token_hash = ?")
-    .bind(await sha256(token))
+    .bind(hash)
     .first<{ email: string; expires_at: number }>();
-  if (!row || row.expires_at < Date.now()) return null;
+  if (!row || row.expires_at < now) {
+    checkedSessions.delete(hash);
+    return null;
+  }
+  if (checkedSessions.size >= 100) checkedSessions.clear();
+  checkedSessions.set(hash, { email: row.email, expiresAt: row.expires_at, checkedAt: now });
   return row.email;
 }
 
 export async function endSession(c: Context<AppEnv>, db: Db) {
   const token = sessionToken(c);
-  if (token) await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  if (!token) return;
+  const hash = await sha256(token);
+  checkedSessions.delete(hash);
+  await db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
 }
 
 /** Where a sign-in started in a browser ends: Gmail is connected, and the apps sign in on their own. */
