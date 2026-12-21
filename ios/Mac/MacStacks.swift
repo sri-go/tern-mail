@@ -193,6 +193,8 @@ struct MacConversationRows: View {
                         ui.focusedMessage = message.id
                     }
                     .selectionDisabled()
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
             }
         } else {
             LoadingIndicator()
@@ -215,6 +217,7 @@ struct MacConversationMessageRow: View {
                 Spacer(minLength: 4)
                 Text(Fmt.short(message.date))
                     .font(.caption)
+                    .fixedSize()
                     .foregroundStyle(.secondary)
             }
             Text(message.subject.isEmpty ? "(no subject)" : message.subject)

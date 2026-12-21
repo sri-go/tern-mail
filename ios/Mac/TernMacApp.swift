@@ -21,7 +21,7 @@ struct TernMacApp: App {
             // View → Show/Hide Sidebar, on ⌘B like Superhuman and most editors.
             CommandGroup(replacing: .sidebar) {
                 Button(ui.columns == .all ? "Hide Sidebar" : "Show Sidebar") {
-                    withAnimation { ui.columns = ui.columns == .all ? .doubleColumn : .all }
+                    ui.toggleSidebar()
                 }
                 .keyboardShortcut("b")
                 Button("Command Palette…") { ui.paletteOpen.toggle() }
@@ -120,7 +120,7 @@ struct MacToast: View {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
+                        .frame(width: 24, height: 24)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressStyle())
@@ -128,8 +128,8 @@ struct MacToast: View {
                 .accessibilityLabel("Dismiss")
             }
             .padding(.leading, 18)
-            .padding(.trailing, 12)
-            .padding(.vertical, 12)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
             // On the card alone: a shadow around everything is redrawn from the text and buttons too.
             .background(Color(nsColor: .controlBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 3)), in: .rect(cornerRadius: 6))
             .overlay(alignment: .leading) {
@@ -138,6 +138,8 @@ struct MacToast: View {
                     .frame(width: 3)
             }
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
+            .onHover { model.holdingToast = $0 }
+            .onDisappear { model.holdingToast = false }
             .padding(20)
             .transition(Motion.barTransition(reduced: reduceMotion))
         }

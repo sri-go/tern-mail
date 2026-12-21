@@ -28,14 +28,13 @@ struct MacReadingPane: View {
                     .font(.title2.weight(.semibold))
                     .textSelection(.enabled)
                     .padding(.horizontal, 16)
-                if let detail {
-                    let names = detail.labels.compactMap { ui.labelName($0) }
-                    if !names.isEmpty {
-                        HStack(spacing: 4) {
-                            ForEach(names, id: \.self) { MacChip(text: $0) }
-                        }
+                // So are its labels, so the email doesn't move down when they come.
+                let names = (detail?.labels ?? summary?.labels ?? []).compactMap { ui.labelName($0) }
+                if !names.isEmpty {
+                    LabelChips(names: names, limit: 6)
                         .padding(.horizontal, 16)
-                    }
+                }
+                if let detail {
                     ForEach(drafts) { draft in
                         MacDraftCard(draft: draft)
                             .padding(.horizontal, 16)
@@ -201,6 +200,7 @@ struct MacCollapsedMessage: View {
                 Spacer(minLength: 8)
                 Text(Fmt.short(message.date))
                     .font(.caption)
+                    .fixedSize()
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 16)
@@ -229,10 +229,14 @@ struct MacMessageCard: View {
                         Text(message.fromEmail)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(message.fromEmail)
                     }
                     Spacer()
                     Text(Fmt.long(message.date))
                         .font(.caption)
+                        .fixedSize()
                         .foregroundStyle(.secondary)
                     if let collapse {
                         Button(action: collapse) {
@@ -314,7 +318,7 @@ struct MacDraftCard: View {
                 Button {
                     send()
                 } label: {
-                    if sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                    BusyLabel(title: "Send", busy: sending)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(sending || draft.to.isEmpty)
@@ -344,7 +348,7 @@ struct MacDraftCard: View {
             do {
                 try await model.sendDraft(draft.id, at: at)
             } catch {
-                model.show(error.localizedDescription, actionId: nil)
+                model.showProblem(error.localizedDescription)
             }
             sending = false
         }
@@ -382,7 +386,7 @@ struct MacInlineReply: View {
                 Button {
                     send()
                 } label: {
-                    if writer.sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                    BusyLabel(title: "Send", busy: writer.sending)
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)

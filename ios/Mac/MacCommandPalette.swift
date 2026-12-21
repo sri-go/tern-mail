@@ -38,6 +38,11 @@ struct MacCommand: Identifiable {
     }
 }
 
+/// Held by reference, so following the pointer doesn't redraw the list on every move.
+private final class Pointer {
+    var last: CGPoint?
+}
+
 /// ⌘K: a search field over the window that finds a command and runs it with Return.
 struct MacCommandPalette: View {
     @Environment(AppModel.self) private var model
@@ -46,6 +51,10 @@ struct MacCommandPalette: View {
     @EnvironmentObject private var updater: MacUpdater
     @State private var text = ""
     @State private var selection = 0
+    /// Bumped when the keys move the selection, so the list scrolls for them and not for the pointer.
+    @State private var steps = 0
+    /// Where the pointer last was: rows scrolling under a still pointer mustn't take the selection.
+    @State private var pointer = Pointer()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -88,7 +97,10 @@ struct MacCommandPalette: View {
             }
         }
         .onAppear { focused = true }
-        .onChange(of: text) { selection = 0 }
+        .onChange(of: text) {
+            selection = 0
+            steps += 1
+        }
     }
 
     private func list(_ shown: [MacCommand], grouped: Bool, maxHeight: CGFloat) -> some View {
@@ -106,16 +118,24 @@ struct MacCommandPalette: View {
                                 .padding(.top, i == 0 ? 4 : 20)
                                 .padding(.bottom, 8)
                         }
-                        row(command, title: grouped ? command.title : command.flatTitle, selected: i == selection)
-                            .id(command.id)
-                            .onTapGesture { run(shown, at: i) }
+                        Button { run(shown, at: i) } label: {
+                            row(command, title: grouped ? command.title : command.flatTitle, selected: i == selection)
+                        }
+                        .buttonStyle(PressStyle(shrinks: false))
+                        .id(command.id)
+                        .onContinuousHover(coordinateSpace: .global) { phase in
+                            guard case .active(let point) = phase, point != pointer.last else { return }
+                            // The first report is only where the pointer was when the list opened.
+                            if pointer.last != nil, selection != i { selection = i }
+                            pointer.last = point
+                        }
                     }
                 }
                 .padding(.bottom, 10)
             }
             .frame(maxHeight: maxHeight)
             .fixedSize(horizontal: false, vertical: true)
-            .onChange(of: selection) {
+            .onChange(of: steps) {
                 if shown.indices.contains(selection) { proxy.scrollTo(shown[selection].id) }
             }
         }
@@ -167,6 +187,7 @@ struct MacCommandPalette: View {
     private func move(_ delta: Int, in shown: [MacCommand]) {
         guard !shown.isEmpty else { return }
         selection = min(max(selection + delta, 0), shown.count - 1)
+        steps += 1
     }
 
     /// Closes first, so a sheet or dialog the command opens comes up over the window.
@@ -235,7 +256,7 @@ struct MacCommandPalette: View {
                 Task { await model.syncAndReload() }
             },
             MacCommand(id: "sidebar", group: "App", title: "Toggle sidebar", shortcut: "⌘B", icon: "sidebar.left", keywords: ["show sidebar", "hide sidebar"]) {
-                withAnimation { ui.columns = ui.columns == .all ? .doubleColumn : .all }
+                ui.toggleSidebar()
             },
             MacCommand(id: "settings", group: "App", title: "Settings…", shortcut: "⌘,", icon: "gearshape", keywords: ["preferences"]) {
                 openSettings()

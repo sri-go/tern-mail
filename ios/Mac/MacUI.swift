@@ -45,6 +45,9 @@ final class MacUI {
         }
     }
     var searchResults: [ThreadSummary]?
+    /// Whether a search is on its way. Gmail can take a few seconds, so the title says so.
+    private(set) var searching = false
+    @ObservationIgnored private var search: Task<Void, Never>?
     /// What's in the toolbar's search field.
     var query = ""
     var paletteOpen = false
@@ -78,6 +81,7 @@ final class MacUI {
 
     func title(model: AppModel) -> String {
         if sidebar == "review" { return "Review" }
+        if searching { return "Searching…" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
         return userLabels.first { "label:\($0.id)" == sidebar }?.name ?? "Mail"
@@ -93,9 +97,9 @@ final class MacUI {
     }
 
     func choose(_ id: String, model: AppModel) {
-        guard id != sidebar || searchResults != nil else { return }
+        guard id != sidebar || searchResults != nil || searching else { return }
         sidebar = id
-        searchResults = nil
+        endSearch()
         selectedThread = nil
         selectedDraft = nil
         // Runs up to the first request at once, so the title, list and email change together.
@@ -113,12 +117,34 @@ final class MacUI {
     func runSearch(model: AppModel) {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
-        Task {
-            let found = await model.search(q)
-            selectedThread = nil
-            searchResults = found
-            if sidebar == "review" { sidebar = "inbox" }
+        search?.cancel()
+        searching = true
+        search = Task {
+            let answer = await model.search(q)
+            // Not if you cleared it, searched for something else or went to another mailbox meanwhile.
+            guard !Task.isCancelled else { return }
+            searching = false
+            switch answer {
+            case .success(let found):
+                selectedThread = nil
+                searchResults = found
+                if sidebar == "review" { sidebar = "inbox" }
+            case .failure(let error):
+                model.showProblem("Couldn't search: \(error.message)")
+            }
         }
+    }
+
+    /// Leaves the search, and drops one that hasn't answered yet.
+    func endSearch() {
+        search?.cancel()
+        searching = false
+        searchResults = nil
+    }
+
+    /// ⌘B, and Toggle sidebar in ⌘K.
+    func toggleSidebar() {
+        withAnimation(Motion.move) { columns = columns == .all ? .doubleColumn : .all }
     }
 
     // ---------- acting on mail ----------
@@ -173,7 +199,7 @@ final class MacUI {
                 guard inlineReply === writer, inlineReplyAll == all else { return }
                 writer.address(to: context.to, cc: context.cc, subject: context.subject)
             } catch {
-                model.show(error.localizedDescription, actionId: nil)
+                model.showProblem(error.localizedDescription)
             }
         }
     }
@@ -185,7 +211,7 @@ final class MacUI {
             do {
                 compose = DraftWriter(try await model.forwardContext(for: threadId, messageId: picked), model: model)
             } catch {
-                model.show(error.localizedDescription, actionId: nil)
+                model.showProblem(error.localizedDescription)
             }
         }
     }

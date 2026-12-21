@@ -40,32 +40,66 @@ struct ToastView: View {
 
     var body: some View {
         ZStack {
-            bar
-        }
-        .sensoryFeedback(trigger: model.toast?.id) { _, new in new == nil ? nil : .success }
-    }
-
-    // One bar that changes its words when the next change comes, rather than two passing each other.
-    @ViewBuilder private var bar: some View {
-        if let toast = model.toast {
-            HStack(spacing: 16) {
-                Text(toast.text)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
-                    .contentTransition(.opacity)
-                if toast.canUndo {
-                    Button("Undo") {
-                        Task { await model.undoToast() }
-                    }
-                    .font(.subheadline.weight(.semibold))
-                }
+            // One bar that changes its words when the next change comes, rather than two passing each other.
+            if let toast = model.toast {
+                ToastBar(toast: toast)
+                    .transition(Motion.barTransition(reduced: reduceMotion))
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .padding(.bottom, 84)
-            .padding(.horizontal, 24)
-            .transition(Motion.barTransition(reduced: reduceMotion))
         }
+        .sensoryFeedback(trigger: model.toast?.id) { _, _ in
+            model.toast.map { $0.problem ? SensoryFeedback.error : .success }
+        }
+    }
+}
+
+/// Swipe it down to put it away, back the way it came. It follows the finger, gives only a little
+/// upwards, and waits for as long as it's touched.
+private struct ToastBar: View {
+    @Environment(AppModel.self) private var model
+    let toast: Toast
+    @State private var pull: CGFloat = 0
+    /// Ends by itself when the system takes the touch away, which `onEnded` doesn't report.
+    @GestureState private var touched = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(toast.text)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(2)
+                .contentTransition(.opacity)
+            if toast.canUndo {
+                Button("Undo") {
+                    Task { await model.undoToast() }
+                }
+                .font(.subheadline.weight(.semibold))
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .offset(y: pull)
+        .gesture(
+            // Global, since the bar itself moves under the finger.
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .updating($touched) { _, touched, _ in touched = true }
+                .onChanged { drag in
+                    let y = drag.translation.height
+                    pull = y > 0 ? y : y * 0.2
+                }
+                .onEnded { drag in
+                    // Far enough, or a quick flick that was heading there.
+                    if drag.translation.height > 28 || drag.predictedEndTranslation.height > 80 {
+                        withAnimation(Motion.bar) { model.toast = nil }
+                    }
+                }
+        )
+        .onChange(of: touched) {
+            model.holdingToast = touched
+            if !touched, model.toast != nil { withAnimation(Motion.quick) { pull = 0 } }
+        }
+        .onDisappear { model.holdingToast = false }
+        .accessibilityAction(.escape) { withAnimation(Motion.bar) { model.toast = nil } }
+        .padding(.bottom, 84)
+        .padding(.horizontal, 24)
     }
 }

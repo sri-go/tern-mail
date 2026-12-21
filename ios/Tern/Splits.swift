@@ -99,13 +99,19 @@ struct SplitTabBar: View {
                         Text(tab.name).foregroundStyle(.secondary).opacity(on ? 0 : 1)
                     }
                 if tab.count > 0 {
-                    Text("\(tab.count)")
+                    Text(tab.count.formatted())
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
             }
+            #if os(iOS)
+            // Tall enough for a finger.
+            .padding(.top, 11)
+            .padding(.bottom, 13)
+            #else
             .padding(.top, 6)
             .padding(.bottom, 9)
+            #endif
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
