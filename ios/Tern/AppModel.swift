@@ -15,8 +15,10 @@ struct Toast: Identifiable, Equatable {
     /// The rows as they were, and the list they were in, so Undo can put them back at once.
     var rows: [ChangedRow] = []
     var listMailbox = ""
+    /// The message this bar is about, while the server holds it. Undo stops the send and opens it again.
+    var heldDraft: Int?
 
-    var canUndo: Bool { pending || !actionIds.isEmpty }
+    var canUndo: Bool { pending || !actionIds.isEmpty || heldDraft != nil }
 }
 
 /// A thread as it was before a change, and its place in the list if it was showing.
@@ -63,6 +65,11 @@ final class AppModel {
     /// Whether an empty list is only empty because its mail is on the way.
     var loading: Bool { refreshing || opening != nil }
     var drafts: [Draft] = []
+    /// Messages the server is holding, for Undo Send or until their Send Later time.
+    var scheduled: [Draft] = []
+    /// A message just taken back, for the window to open in the composer.
+    var reopened: ComposeContext?
+    var undoSend: UndoSendSetting?
     var agentActions: [ActionRecord] = []
     var toast: Toast?
     var lastError: String?
@@ -112,6 +119,8 @@ final class AppModel {
         sections = []
         splits = []
         drafts = []
+        scheduled = []
+        reopened = nil
         agentActions = []
     }
 
@@ -454,6 +463,7 @@ final class AppModel {
     /// Undo on the bar, or Z: now if the ids are in, else as soon as they arrive.
     func undoToast() async {
         guard let t = toast else { return }
+        if let held = t.heldDraft { return await takeBack(held) }
         guard t.canUndo, !t.undoAsked else { return }
         if t.pending { toast?.undoAsked = true }
         // The rows come back with the click; the server catches up behind them.
@@ -462,12 +472,17 @@ final class AppModel {
         if !t.pending { await undo(t.actionIds) }
     }
 
+    /// Shows the bar for a message the server is holding, with Undo for as long as it's up.
+    func show(_ text: String, heldDraft: Int, seconds: Double) {
+        show(text, actionIds: [], heldDraft: heldDraft, seconds: seconds)
+    }
+
     @discardableResult
-    func show(_ text: String, actionIds: [Int], pending: Bool = false) -> UUID {
-        let t = Toast(text: text, actionIds: actionIds, pending: pending)
+    func show(_ text: String, actionIds: [Int], pending: Bool = false, heldDraft: Int? = nil, seconds: Double = 5) -> UUID {
+        let t = Toast(text: text, actionIds: actionIds, pending: pending, heldDraft: heldDraft)
         withAnimation(Motion.move) { toast = t }
         Task {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(seconds))
             // An Undo waiting on the server keeps the bar until it's done.
             if toast?.id == t.id, toast?.undoAsked != true { withAnimation(Motion.move) { toast = nil } }
         }
@@ -513,7 +528,9 @@ final class AppModel {
         await guarded {
             async let d = api.drafts()
             async let a = api.actions(actor: "agent")
-            let (ds, acts) = try await (d, a)
+            async let held = api.scheduledDrafts()
+            let (ds, acts, later) = try await (d, a, held)
+            if scheduled != later { withAnimation(Motion.move) { scheduled = later } }
             if drafts != ds { withAnimation(Motion.move) { drafts = ds } }
             if agentActions != acts { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = acts } }
         }
@@ -533,23 +550,6 @@ final class AppModel {
         } else {
             drafts.insert(draft, at: 0)
             await absorbOwnChange()
-        }
-    }
-
-    /// Sends a draft as it stands, from the Send button on its card. Composers send through
-    /// DraftWriter; between them, these are the only ways mail leaves Tern.
-    func send(_ draft: Draft) async throws {
-        try await api.sendDraft(draft.id)
-        sentDraft(draft.id)
-    }
-
-    func sentDraft(_ id: Int) {
-        withAnimation(Motion.move) { drafts.removeAll { $0.id == id } }
-        show("Sent", actionId: nil)
-        // Behind the scenes, so the composer closes as soon as the mail is out.
-        Task {
-            await loadReview()
-            await reloadThreads()
         }
     }
 
@@ -580,6 +580,7 @@ final class AppModel {
     func loadSorter() async {
         sorter = await guarded { try await api.sorter() }
         readStatusOn = await guarded { try await api.readStatus() }
+        undoSend = await guarded { try await api.undoSend() }
     }
 
     /// Whether sent mail carries the read-status image. Nil until settings load.

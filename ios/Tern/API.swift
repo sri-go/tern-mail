@@ -196,7 +196,20 @@ struct API {
     }
 
     /// Only a person can send. The server refuses this from agents, and agents have no way to call it.
-    func sendDraft(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/send", method: "POST") }
+    /// Without a time, the server holds it for the Undo Send seconds first.
+    func sendDraft(_ id: Int, at: Date?) async throws -> SendResult {
+        try await call("/api/drafts/\(id)/send", method: "POST", json: at.map { ["at": $0.serverMillis] } ?? ["undoable": true])
+    }
+
+    /// Sends a scheduled message right away.
+    func sendDraftNow(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/send", method: "POST") }
+
+    func scheduledDrafts() async throws -> [Draft] {
+        try await call("/api/drafts", query: [URLQueryItem(name: "status", value: "scheduled")])
+    }
+
+    /// Takes back a held or scheduled message, which becomes a draft again. Fails once it has gone out.
+    func cancelSend(_ id: Int) async throws -> Draft { try await call("/api/drafts/\(id)/cancel-send", method: "POST") }
 
     func discardDraft(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/discard", method: "POST") }
 
@@ -257,6 +270,12 @@ struct API {
     private nonisolated struct ReadStatusReply: Decodable { let enabled: Bool }
     private nonisolated struct TokenReply: Decodable { let token: String }
     private nonisolated struct ChangesReply: Decodable { let changedAt: Double; let syncedAt: Double?; let actedAt: Double? }
+
+    func undoSend() async throws -> UndoSendSetting { try await call("/api/undo-send") }
+
+    func setUndoSend(_ seconds: Int) async throws -> UndoSendSetting {
+        try await call("/api/undo-send", method: "POST", json: ["seconds": seconds])
+    }
 
     func rotateAgentToken() async throws -> String {
         let reply: TokenReply = try await call("/api/settings/mcp-token", method: "POST")

@@ -92,6 +92,8 @@ export type ActionKind =
   | "unsnooze"
   | "draft"
   | "discard_draft"
+  | "schedule_send"
+  | "send_failed"
   | "send";
 
 export interface ActionRecord {
@@ -124,6 +126,10 @@ export interface Draft {
   /** The email this draft forwards. Its text and header go below the body when it is sent. */
   forwardOfMessageId: string | null;
   attachments: DraftAttachment[];
+  /** Set once the person has sent it and the Worker is holding it: when it goes out. */
+  sendAt: number | null;
+  /** Why the last attempt to send it didn't work. */
+  sendError: string | null;
 }
 
 export interface AccountStatus {
@@ -134,6 +140,16 @@ export interface AccountStatus {
   lastSyncError: string | null;
   pendingDrafts: number;
   mcpTokenSet: boolean;
+}
+
+/** What sending answers. With `actionId` set the message is held until `sendAt`, and undoing that action takes it back. */
+export interface SendResult {
+  actionId: number | null;
+  sendAt: number | null;
+  /** How many seconds Undo Send holds it; null when it went out at once or was scheduled for later. */
+  undoSeconds: number | null;
+  messageId?: string;
+  threadId?: string;
 }
 
 /** The built-in sorter: whether it runs, and whether it can reach Claude. */
