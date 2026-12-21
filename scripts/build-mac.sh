@@ -24,7 +24,7 @@ else
 fi
 
 mkdir -p ios/DerivedData
-echo "Building Tern for Mac 0.1.$build…" >&2
+echo "Building Tern for Mac 0.1.${build}…" >&2
 xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release \
   -destination 'generic/platform=macOS' -derivedDataPath ios/DerivedData \
   CURRENT_PROJECT_VERSION="$build" MARKETING_VERSION="0.1.$build" "$@" build >ios/DerivedData/build.log 2>&1 \
