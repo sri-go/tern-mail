@@ -56,7 +56,7 @@ struct MacSettingsView: View {
             } header: {
                 Text("Inbox")
             } footer: {
-                Text("Split the inbox into tabs by label. A thread shows in the first split it matches; Other holds the rest.")
+                Text("Split the inbox into tabs by label. A thread shows in the first split it matches; the Inbox tab holds the rest.")
                     .foregroundStyle(.secondary)
             }
             .sheet(isPresented: $editingSplits) {

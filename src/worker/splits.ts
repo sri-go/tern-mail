@@ -3,7 +3,7 @@ import type { Db } from "./db";
 
 // The split inbox: tabs the person defines, each one the inbox threads that carry any of its labels.
 // A thread shows in the first split it matches, so every inbox thread is in exactly one tab, and
-// "Other" holds the ones that match none. Splits are settings, not mailbox changes: no label moves.
+// the "Inbox" tab, shown first, holds the ones that match none. Splits are settings, not mailbox changes: no label moves.
 
 const KEY = "splits";
 export const OTHER = "other";
@@ -83,11 +83,14 @@ export function splitWhere(splits: Split[], id: string): { sql: string; binds: s
   return { sql: parts.join(" AND "), binds };
 }
 
-/** The tabs as the apps show them, each with its counts. None until the person adds a split. */
+/**
+ * The tabs as the apps show them, each with its counts: Inbox (whatever no split takes) first, so
+ * it's where the inbox opens, then the splits in order. None until the person adds a split.
+ */
 export async function listSplitTabs(db: Db): Promise<SplitTab[]> {
   const splits = await getSplits(db);
   if (!splits.length) return [];
-  const tabs = [...splits, { id: OTHER, name: "Other", labels: [] }];
+  const tabs = [{ id: OTHER, name: "Inbox", labels: [] }, ...splits];
   return Promise.all(
     tabs.map(async (s) => {
       const where = splitWhere(splits, s.id)!;

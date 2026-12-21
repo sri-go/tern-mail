@@ -3,7 +3,7 @@ import SwiftUI
 // The split inbox, shared by the Mac and the phone: the Inbox as tabs the person defines, each one
 // the inbox threads that carry any of its labels. The server decides which tab a thread is in.
 
-/// A tab of the split inbox, with how many inbox threads it holds. The last one is always "other".
+/// A tab of the split inbox, with how many inbox threads it holds. The first one is always "other", shown as Inbox: the mail no split takes.
 struct SplitTab: Codable, Identifiable, Hashable {
     let id: String
     var name: String
@@ -157,7 +157,7 @@ struct SplitsEditor: View {
                     drafts.append(SplitDraft(name: "", labels: []))
                 }
             } footer: {
-                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and Other holds the rest. With no splits, the inbox is one list.")
+                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. With no splits, the inbox is one list.")
             }
             if let problem {
                 Section {

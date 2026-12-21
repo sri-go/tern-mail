@@ -11,7 +11,7 @@ describe("the split inbox", () => {
     expect(await call<SplitTab[]>("/api/splits")).toEqual([]);
   });
 
-  it("puts every inbox thread in exactly one tab, with Other holding the rest", async () => {
+  it("puts every inbox thread in exactly one tab, with an Inbox tab first holding the rest", async () => {
     const { call } = await signedInApp();
     const saved = await call<SplitTab[]>("/api/splits", {
       method: "PUT",
@@ -21,10 +21,10 @@ describe("the split inbox", () => {
         { name: "Life", labels: ["Label_travel", "Label_receipts"] },
       ] },
     });
-    expect(tabs(saved)).toEqual([["Important", 2], ["Promos", 2], ["Life", 2], ["Other", 6]]);
-    expect(saved.at(-1)!.id).toBe("other");
+    expect(tabs(saved)).toEqual([["Inbox", 6], ["Important", 2], ["Promos", 2], ["Life", 2]]);
+    expect(saved[0]!.id).toBe("other");
 
-    const life = await call<ThreadSummary[]>(`/api/threads?mailbox=split:${saved[2]!.id}`);
+    const life = await call<ThreadSummary[]>(`/api/threads?mailbox=split:${saved[3]!.id}`);
     expect(life.map((t) => t.labels.some((l) => l === "Label_travel" || l === "Label_receipts"))).toEqual([true, true]);
     const other = await call<ThreadSummary[]>("/api/threads?mailbox=split:other");
     expect(other).toHaveLength(6);
@@ -38,27 +38,27 @@ describe("the split inbox", () => {
       body: { splits: [{ name: "Important", labels: ["IMPORTANT"] }, { name: "Unread", labels: ["UNREAD"] }] },
     });
     // Six inbox threads are unread; the two important ones stay in Important.
-    expect(tabs(saved)).toEqual([["Important", 2], ["Unread", 4], ["Other", 6]]);
-    expect(saved[0]!.unread).toBe(2);
-    const unread = await call<ThreadSummary[]>(`/api/threads?mailbox=split:${saved[1]!.id}`);
+    expect(tabs(saved)).toEqual([["Inbox", 6], ["Important", 2], ["Unread", 4]]);
+    expect(saved[1]!.unread).toBe(2);
+    const unread = await call<ThreadSummary[]>(`/api/threads?mailbox=split:${saved[2]!.id}`);
     expect(unread.every((t) => t.unread && !t.labels.includes("IMPORTANT"))).toBe(true);
   });
 
   it("follows the mail: archiving a thread takes it out of its tab", async () => {
     const { call } = await signedInApp();
-    const [important] = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ name: "Important", labels: ["IMPORTANT"] }] } });
+    const [, important] = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ name: "Important", labels: ["IMPORTANT"] }] } });
     const before = await call<ThreadSummary[]>(`/api/threads?mailbox=split:${important!.id}`);
     await call(`/api/threads/${before[0]!.id}/actions`, { body: { action: "archive" } });
     expect(await call<ThreadSummary[]>(`/api/threads?mailbox=split:${important!.id}`)).toHaveLength(1);
-    expect(tabs(await call<SplitTab[]>("/api/splits"))).toEqual([["Important", 1], ["Other", 10]]);
+    expect(tabs(await call<SplitTab[]>("/api/splits"))).toEqual([["Inbox", 10], ["Important", 1]]);
   });
 
   it("keeps ids across edits, and shows nothing for a split that's gone", async () => {
     const { call } = await signedInApp();
     const first = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ name: "Important", labels: ["IMPORTANT"] }] } });
-    const renamed = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ ...first[0], name: "VIP" }] } });
-    expect(renamed[0]!.id).toBe(first[0]!.id);
-    expect(renamed[0]!.name).toBe("VIP");
+    const renamed = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ ...first[1], name: "VIP" }] } });
+    expect(renamed[1]!.id).toBe(first[1]!.id);
+    expect(renamed[1]!.name).toBe("VIP");
     expect(await call<ThreadSummary[]>("/api/threads?mailbox=split:nope")).toEqual([]);
     await call("/api/splits", { method: "PUT", body: { splits: [] } });
     expect(await call<SplitTab[]>("/api/splits")).toEqual([]);
