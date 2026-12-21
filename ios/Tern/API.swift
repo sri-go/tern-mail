@@ -56,7 +56,16 @@ struct API {
         self.token = token
     }
 
-    private func call<T: Decodable & Sendable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil) async throws -> T {
+    private func call<T: Decodable & Sendable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil, text: String? = nil) async throws -> T {
+        try await Self.decode(await data(path, method: method, query: query, json: json, text: text))
+    }
+
+    /// Off the main thread: a list or a long thread takes long enough to decode to drop frames.
+    @concurrent private nonisolated static func decode<T: Decodable & Sendable>(_ data: Data) async throws -> T {
+        try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private func data(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil, text: String? = nil) async throws -> Data {
         guard var comps = URLComponents(string: base + path), comps.scheme == "https" || comps.host == "localhost" else {
             throw APIError(message: "That server address doesn't look right. It should start with https://", status: 0)
         }
@@ -68,18 +77,17 @@ struct API {
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         if let json { req.httpBody = try JSONSerialization.data(withJSONObject: json) }
+        if let text {
+            req.setValue("text/plain", forHTTPHeaderField: "content-type")
+            req.httpBody = Data(text.utf8)
+        }
         let (data, response) = try await Self.session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? "The server said no (\(status))."
             throw APIError(message: message, status: status)
         }
-        return try await Self.decode(data)
-    }
-
-    /// Off the main thread: a list or a long thread takes long enough to decode to drop frames.
-    @concurrent private nonisolated static func decode<T: Decodable & Sendable>(_ data: Data) async throws -> T {
-        try JSONDecoder().decode(T.self, from: data)
+        return data
     }
 
     private static func path(_ id: String) -> String {
@@ -174,9 +182,12 @@ struct API {
 
     func drafts() async throws -> [Draft] { try await call("/api/drafts") }
 
-    func createDraft(threadId: String?, to: String, cc: String, subject: String, body: String) async throws -> Draft {
+    func draft(_ id: Int) async throws -> Draft { try await call("/api/drafts/\(id)") }
+
+    func createDraft(threadId: String?, forwardOf: String? = nil, to: String, cc: String, subject: String, body: String) async throws -> Draft {
         var json: [String: Any] = ["to": to, "cc": cc, "subject": subject, "body": body]
         if let threadId { json["threadId"] = threadId }
+        if let forwardOf { json["forwardOf"] = forwardOf }
         return try await call("/api/drafts", method: "POST", json: json)
     }
 
@@ -188,6 +199,39 @@ struct API {
     func sendDraft(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/send", method: "POST") }
 
     func discardDraft(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/discard", method: "POST") }
+
+    // ---------- files ----------
+
+    /// A file from an email. The server passes on Gmail's JSON, which holds the file as base64url.
+    func attachment(_ messageId: String, _ partId: String) async throws -> Data {
+        let json = try await data("/api/messages/\(Self.path(messageId))/attachments/\(Self.path(partId))")
+        guard let file = await Task.detached(operation: { Self.decodeFile(json) }).value else {
+            throw APIError(message: "The file didn't arrive in one piece.", status: 0)
+        }
+        return file
+    }
+
+    nonisolated private static func decodeFile(_ json: Data) -> Data? {
+        guard let reply = try? JSONSerialization.jsonObject(with: json) as? [String: Any], var text = reply["data"] as? String else { return nil }
+        text = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        text += String(repeating: "=", count: (4 - text.utf8.count % 4) % 4)
+        return Data(base64Encoded: text)
+    }
+
+    /// Puts a file on a draft. Its contents follow through `putChunk`.
+    func addAttachment(_ draftId: Int, filename: String, mimeType: String, size: Int, contentId: String?) async throws -> DraftAttachment {
+        var json: [String: Any] = ["filename": filename, "mimeType": mimeType, "size": size]
+        if let contentId { json["contentId"] = contentId }
+        return try await call("/api/drafts/\(draftId)/attachments", method: "POST", json: json)
+    }
+
+    func putChunk(_ draftId: Int, _ fileId: Int, _ seq: Int, base64: String) async throws {
+        let _: Empty = try await call("/api/drafts/\(draftId)/attachments/\(fileId)/chunks/\(seq)", method: "PUT", text: base64)
+    }
+
+    func removeAttachment(_ draftId: Int, _ fileId: Int) async throws {
+        let _: Empty = try await call("/api/drafts/\(draftId)/attachments/\(fileId)", method: "DELETE")
+    }
 
     // ---------- settings ----------
 

@@ -7,7 +7,7 @@ struct ThreadDetailView: View {
     let thread: ThreadSummary
     @State private var detail: ThreadDetail?
     @State private var error: String?
-    @State private var compose: ComposeContext?
+    @State private var compose: DraftWriter?
     @State private var showSnooze = false
     /// The star as you last set it here, ahead of the server.
     @State private var starredNow: Bool?
@@ -23,7 +23,7 @@ struct ThreadDetailView: View {
                     .padding(.bottom, 4)
                 if let detail {
                     ForEach(detail.messages) { message in
-                        MessageCard(message: message)
+                        MessageCard(message: message) { Task { await forward(message.id) } }
                     }
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -78,6 +78,12 @@ struct ThreadDetailView: View {
                 } label: {
                     Label("Reply all", systemImage: "arrowshape.turn.up.left.2")
                 }
+                Spacer()
+                Button {
+                    Task { await forward(nil) }
+                } label: {
+                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                }
             }
         }
         .confirmationDialog("Snooze until", isPresented: $showSnooze, titleVisibility: .visible) {
@@ -88,8 +94,8 @@ struct ThreadDetailView: View {
                 }
             }
         }
-        .sheet(item: $compose) { context in
-            ComposerView(context: context)
+        .sheet(item: $compose) { writer in
+            ComposerView(writer: writer)
         }
         .task {
             await load()
@@ -111,14 +117,40 @@ struct ThreadDetailView: View {
         }
     }
 
-    /// Opens the reply at once; the composer fills in the recipients when the server answers.
+    /// Opens the reply at once, and fills in the recipients when the server answers.
     private func startReply(all: Bool) {
-        compose = ComposeContext(threadId: thread.id, replyAll: all)
+        // Carry on with a reply you'd started here.
+        if let saved = model.savedReply(in: thread.id) {
+            compose = DraftWriter(ComposeContext(saved), model: model)
+            return
+        }
+        let writer = DraftWriter(ComposeContext(threadId: thread.id), model: model)
+        compose = writer
+        Task {
+            do {
+                let reply = try await model.replyContext(for: thread.id, all: all)
+                // Anything typed meanwhile stays.
+                let now = writer.fields
+                writer.address(to: now.to.isEmpty ? reply.to : now.to, cc: now.cc.isEmpty ? reply.cc : now.cc,
+                               subject: now.subject.isEmpty ? reply.subject : now.subject)
+            } catch {
+                writer.error = error.localizedDescription
+            }
+        }
+    }
+
+    private func forward(_ messageId: String?) async {
+        do {
+            compose = DraftWriter(try await model.forwardContext(for: thread.id, messageId: messageId), model: model)
+        } catch {
+            model.show(error.localizedDescription, actionId: nil)
+        }
     }
 }
 
 struct MessageCard: View {
     let message: Message
+    let forward: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -135,6 +167,10 @@ struct MessageCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .contentShape(.rect)
+            .contextMenu {
+                Button("Forward this email", systemImage: "arrowshape.turn.up.right", action: forward)
+            }
             if !message.to.isEmpty {
                 Text("To \(message.to)\(message.cc.isEmpty ? "" : ", cc \(message.cc)")")
                     .font(.caption)
@@ -142,6 +178,7 @@ struct MessageCard: View {
                     .lineLimit(2)
             }
             MessageBodyView(message: message)
+            AttachmentList(message: message)
             if let status = message.readStatus {
                 Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)

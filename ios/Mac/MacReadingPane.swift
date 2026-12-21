@@ -18,7 +18,7 @@ struct MacReadingPane: View {
 
     var body: some View {
         let summary = ui.summary(threadId, model: model)
-        let drafts = model.drafts.filter { $0.threadId == threadId }
+        let drafts = model.drafts.filter { $0.threadId == threadId && $0.id != ui.inlineReply?.draftId && $0.id != ui.compose?.draftId }
         ScrollViewReader { scroller in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -57,8 +57,8 @@ struct MacReadingPane: View {
                         .id(message.id)
                     }
                     .transition(.opacity)
-                    if ui.inlineReply?.threadId == threadId {
-                        MacInlineReply()
+                    if let reply = ui.inlineReply, reply.threadId == threadId {
+                        MacInlineReply(writer: reply)
                             .id("reply")
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
@@ -128,6 +128,13 @@ struct MacReadingPane: View {
                     Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
                 }
                 .help("Reply all (A)")
+
+                Button {
+                    ui.forward(threadId, model: model)
+                } label: {
+                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                }
+                .help("Forward (F)")
             }
         }
         .onChange(of: threadId) { opened = [:] }
@@ -198,6 +205,8 @@ struct MacCollapsedMessage: View {
 }
 
 struct MacMessageCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
     let message: Message
     /// Folds the card back to one line; nil when it's the thread's only email.
     var collapse: (() -> Void)? = nil
@@ -233,6 +242,9 @@ struct MacMessageCard: View {
                 // In a conversation, a click anywhere on the header folds the email, like the chevron.
                 .contentShape(.rect)
                 .onTapGesture { collapse?() }
+                .contextMenu {
+                    Button("Forward This Email") { ui.forward(message.threadId, messageId: message.id, model: model) }
+                }
                 if !message.to.isEmpty {
                     Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
                         .font(.caption)
@@ -251,6 +263,10 @@ struct MacMessageCard: View {
             if message.hasHTML {
                 MessageBodyView(message: message, cornerRadius: 0)
             }
+            if message.attachments?.isEmpty == false {
+                AttachmentList(message: message)
+                    .padding(16)
+            }
             if let status = message.readStatus {
                 Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)
@@ -261,7 +277,7 @@ struct MacMessageCard: View {
     }
 }
 
-/// A reply an agent wrote. It waits here until you send it, change it or throw it away.
+/// A reply an agent wrote, or one you left unfinished. It waits here until you send it, change it or throw it away.
 struct MacDraftCard: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -270,7 +286,7 @@ struct MacDraftCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Agent draft, waiting for you", systemImage: "sparkles")
+            Label(draft.isMine ? "Your draft" : "Agent draft, waiting for you", systemImage: draft.isMine ? "pencil" : "sparkles")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
             if !draft.reason.isEmpty {
@@ -278,18 +294,19 @@ struct MacDraftCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text("To \(draft.to)")
+            Text(draft.to.isEmpty ? "No recipient yet" : "To \(draft.to)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(draft.body)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            DraftExtras(draft: draft)
             HStack {
                 Button {
                     sending = true
                     Task {
                         do {
-                            try await model.send(ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body))
+                            try await model.send(draft)
                         } catch {
                             model.show(error.localizedDescription, actionId: nil)
                         }
@@ -302,11 +319,11 @@ struct MacDraftCard: View {
                 .disabled(sending || draft.to.isEmpty)
 
                 Button("Edit") {
-                    ui.compose = ComposeContext(threadId: draft.threadId, draftId: draft.id, to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body)
+                    ui.compose = DraftWriter(ComposeContext(draft), model: model)
                 }
                 Spacer()
                 Button("Discard", role: .destructive) {
-                    Task { await model.discard(draft) }
+                    Task { await model.discardDraft(draft.id) }
                 }
                 .buttonStyle(.borderless)
             }
@@ -321,14 +338,8 @@ struct MacDraftCard: View {
 struct MacInlineReply: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
+    @Bindable var writer: DraftWriter
     @FocusState private var focused: Bool
-    @State private var sending = false
-    @State private var error: String?
-
-    private var context: ComposeContext? { ui.inlineReply }
-    private var body_: Binding<String> {
-        Binding(get: { ui.inlineReply?.body ?? "" }, set: { ui.inlineReply?.body = $0 })
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -337,13 +348,15 @@ struct MacInlineReply: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            TextEditor(text: body_)
+            TextEditor(text: $writer.fields.body)
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 110, maxHeight: 360)
                 .focused($focused)
                 .onExitCommand { ui.leaveReply() }
-            if let error {
+                .disabled(writer.sending)
+            DraftFiles(writer: writer)
+            if let error = writer.error {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -352,21 +365,24 @@ struct MacInlineReply: View {
                 Button {
                     send()
                 } label: {
-                    if sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                    if writer.sending { ProgressView().controlSize(.small) } else { Text("Send") }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(sending || (context?.to ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(!writer.canSend)
                 .help("Send (⌘Return)")
 
+                MacAttachButton(writer: writer)
+
                 Button(ui.inlineReplyAll ? "Reply to sender only" : "Reply all") {
-                    if let id = context?.threadId { ui.reply(id, all: !ui.inlineReplyAll, model: model) }
+                    if let id = writer.threadId { ui.reply(id, all: !ui.inlineReplyAll, model: model) }
                 }
                 .buttonStyle(.borderless)
 
                 Button("Open in window") {
-                    ui.compose = context
+                    // The same draft moves to the window, so nothing is saved twice.
                     ui.inlineReply = nil
+                    ui.compose = writer
                 }
                 .buttonStyle(.borderless)
 
@@ -379,6 +395,8 @@ struct MacInlineReply: View {
         .padding(16)
         .background(.background, in: .rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
+        .macFileDrop(writer)
+        .task(id: writer.id) { await writer.start() }
         // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.
         .task(id: ui.replyFocus) {
             try? await Task.sleep(for: .milliseconds(60))
@@ -387,24 +405,18 @@ struct MacInlineReply: View {
     }
 
     private var recipients: String {
-        guard let context else { return "" }
-        if context.to.isEmpty { return "Reply" }
-        return context.cc.isEmpty ? "To \(context.to)" : "To \(context.to), cc \(context.cc)"
+        let fields = writer.fields
+        if fields.to.isEmpty { return "Reply" }
+        return fields.cc.isEmpty ? "To \(fields.to)" : "To \(fields.to), cc \(fields.cc)"
     }
 
     private func send() {
-        guard let context else { return }
-        sending = true
-        error = nil
         Task {
-            do {
-                try await model.send(context)
-                ui.inlineReply = nil
-                ui.listFocus += 1
-            } catch {
-                self.error = error.localizedDescription
-            }
-            sending = false
+            guard await writer.send() else { return }
+            // You may have moved to another thread, and started a reply there, while it sent.
+            guard ui.inlineReply === writer else { return }
+            ui.inlineReply = nil
+            ui.listFocus += 1
         }
     }
 }
