@@ -30,8 +30,6 @@ func macSnapshotIfAsked() async {
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
-    if screen == "palette" { ui.paletteOpen = true }
-    if screen == "problem" { model.serverURL = "http://localhost:1"; ui.query = "x"; ui.runSearch(model: model) }
     if screen == "conversation" { ui.selectedThread = "demo-project" }
     guard screen == "invoice" || screen == "forward" else { return }
     ui.selectedThread = "demo-invoice"
