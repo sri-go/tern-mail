@@ -55,7 +55,7 @@ struct MacMailWindow: View {
             presenting: ui.snoozing
         ) { thread in
             ForEach(Snooze.options()) { option in
-                Button(option.label) { ui.act(.snooze(option.date), on: thread, model: model) }
+                Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
             }
         }
         .overlay(alignment: .bottom) { MacToast() }
@@ -132,24 +132,32 @@ struct MacThreadList: View {
 
     var body: some View {
         @Bindable var ui = ui
-        List(threads, selection: $ui.selectedThread) { thread in
-            MacThreadRow(thread: thread)
-                .tag(thread.id)
-                .contextMenu {
-                    Button(thread.inInbox ? "Mark Done" : "Move to Inbox") { ui.done(thread, model: model) }
-                    Button(thread.starred ? "Unstar" : "Star") { ui.toggleStar(thread, model: model) }
-                    Button(thread.unread ? "Mark Read" : "Mark Unread") {
-                        ui.act(thread.unread ? .read : .unread, on: thread, model: model)
+        List(selection: $ui.selectedThread) {
+            ForEach(MailStacks.group(threads), id: \.[0].id) { group in
+                if group.count > 1 && !ui.openStacks.contains(group[0].id) {
+                    MacStackRow(threads: group)
+                        .tag(group[0].id)
+                        .contextMenu { menu(for: group[0], acting: group) }
+                        // A second click on a selected stack opens it, as Return does.
+                        .simultaneousGesture(TapGesture().onEnded {
+                            if ui.selectedThread == group[0].id {
+                                withAnimation(.snappy) { _ = ui.openStacks.insert(group[0].id) }
+                            }
+                        })
+                } else {
+                    ForEach(group) { thread in
+                        MacThreadRow(thread: thread)
+                            .padding(.leading, group.count > 1 ? 10 : 0)
+                            .overlay(alignment: .leading) {
+                                if group.count > 1 {
+                                    Capsule().fill(Color(nsColor: .separatorColor)).frame(width: 2)
+                                }
+                            }
+                            .tag(thread.id)
+                            .contextMenu { menu(for: thread, acting: [thread]) }
                     }
-                    Menu("Snooze") {
-                        ForEach(Snooze.options()) { option in
-                            Button(option.label) { ui.act(.snooze(option.date), on: thread, model: model) }
-                        }
-                    }
-                    Divider()
-                    Button("Reply") { ui.reply(thread.id, all: false, model: model) }
-                    Button("Reply All") { ui.reply(thread.id, all: true, model: model) }
                 }
+            }
         }
         .listStyle(.inset)
         .focused($focused)
@@ -183,6 +191,32 @@ struct MacThreadList: View {
         .onChange(of: ui.listFocus) { focused = true }
     }
 
+    @ViewBuilder
+    private func menu(for thread: ThreadSummary, acting threads: [ThreadSummary]) -> some View {
+        Button(thread.inInbox ? "Mark Done" : "Move to Inbox") {
+            ui.act({ $0.inInbox ? .archive : .unarchive }, on: threads, model: model)
+        }
+        Button(threads.allSatisfy(\.starred) ? "Unstar" : "Star") {
+            let star = !threads.allSatisfy(\.starred)
+            ui.act({ _ in star ? .star : .unstar }, on: threads, model: model)
+        }
+        Button(threads.contains(where: \.unread) ? "Mark Read" : "Mark Unread") {
+            let read = threads.contains(where: \.unread)
+            ui.act({ _ in read ? .read : .unread }, on: threads, model: model)
+        }
+        Menu("Snooze") {
+            ForEach(Snooze.options()) { option in
+                Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: threads, model: model) }
+            }
+        }
+        if threads.count > 1 {
+            Button("Open Stack") { withAnimation(.snappy) { _ = ui.openStacks.insert(thread.id) } }
+        }
+        Divider()
+        Button("Reply") { ui.reply(thread.id, all: false, model: model) }
+        Button("Reply All") { ui.reply(thread.id, all: true, model: model) }
+    }
+
     /// On a Mac something is always open: keep the selection on a thread that's in the list.
     private func keepSelection() {
         if let id = ui.selectedThread, threads.contains(where: { $0.id == id }) { return }
@@ -193,19 +227,25 @@ struct MacThreadList: View {
 struct MacThreadRow: View {
     @Environment(MacUI.self) private var ui
     let thread: ThreadSummary
+    /// The whole stack, newest first, when this row stands for one.
+    var stack: [ThreadSummary] = []
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Circle()
-                .fill(thread.unread ? Color.accentColor : Color.clear)
+                .fill(unread ? Color.accentColor : Color.clear)
                 .frame(width: 7, height: 7)
                 .padding(.top, 6)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(thread.sender)
-                        .fontWeight(thread.unread ? .semibold : .regular)
+                        .fontWeight(unread ? .semibold : .regular)
                         .lineLimit(1)
-                    if thread.messageCount > 1 {
+                    if stack.count > 1 {
+                        Text("· \(stack.count) emails")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if thread.messageCount > 1 {
                         Text("\(thread.messageCount)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -223,7 +263,7 @@ struct MacThreadRow: View {
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
                     .fontWeight(thread.unread ? .medium : .regular)
                     .lineLimit(1)
-                Text(thread.snippet)
+                Text(stack.count > 1 ? stack.dropFirst().map { $0.subject.isEmpty ? "(no subject)" : $0.subject }.joined(separator: " · ") : thread.snippet)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -240,6 +280,8 @@ struct MacThreadRow: View {
         }
         .padding(.vertical, 4)
     }
+
+    private var unread: Bool { stack.count > 1 ? stack.contains(where: \.unread) : thread.unread }
 }
 
 struct MacChip: View {

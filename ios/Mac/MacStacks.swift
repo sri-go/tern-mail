@@ -1,0 +1,103 @@
+import SwiftUI
+
+/// Emails from one sender that arrive close together fold into one row, drawn as a small stack of
+/// paper: a run of orders, shipping notices or alerts takes one line instead of five.
+enum MailStacks {
+    /// How close together, in milliseconds, two threads from one sender must be to stack.
+    static let window: Double = 24 * 60 * 60 * 1000
+
+    /// The list as groups, in order: a thread on its own, or a run of threads next to each other
+    /// from one sender, each within a day of the one before it.
+    static func group(_ threads: [ThreadSummary]) -> [[ThreadSummary]] {
+        var groups: [[ThreadSummary]] = []
+        for thread in threads {
+            if let previous = groups.last?.last, let key = key(thread), key == self.key(previous),
+               abs(previous.lastMessageAt - thread.lastMessageAt) <= window {
+                groups[groups.count - 1].append(thread)
+            } else {
+                groups.append([thread])
+            }
+        }
+        return groups
+    }
+
+    private static func key(_ thread: ThreadSummary) -> String? {
+        let email = thread.fromEmail.trimmingCharacters(in: .whitespaces).lowercased()
+        return email.isEmpty ? nil : email
+    }
+}
+
+extension MacUI {
+    /// The folded stack whose row is this thread (the stack's newest email), if there is one.
+    func foldedStack(at id: String?, in threads: [ThreadSummary]) -> [ThreadSummary]? {
+        guard let id else { return nil }
+        return MailStacks.group(threads).first { $0.count > 1 && $0[0].id == id && !openStacks.contains(id) }
+    }
+
+    /// The open stack that holds this thread, if there is one.
+    func openStack(holding id: String?, in threads: [ThreadSummary]) -> [ThreadSummary]? {
+        guard let id else { return nil }
+        return MailStacks.group(threads).first { $0.count > 1 && openStacks.contains($0[0].id) && $0.contains { $0.id == id } }
+    }
+
+    /// The rows J and K move through: a folded stack is one stop, its newest email.
+    func stops(_ threads: [ThreadSummary]) -> [String] {
+        MailStacks.group(threads).flatMap { group in
+            group.count > 1 && !openStacks.contains(group[0].id) ? [group[0].id] : group.map(\.id)
+        }
+    }
+
+    /// What a key acts on: the whole stack when its folded row is selected, else the one thread.
+    func targets(_ thread: ThreadSummary, model: AppModel) -> [ThreadSummary] {
+        foldedStack(at: thread.id, in: visible(model)) ?? [thread]
+    }
+
+    /// Applies an action to several threads at once, moving the selection past them first.
+    func act(_ action: @escaping (ThreadSummary) -> ThreadAction, on threads: [ThreadSummary], model: AppModel) {
+        guard threads.count > 1 else {
+            if let thread = threads.first { act(action(thread), on: thread, model: model) }
+            return
+        }
+        let ids = Set(threads.map(\.id))
+        let leaving = threads.filter { !AppModel.belongs(AppModel.predicted($0, action($0)), in: model.mailbox) }
+        if searchResults == nil, !leaving.isEmpty, let id = selectedThread, ids.contains(id) {
+            let all = stops(visible(model))
+            let at = all.firstIndex(of: id) ?? 0
+            let rest = all.filter { !ids.contains($0) }
+            selectedThread = rest.isEmpty ? nil : rest[min(at, rest.count - 1)]
+        }
+        Task {
+            for thread in threads { await model.perform(action(thread), on: thread, quiet: true) }
+            model.show("\(threads.count) emails updated", actionId: nil)
+        }
+    }
+}
+
+/// A folded stack: the newest email's row on a card, with the edges of the others showing beneath.
+struct MacStackRow: View {
+    let threads: [ThreadSummary]
+
+    var body: some View {
+        MacThreadRow(thread: threads[0], stack: threads)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(.background, in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+            .background(alignment: .bottom) {
+                ZStack(alignment: .bottom) {
+                    edge.padding(.horizontal, 12).offset(y: 8)
+                    edge.padding(.horizontal, 6).offset(y: 4)
+                }
+            }
+            .padding(.bottom, 9)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("A stack of \(threads.count) emails. Press Return to open it.")
+    }
+
+    private var edge: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(.background)
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+            .frame(height: 20)
+    }
+}

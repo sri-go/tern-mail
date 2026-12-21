@@ -18,6 +18,8 @@ final class MacUI {
     var selectedDraft: Int?
     var compose: ComposeContext?
     var snoozing: ThreadSummary?
+    /// The stacks you've opened, by the id of each one's newest email. Folded otherwise.
+    var openStacks: Set<String> = []
     var labels: [MailLabel] = []
     var searchResults: [ThreadSummary]?
     /// What's in the toolbar's search field.
@@ -146,17 +148,18 @@ final class MacUI {
     }
 
     func step(_ delta: Int, model: AppModel) {
-        let list = visible(model)
+        let list = stops(visible(model))
         guard !list.isEmpty else { return }
-        guard let id = selectedThread, let i = list.firstIndex(where: { $0.id == id }) else {
-            selectedThread = list.first?.id
+        guard let id = selectedThread, let i = list.firstIndex(of: id) else {
+            selectedThread = list.first
             return
         }
-        selectedThread = list[min(max(i + delta, 0), list.count - 1)].id
+        selectedThread = list[min(max(i + delta, 0), list.count - 1)]
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, U unread, J and K to move, C to write.
+    /// A reply all, U unread, J and K to move, C to write. On a folded stack, Return opens it,
+    /// E, S and U act on all of it; Esc folds an open stack back up.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {
         case "j":
@@ -172,13 +175,28 @@ final class MacUI {
             break
         }
         guard let id = selectedThread, let t = summary(id, model: model) else { return .ignored }
+        let list = visible(model)
+        if characters == "\r", foldedStack(at: id, in: list) != nil {
+            withAnimation(.snappy) { _ = openStacks.insert(id) }
+            return .handled
+        }
+        if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {
+            withAnimation(.snappy) { _ = openStacks.remove(stack[0].id) }
+            selectedThread = stack[0].id
+            return .handled
+        }
+        let all = targets(t, model: model)
         switch characters {
-        case "e": done(t, model: model)
-        case "s": toggleStar(t, model: model)
+        case "e": act({ $0.inInbox ? .archive : .unarchive }, on: all, model: model)
+        case "s":
+            let star = !all.allSatisfy(\.starred)
+            act({ _ in star ? .star : .unstar }, on: all, model: model)
         case "h": snoozing = t
         case "\r", "r": reply(t.id, all: false, model: model)
         case "a": reply(t.id, all: true, model: model)
-        case "u": act(t.unread ? .read : .unread, on: t, model: model)
+        case "u":
+            let read = all.contains(where: \.unread)
+            act({ _ in read ? .read : .unread }, on: all, model: model)
         default: return .ignored
         }
         return .handled
