@@ -1,7 +1,11 @@
 name: Mac build
 
+# Checks each branch. Merges to main are left to Mac release and iOS build, which compile the same
+# code: a third Mac runner there would only hold up the branches waiting for one.
+
 on:
   push:
+    branches-ignore: [main]
     paths: ["ios/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
 
@@ -26,6 +30,13 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Start building the app to download (Release, Apple silicon and Intel)
+        # Runs alongside the screenshots, which mostly wait for the app to load.
+        run: |
+          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
+          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -52,7 +63,16 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
+          shoot inbox ""
+          shoot invoice "-startTab invoice"
+          shoot forward "-startTab forward"
           # After the forward, so its saved draft is there.
+          shoot review "-startTab review"
+          shoot scheduled "-startTab scheduled"
+          shoot undo "-startTab undo"
+          shoot inbox-dark "-snapshotDark YES"
+          shoot update "-demoUpdateReady YES"
+          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           # The hidden sidebar, with a real pointer: rest on the left edge, pick All mail, press J, move away.
           cat > pointer.swift <<'SWIFT'
           import CoreGraphics
@@ -77,10 +97,11 @@ jobs:
           swiftc pointer.swift -o pointer
           TERN='tell application "System Events" to tell process "Tern"'
           snap() { screencapture -x "shots/screen-hover-$1.png"; }
-          for v in kvo bind kvobind; do
+          for v in light dark; do
+          [ $v = dark ] && osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
           security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
           ./pointer move 500 400
-          open -n --stderr "$PWD/err-$v.log" ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -variant $v -sidebarShown NO -SUEnableAutomaticChecks NO
+          open -n --stderr "$PWD/err-$v.log" ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO
           sleep 12
           ./pointer move 5 400; sleep 3; snap $v-01-edge
           ./pointer click 90 299; sleep 1; snap $v-02-all-mail
@@ -107,6 +128,17 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
+      - name: Finish the app to download
+        run: |
+          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
+          grep -E "error:|BUILD" release.log || true
+          grep -q "BUILD SUCCEEDED" release.log
+          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
+          ls -la Tern-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tern-mac
+          path: Tern-mac.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:

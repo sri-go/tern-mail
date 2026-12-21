@@ -8,13 +8,7 @@ struct MacMailWindow: View {
 
     var body: some View {
         @Bindable var ui = ui
-        NavigationSplitView(columnVisibility: Binding(get: { ui.columns }, set: { new in
-            let e = NSApp.currentEvent
-            NSLog("DBG write \(String(describing: new).suffix(60)) event \(e.map { "\($0.type.rawValue)" } ?? "nil") buttons \(NSEvent.pressedMouseButtons)")
-            if (UserDefaults.standard.string(forKey: "variant") ?? "").contains("bind"), new == .all, ui.columns != .all,
-               ![.leftMouseDown, .leftMouseUp, .keyDown].contains(e?.type ?? .mouseMoved) { NSLog("DBG refused"); return }
-            ui.columns = new
-        })) {
+        NavigationSplitView(columnVisibility: $ui.columns) {
             MacSidebar()
                 .safeAreaInset(edge: .bottom, spacing: 0) { MacRelaunchRow() }
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)

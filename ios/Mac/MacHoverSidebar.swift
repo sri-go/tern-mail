@@ -79,8 +79,8 @@ private struct HoverArea: NSViewRepresentable {
     func updateNSView(_ view: Area, context: Context) {
         view.onChange = onChange
         view.sidebarHidden = sidebarHidden
-        // After SwiftUI has finished with the split view in this update.
-        Task { view.holdSidebar() }
+        // Later, since the split view may not be in the window yet.
+        Task { view.findSidebar() }
     }
 
     final class Area: NSView {
@@ -88,7 +88,6 @@ private struct HoverArea: NSViewRepresentable {
         var sidebarHidden = false
         private weak var sidebar: NSSplitViewItem?
         private var watch: NSKeyValueObservation?
-        private let variant = UserDefaults.standard.string(forKey: "variant") ?? ""
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -100,27 +99,24 @@ private struct HoverArea: NSViewRepresentable {
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func mouseEntered(with event: NSEvent) {
-            holdSidebar()
-            report()
-        }
+        override func mouseEntered(with event: NSEvent) { report() }
         override func mouseExited(with event: NSEvent) { report() }
+
+        func findSidebar() {
+            if sidebar == nil, let content = window?.contentView {
+                sidebar = Self.sidebar(in: content)
+                // SwiftUI turns it back on with each update of the split view.
+                watch = sidebar?.observe(\.canCollapse) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.holdSidebar() }
+                }
+            }
+            holdSidebar()
+        }
 
         /// macOS opens a hidden sidebar at the edge only if you could collapse it again. ⌘B and the
         /// toolbar button open it either way.
-        func holdSidebar() {
-            if sidebar == nil, let content = window?.contentView {
-                sidebar = Self.sidebar(in: content)
-                NSLog("DBG looked, found \(sidebar != nil)")
-                if variant.contains("kvo") {
-                    watch = sidebar?.observe(\.canCollapse) { [weak self] item, _ in
-                        NSLog("DBG canCollapse now \(item.canCollapse)")
-                        MainActor.assumeIsolated { self?.holdSidebar() }
-                    }
-                }
-            }
+        private func holdSidebar() {
             guard let sidebar, sidebar.canCollapse == sidebarHidden else { return }
-            NSLog("DBG set canCollapse \(!sidebarHidden)")
             sidebar.canCollapse = !sidebarHidden
         }
 
