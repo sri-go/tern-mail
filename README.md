@@ -121,7 +121,9 @@ The sorter files into Gmail labels, so the same labels show in Gmail. Every chan
 
 Mail you send from Tern carries a hidden 1×1 image with its own address on your Worker (`/t/<token>.gif`). When a recipient's mail app loads it, the sent message shows "Opened" with the time and count. Turn it off in **Settings → Sent mail → Read status**; mail sent while it's off has no image.
 
-It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, a message to several people can't say who opened it, and looking at your own sent copy in Gmail counts too.
+It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, and a message to several people can't say who opened it.
+
+Your own views are left out where Tern can tell: the apps never load the image, and a load from a network the signed-in apps used in the last 24 hours isn't counted (so neither is someone on the same Wi-Fi). Looking at your sent copy in Gmail still counts, because Gmail loads images from Google's servers for you and recipients alike. Apple Mail's Mail Privacy Protection hides your address in the same way. The Worker keeps your apps' recent addresses for this and never stores recipients'.
 
 ## Undo Send and Send Later
 
@@ -164,7 +166,7 @@ Or run `npm run mac`: it builds a Release copy, quits Tern, replaces `/Applicati
 
 ### Updates
 
-Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed hourly and install updates in the background; **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from your Mac.
+Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed hourly and download updates in the background, then show **Relaunch to update** at the foot of the sidebar, or in the toolbar when the sidebar is hidden. Quitting Tern installs a downloaded update too. **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from your Mac.
 
 Releases are signed with your Apple Development certificate, so they install on your own Macs; other Macs warn that the app isn't notarized. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
 

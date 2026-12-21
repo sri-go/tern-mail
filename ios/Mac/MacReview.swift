@@ -116,6 +116,7 @@ struct MacDraftPane: View {
 /// A draft, open for changes before you send it. Changes save as you make them.
 struct MacDraftEditor: View {
     let draft: Draft
+    @Environment(MacUI.self) private var ui
     @State private var writer: DraftWriter
 
     init(draft: Draft, model: AppModel) {
@@ -147,7 +148,11 @@ struct MacDraftEditor: View {
         .padding(24)
         .macFileDrop(writer)
         .task { await writer.start() }
-        .onDisappear { writer.close() }
+        .onChange(of: writer.unsaved) { ui.draftEdited = writer.unsaved }
+        .onDisappear {
+            ui.draftEdited = false
+            writer.close()
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Draft, ThreadDetail, ThreadSummary } from "../src/shared/types";
 import type { Db } from "../src/worker/db";
+import { networkOf, noteOwnAddress, recordOpen } from "../src/worker/readstatus";
 import { demoEnv, request, signedInApp } from "./api";
 
 /** The API the Mac and iPhone apps use, run against the real Hono app and an in-memory demo database. */
@@ -81,6 +82,52 @@ describe("read status", () => {
     expect(pixel.headers.get("content-type")).toBe("image/gif");
     expect(pixel.headers.get("cache-control")).toContain("no-store");
     expect((await sent()).readStatus).toMatchObject({ opens: 1 });
+  });
+
+  it("ignores loads from a network the signed-in app is on, and counts everyone else", async () => {
+    const { env, token, call } = await signedInApp();
+    const { messageId, sent } = await send(call);
+    const row = await (env.DB as Db).prepare("SELECT token FROM opens WHERE message_id = ?").bind(messageId).first<{ token: string }>();
+    const appFrom = (ip: string) => request(env, "/api/me", { headers: { authorization: `Bearer ${token}`, "cf-connecting-ip": ip } });
+    const loadFrom = (ip: string) => request(env, `/t/${row!.token}.gif`, { headers: { "cf-connecting-ip": ip } });
+
+    await appFrom("203.0.113.7");
+    // Moving to another network counts right away, though the session was just checked.
+    await appFrom("2001:db8:1:2:aaaa::1");
+    expect((await loadFrom("203.0.113.7")).headers.get("content-type")).toBe("image/gif");
+    await loadFrom("2001:db8:1:2:bbbb:cccc:dddd:2");
+    expect((await sent()).readStatus).toEqual({ opens: 0, firstOpenedAt: null, lastOpenedAt: null });
+
+    await loadFrom("198.51.100.9");
+    await loadFrom("2001:db8:1:3::1");
+    expect((await sent()).readStatus).toMatchObject({ opens: 2 });
+  });
+
+  it("doesn't learn an address from a request that isn't signed in", async () => {
+    const { env } = await signedInApp();
+    await request(env, "/api/me", { headers: { authorization: `Bearer ${"0".repeat(64)}`, "cf-connecting-ip": "198.51.100.9" } });
+    expect(await (env.DB as Db).prepare("SELECT COUNT(*) AS n FROM own_addresses").first<{ n: number }>()).toEqual({ n: 0 });
+  });
+
+  it("counts an address again a day after the app last used it", async () => {
+    const { env, call } = await signedInApp();
+    const { messageId, sent } = await send(call);
+    const db = env.DB as Db;
+    const row = await db.prepare("SELECT token FROM opens WHERE message_id = ?").bind(messageId).first<{ token: string }>();
+    const day = 24 * 3_600_000;
+    const start = Date.now();
+    await noteOwnAddress(db, "203.0.113.7", start);
+    await recordOpen(db, row!.token, "203.0.113.7", start + day - 1);
+    expect((await sent()).readStatus).toMatchObject({ opens: 0 });
+    await recordOpen(db, row!.token, "203.0.113.7", start + day);
+    expect((await sent()).readStatus).toMatchObject({ opens: 1, firstOpenedAt: start + day });
+  });
+
+  it("compares IPv6 addresses by network, however they are written", () => {
+    expect(networkOf("2001:DB8::1")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("2001:0db8:0:0:1:2:3:4")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf(undefined)).toBeNull();
   });
 
   it("serves the pixel for unknown tokens without recording anything", async () => {

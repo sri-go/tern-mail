@@ -69,7 +69,7 @@ final class DraftWriter: Identifiable {
     /// The fields as this composer opened, to tell whether you've added anything.
     @ObservationIgnored private let initial: Fields
     /// The fields as the server has them.
-    @ObservationIgnored private var saved: Fields
+    private var saved: Fields
     /// Whether the draft was there before this composer, so closing it never throws it away.
     @ObservationIgnored private let resumed: Bool
     /// Files that came along with a forward, rather than ones you added.
@@ -102,6 +102,9 @@ final class DraftWriter: Identifiable {
 
     /// Files are still being read or uploaded, so sending would leave them behind.
     var busy: Bool { jobs > 0 }
+
+    /// Something here isn't on the server yet, so quitting now would lose it.
+    var unsaved: Bool { fields != saved || busy }
 
     var canSend: Bool {
         let something = !Self.blank(fields.body) || forwardOf != nil || !files.isEmpty || (threadId == nil && !Self.blank(fields.subject))
