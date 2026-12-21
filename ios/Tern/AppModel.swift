@@ -434,18 +434,15 @@ final class AppModel {
         await loadReview()
     }
 
-    /// Sends what the person wrote or approved. This is the only way mail leaves Tern.
-    func send(_ c: ComposeContext) async throws {
+    /// Saves what the person wrote or approved, then sends it, now or at `at`.
+    func send(_ c: ComposeContext, at: Date? = nil) async throws {
         let id: Int
         if let draftId = c.draftId {
             id = try await api.updateDraft(draftId, to: c.to, cc: c.cc, subject: c.subject, body: c.body).id
         } else {
             id = try await api.createDraft(threadId: c.threadId, to: c.to, cc: c.cc, subject: c.subject, body: c.body).id
         }
-        try await api.sendDraft(id)
-        show("Sent", actionId: nil)
-        await loadReview()
-        await reloadThreads()
+        try await sendDraft(id, at: at)
     }
 
     func replyContext(for threadId: String, all: Bool) async throws -> ComposeContext {

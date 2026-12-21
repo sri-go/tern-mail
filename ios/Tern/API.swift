@@ -169,6 +169,8 @@ struct API {
 
     func drafts() async throws -> [Draft] { try await call("/api/drafts") }
 
+    func draft(_ id: Int) async throws -> Draft { try await call("/api/drafts/\(id)") }
+
     func createDraft(threadId: String?, to: String, cc: String, subject: String, body: String) async throws -> Draft {
         var json: [String: Any] = ["to": to, "cc": cc, "subject": subject, "body": body]
         if let threadId { json["threadId"] = threadId }

@@ -25,6 +25,12 @@ enum SendLater {
     }
 }
 
+extension ComposeContext {
+    init(draft d: Draft) {
+        self.init(threadId: d.threadId, draftId: d.id, to: d.to, cc: d.cc, subject: d.subject, body: d.body)
+    }
+}
+
 extension AppModel {
     /// Sends a saved draft, now or at `at`. Now means after the Undo Send seconds: the bar offers
     /// Undo for that long. This is the only way mail leaves Tern.
