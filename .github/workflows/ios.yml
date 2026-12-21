@@ -47,9 +47,10 @@ jobs:
       - name: Start the simulator
         if: github.event_name == 'workflow_dispatch'
         run: |
+          sysctl -n hw.ncpu hw.memsize
+          (while true; do echo "CPU $(date +%T) load $(sysctl -n vm.loadavg) swap $(sysctl -n vm.swapusage)"; top -l 2 -s 2 -n 9 -o cpu -stats cpu,mem,command | tail -9 | sed 's/^/CPU   /'; sleep 8; done) > cpu.log 2>&1 &
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
-          ps -Ao pcpu,etime,comm -r | head -12
       - name: Screenshots in the simulator
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -81,6 +82,9 @@ jobs:
         with:
           name: screenshots
           path: shots/*.png
+      - name: What kept the machine busy
+        if: github.event_name == 'workflow_dispatch'
+        run: cat cpu.log
       - name: Shut down the simulator to save it
         if: github.event_name == 'workflow_dispatch' && steps.sim.outputs.cache-hit != 'true'
         run: |
