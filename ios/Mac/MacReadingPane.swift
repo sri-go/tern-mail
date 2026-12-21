@@ -301,22 +301,19 @@ struct MacDraftCard: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             DraftExtras(draft: draft)
+            SendProblem(draft: draft)
             HStack {
                 Button {
-                    sending = true
-                    Task {
-                        do {
-                            try await model.send(draft)
-                        } catch {
-                            model.show(error.localizedDescription, actionId: nil)
-                        }
-                        sending = false
-                    }
+                    send()
                 } label: {
                     if sending { ProgressView().controlSize(.small) } else { Text("Send") }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(sending || draft.to.isEmpty)
+
+                SendLaterMenu { send(at: $0) }
+                    .menuStyle(.borderlessButton)
+                    .disabled(sending || draft.to.isEmpty)
 
                 Button("Edit") {
                     ui.compose = DraftWriter(ComposeContext(draft), model: model)
@@ -331,6 +328,18 @@ struct MacDraftCard: View {
         .padding(16)
         .background(Color.accentColor.opacity(0.07), in: .rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+    }
+
+    private func send(at: Date? = nil) {
+        sending = true
+        Task {
+            do {
+                try await model.sendDraft(draft.id, at: at)
+            } catch {
+                model.show(error.localizedDescription, actionId: nil)
+            }
+            sending = false
+        }
     }
 }
 
@@ -372,6 +381,10 @@ struct MacInlineReply: View {
                 .disabled(!writer.canSend)
                 .help("Send (⌘Return)")
 
+                SendLaterMenu { send(at: $0) }
+                    .menuStyle(.borderlessButton)
+                    .disabled(!writer.canSend)
+
                 MacAttachButton(writer: writer)
 
                 Button(ui.inlineReplyAll ? "Reply to sender only" : "Reply all") {
@@ -410,9 +423,9 @@ struct MacInlineReply: View {
         return fields.cc.isEmpty ? "To \(fields.to)" : "To \(fields.to), cc \(fields.cc)"
     }
 
-    private func send() {
+    private func send(at: Date? = nil) {
         Task {
-            guard await writer.send() else { return }
+            guard await writer.send(at: at) else { return }
             // You may have moved to another thread, and started a reply there, while it sent.
             guard ui.inlineReply === writer else { return }
             ui.inlineReply = nil
