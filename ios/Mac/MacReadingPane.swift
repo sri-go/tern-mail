@@ -28,14 +28,13 @@ struct MacReadingPane: View {
                     .font(.title2.weight(.semibold))
                     .textSelection(.enabled)
                     .padding(.horizontal, 16)
-                if let detail {
-                    let names = detail.labels.compactMap { ui.labelName($0) }
-                    if !names.isEmpty {
-                        HStack(spacing: 4) {
-                            ForEach(names, id: \.self) { MacChip(text: $0) }
-                        }
+                // So are its labels, so the email doesn't move down when they come.
+                let names = (detail?.labels ?? summary?.labels ?? []).compactMap { ui.labelName($0) }
+                if !names.isEmpty {
+                    LabelChips(names: names, limit: 6)
                         .padding(.horizontal, 16)
-                    }
+                }
+                if let detail {
                     ForEach(drafts) { draft in
                         MacDraftCard(draft: draft)
                             .padding(.horizontal, 16)
@@ -201,6 +200,7 @@ struct MacCollapsedMessage: View {
                 Spacer(minLength: 8)
                 Text(Fmt.short(message.date))
                     .font(.caption)
+                    .fixedSize()
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 16)
@@ -229,10 +229,14 @@ struct MacMessageCard: View {
                         Text(message.fromEmail)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(message.fromEmail)
                     }
                     Spacer()
                     Text(Fmt.long(message.date))
                         .font(.caption)
+                        .fixedSize()
                         .foregroundStyle(.secondary)
                     if let collapse {
                         Button(action: collapse) {
@@ -314,7 +318,7 @@ struct MacDraftCard: View {
                 Button {
                     send()
                 } label: {
-                    if sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                    BusyLabel(title: "Send", busy: sending)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(sending || !draft.hasRecipient)
@@ -344,7 +348,7 @@ struct MacDraftCard: View {
             do {
                 try await model.sendDraft(draft.id, at: at)
             } catch {
-                model.show(error.localizedDescription, actionId: nil)
+                model.showProblem(error.localizedDescription)
             }
             sending = false
         }
@@ -379,9 +383,10 @@ struct MacInlineReply: View {
                 Button {
                     send()
                 } label: {
-                    if writer.sending { ProgressView().controlSize(.small) } else { Text("Send") }
+                    BusyLabel(title: "Send", busy: writer.sending)
                 }
                 .buttonStyle(.borderedProminent)
+                .fixedSize()
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!writer.canSend)
                 .help("Send (⌘Return)")
@@ -399,18 +404,26 @@ struct MacInlineReply: View {
                     if let id = writer.threadId { ui.reply(id, all: !ui.inlineReplyAll, model: model) }
                 }
                 .buttonStyle(.borderless)
+                .lineLimit(1)
 
-                Button("Open in window") {
+                Button("Open in window", systemImage: "macwindow") {
                     // The same draft moves to the window, so nothing is saved twice.
                     ui.inlineReply = nil
                     ui.compose = writer
                 }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
+                .help("Open in a window, to change who it's to")
 
-                Spacer()
-                Text("Esc to go back")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                // Only where there's room for it.
+                ViewThatFits(in: .horizontal) {
+                    Text("Esc to go back")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize()
+                    Color.clear.frame(width: 0, height: 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(16)

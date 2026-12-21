@@ -66,7 +66,7 @@ func debugSendLater(_ model: AppModel, _ ui: MacUI) {
                 await model.undoToast()
             }
         } catch {
-            model.show(error.localizedDescription, actionId: nil)
+            model.showProblem(error.localizedDescription)
         }
     }
     #endif

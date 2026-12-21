@@ -235,10 +235,10 @@ final class DraftWriter: Identifiable {
                     if news { model.show("Draft saved in Review", actionId: nil) }
                     return
                 } catch let error as APIError where (400..<500).contains(error.status) {
-                    model.show("Couldn't save your draft: \(error.message)", actionId: nil)
+                    model.showProblem("Couldn't save your draft: \(error.message)")
                     return
                 } catch {
-                    if attempt == 0 { model.show("Couldn't save your draft yet. Tern will keep trying while it's open.", actionId: nil) }
+                    if attempt == 0 { model.showProblem("Couldn't save your draft yet. Tern will keep trying while it's open.") }
                     try? await Task.sleep(for: .seconds(10))
                 }
             }

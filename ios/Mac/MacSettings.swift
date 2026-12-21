@@ -7,7 +7,11 @@ struct MacSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var newToken: String?
     @State private var editingSplits = false
+<<<<<<< HEAD
     @State private var signature = RichTextControl()
+=======
+    @State private var confirmRotate = false
+>>>>>>> origin/main
 
     var body: some View {
         Form {
@@ -101,9 +105,16 @@ struct MacSettingsView: View {
                         .textSelection(.enabled)
                 }
                 Button(model.account?.mcpTokenSet == true ? "Make a New Agent Token" : "Make an Agent Token") {
-                    Task { newToken = await model.rotateAgentToken() }
+                    if model.account?.mcpTokenSet == true { confirmRotate = true } else { Task { newToken = await model.rotateAgentToken() } }
                 }
                 .disabled(!model.signedIn)
+                .confirmationDialog("Make a new agent token?", isPresented: $confirmRotate) {
+                    Button("Make New Token", role: .destructive) {
+                        Task { newToken = await model.rotateAgentToken() }
+                    }
+                } message: {
+                    Text("Agents using the old token stop working until you give them the new one.")
+                }
                 if let newToken {
                     HStack {
                         Text(newToken)
@@ -179,7 +190,7 @@ struct MacSignInView: View {
             Button {
                 Task { await signIn() }
             } label: {
-                if busy { ProgressView().controlSize(.small) } else { Text("Sign In").frame(width: 120) }
+                BusyLabel(title: "Sign In", busy: busy).frame(width: 120)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)

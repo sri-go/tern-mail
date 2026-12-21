@@ -50,7 +50,7 @@ struct ReviewView: View {
                         do {
                             try await model.sendDraft(draft.id)
                         } catch {
-                            model.show(error.localizedDescription, actionId: nil)
+                            model.showProblem(error.localizedDescription)
                         }
                     }
                 }

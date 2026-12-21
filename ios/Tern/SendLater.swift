@@ -57,7 +57,7 @@ extension AppModel {
         }
         // Not if the bar has moved on to something else, unless it's bad news.
         if draft.status == "sent", toast == nil || toast?.heldDraft == id { show("Sent", actionId: nil) }
-        if draft.status == "pending", let problem = draft.sendError { show(problem, actionId: nil) }
+        if draft.status == "pending", let problem = draft.sendError { showProblem(problem) }
         await loadReview()
         await reloadThreads()
     }
@@ -68,7 +68,7 @@ extension AppModel {
         do {
             reopened = ComposeContext(try await api.cancelSend(id))
         } catch {
-            show(error.localizedDescription, actionId: nil)
+            showProblem(error.localizedDescription)
         }
         await loadReview()
     }
@@ -79,7 +79,7 @@ extension AppModel {
             _ = try await api.cancelSend(draft.id)
             show("Not sending. It's back in your drafts.", actionId: nil)
         } catch {
-            show(error.localizedDescription, actionId: nil)
+            showProblem(error.localizedDescription)
         }
         await loadReview()
     }
@@ -90,7 +90,7 @@ extension AppModel {
             try await api.sendDraftNow(draft.id)
             show("Sent", actionId: nil)
         } catch {
-            show(error.localizedDescription, actionId: nil)
+            showProblem(error.localizedDescription)
         }
         await loadReview()
         await reloadThreads()
@@ -100,7 +100,7 @@ extension AppModel {
         do {
             undoSend = try await api.setUndoSend(seconds)
         } catch {
-            show(error.localizedDescription, actionId: nil)
+            showProblem(error.localizedDescription)
         }
     }
 }
