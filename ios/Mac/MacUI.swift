@@ -188,8 +188,8 @@ final class MacUI {
             return .handled
         case "z":
             // Undoes whatever the undo bar is offering, as long as it's showing.
-            guard let ids = model.toast?.actionIds, !ids.isEmpty else { return .ignored }
-            Task { await model.undo(ids) }
+            guard model.toast?.canUndo == true else { return .ignored }
+            Task { await model.undoToast() }
             return .handled
         default:
             break

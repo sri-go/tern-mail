@@ -6,7 +6,14 @@ struct Toast: Identifiable, Equatable {
     let id = UUID()
     let text: String
     /// The changes Undo reverses: one per thread, several when a whole stack changed at once.
-    let actionIds: [Int]
+    var actionIds: [Int]
+    /// Shown before the server has confirmed the change, so Undo is offered while the ids are
+    /// still on their way.
+    var pending = false
+    /// Undo was asked for while pending; it runs as soon as the ids arrive.
+    var undoAsked = false
+
+    var canUndo: Bool { pending || !actionIds.isEmpty }
 }
 
 /// What the person is writing: a new message, a reply, or an agent's draft they're editing.
@@ -238,6 +245,8 @@ final class AppModel {
     /// logged change, so a caller acting on several threads can offer one Undo for them all.
     @discardableResult
     func perform(_ action: ThreadAction, on thread: ThreadSummary, quiet: Bool = false) async -> Int? {
+        // The bar goes up with the change itself, not a round trip later.
+        let pending = quiet ? nil : showPending(action.doneText)
         let before = threads
         let next = Self.predicted(thread, action)
         withAnimation(.snappy) {
@@ -250,7 +259,7 @@ final class AppModel {
             if let updated = result.thread, let i = threads.firstIndex(where: { $0.id == updated.id }) {
                 threads[i] = updated
             }
-            if !quiet { show(action.doneText, actionId: result.actionId) }
+            if let pending { await resolve(pending, actionIds: result.actionId.map { [$0] } ?? []) }
             await refreshSections()
             return result.actionId
         } catch {
@@ -282,13 +291,44 @@ final class AppModel {
         show(text, actionIds: actionId.map { [$0] } ?? [])
     }
 
-    func show(_ text: String, actionIds: [Int]) {
-        let t = Toast(text: text, actionIds: actionIds)
+    /// Shows the bar at once, with Undo, for a change the server hasn't confirmed yet.
+    func showPending(_ text: String) -> UUID {
+        show(text, actionIds: [], pending: true)
+    }
+
+    /// Fills in the bar's ids once the server answers, and runs an Undo that was asked for early.
+    func resolve(_ id: UUID, actionIds: [Int]) async {
+        guard toast?.id == id else {
+            return
+        }
+        if toast?.undoAsked == true {
+            await undo(actionIds)
+        } else {
+            toast?.actionIds = actionIds
+            toast?.pending = false
+        }
+    }
+
+    /// Undo on the bar, or Z: now if the ids are in, else as soon as they arrive.
+    func undoToast() async {
+        guard let t = toast else { return }
+        if !t.actionIds.isEmpty {
+            await undo(t.actionIds)
+        } else if t.pending {
+            toast?.undoAsked = true
+        }
+    }
+
+    @discardableResult
+    func show(_ text: String, actionIds: [Int], pending: Bool = false) -> UUID {
+        let t = Toast(text: text, actionIds: actionIds, pending: pending)
         withAnimation(.snappy) { toast = t }
         Task {
             try? await Task.sleep(for: .seconds(5))
-            if toast?.id == t.id { withAnimation(.snappy) { toast = nil } }
+            // An Undo waiting on the server keeps the bar until it's done.
+            if toast?.id == t.id, toast?.undoAsked != true { withAnimation(.snappy) { toast = nil } }
         }
+        return t.id
     }
 
     static func predicted(_ thread: ThreadSummary, _ action: ThreadAction) -> ThreadSummary {

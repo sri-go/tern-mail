@@ -78,13 +78,14 @@ extension MacUI {
             let rest = all.filter { !ids.contains($0) }
             selectedThread = rest.isEmpty ? nil : rest[min(at, rest.count - 1)]
         }
+        let text = threads.first.map { action($0).doneText } ?? "Done"
+        let bar = model.showPending("\(text) · \(threads.count) emails")
         Task {
             var ids: [Int] = []
             for thread in threads {
                 if let id = await model.perform(action(thread), on: thread, quiet: true) { ids.append(id) }
             }
-            let text = threads.first.map { action($0).doneText } ?? "Done"
-            model.show("\(text) · \(threads.count) emails", actionIds: ids)
+            await model.resolve(bar, actionIds: ids)
         }
     }
 }
