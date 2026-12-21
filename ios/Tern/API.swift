@@ -127,9 +127,11 @@ struct API {
         return try await call("/api/splits", method: "PUT", json: ["splits": body])
     }
 
-    func threads(mailbox: String, query: String? = nil) async throws -> [ThreadSummary] {
+    /// `localOnly` searches the server's copy without asking Gmail, for results while typing.
+    func threads(mailbox: String, query: String? = nil, localOnly: Bool = false) async throws -> [ThreadSummary] {
         var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        if localOnly { items.append(URLQueryItem(name: "local", value: "1")) }
         return try await call("/api/threads", query: items)
     }
 
