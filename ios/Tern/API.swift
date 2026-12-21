@@ -109,7 +109,10 @@ struct API {
 
     // ---------- sign-in ----------
 
-    func signInURL(challenge: String) -> URL? { URL(string: "\(base)/auth/login?app=\(challenge)") }
+    /// `calendar` also asks Google for the calendar. Once allowed, the server asks for it at every sign-in.
+    func signInURL(challenge: String, calendar: Bool = false) -> URL? {
+        URL(string: "\(base)/auth/login?app=\(challenge)\(calendar ? "&calendar=1" : "")")
+    }
 
     func exchange(code: String, verifier: String) async throws -> String {
         let reply: TokenReply = try await call("/auth/app-token", method: "POST", json: ["code": code, "verifier": verifier])
@@ -171,6 +174,15 @@ struct API {
     }
 
     func sync() async throws { let _: Empty = try await call("/api/sync", method: "POST") }
+
+    // ---------- calendar ----------
+
+    func calendar(from: Date, to: Date) async throws -> CalendarReply {
+        try await call("/api/calendar", query: [
+            URLQueryItem(name: "from", value: String(from.serverMillis)),
+            URLQueryItem(name: "to", value: String(to.serverMillis)),
+        ])
+    }
 
     // ---------- review ----------
 

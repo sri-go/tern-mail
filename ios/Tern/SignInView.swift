@@ -63,27 +63,8 @@ struct SignInView: View {
         error = nil
         busy = true
         defer { busy = false }
-        let pkce = PKCE()
-        guard let url = model.api.signInURL(challenge: pkce.challenge) else {
-            error = "That server address doesn't look right."
-            return
-        }
         do {
-            let callback = try await webAuthenticationSession.authenticate(
-                using: url,
-                callback: .customScheme("tern"),
-                preferredBrowserSession: .ephemeral,
-                additionalHeaderFields: [:]
-            )
-            let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?
-                .queryItems?.first { $0.name == "code" }?.value
-            guard let code else {
-                error = "Sign-in didn't finish. Try again."
-                return
-            }
-            try await model.signIn(code: code, verifier: pkce.verifier)
-        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-            // The person closed the sign-in sheet. Nothing to say.
+            try await model.signIn(through: webAuthenticationSession)
         } catch {
             self.error = error.localizedDescription
         }

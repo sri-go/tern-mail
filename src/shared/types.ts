@@ -186,3 +186,49 @@ export interface Section {
   name: string;
   count: number;
 }
+
+/** One event from Google Calendar, read when an app shows its week. Tern doesn't store any. */
+export interface CalendarEvent {
+  /** Unique across calendars: the same meeting can be on two of them. */
+  id: string;
+  title: string;
+  /** Times for an event at a time of day; null for an all-day one. */
+  start: number | null;
+  end: number | null;
+  /** Dates (YYYY-MM-DD) for an all-day event; null otherwise. The end is the day after its last. */
+  startDate: string | null;
+  endDate: string | null;
+  location: string;
+  /** Written by whoever made the event, sometimes in HTML. Shown as plain text only. */
+  description: string;
+  /** Where to join the video call. Always https. */
+  meetUrl: string | null;
+  /** The event in Google Calendar. Always https. */
+  url: string | null;
+  organizer: string;
+  guests: CalendarGuest[];
+  /** Your own answer when you're a guest; null on events without guests. */
+  myResponse: CalendarResponse | null;
+  calendar: string;
+  /** The calendar's color in Google Calendar, as #rrggbb. */
+  color: string;
+}
+
+export type CalendarResponse = "accepted" | "declined" | "tentative" | "needsAction";
+
+export interface CalendarGuest {
+  name: string;
+  email: string;
+  response: CalendarResponse;
+  self: boolean;
+}
+
+export interface CalendarReply {
+  /** "not_connected" until the person allows it on Google's screen; "api_off" while their Google Cloud project has the Calendar API off. */
+  status: "connected" | "not_connected" | "api_off";
+  events: CalendarEvent[];
+  /** Calendars Google didn't answer for this time, by name. */
+  unavailable: string[];
+  /** With "api_off": the page in the Google Cloud console that turns it on. */
+  setupUrl: string | null;
+}

@@ -73,6 +73,7 @@ final class AppModel {
     var reopened: ComposeContext?
     var undoSend: UndoSendSetting?
     var agentActions: [ActionRecord] = []
+    let calendar = CalendarStore()
     var toast: Toast?
     /// The pointer or a finger is on the bar, so it waits: Undo mustn't slip away from under them.
     @ObservationIgnored var holdingToast = false
@@ -128,6 +129,7 @@ final class AppModel {
         scheduled = []
         reopened = nil
         agentActions = []
+        calendar.clear()
     }
 
     /// Runs a request, and drops the session if the server no longer knows it.
@@ -329,6 +331,20 @@ final class AppModel {
         await withTaskGroup(of: ThreadDetail?.self) { group in
             for id in missing { group.addTask { try? await api.thread(id) } }
             for await d in group { if let d { hold(d) } }
+        }
+    }
+
+    // ---------- calendar ----------
+
+    func refreshCalendar() async {
+        await guarded { try await calendar.refresh(api) }
+    }
+
+    /// Keeps the week on screen current for as long as it's showing.
+    func followCalendar() async {
+        while !Task.isCancelled, signedIn {
+            await refreshCalendar()
+            try? await Task.sleep(for: .seconds(120))
         }
     }
 

@@ -16,6 +16,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Attachments:** open or save the files in an email, and attach your own (up to 20 MB an email). Files on a draft wait in D1 and are deleted once it's sent or discarded; files you receive stay in Gmail until you open them.
 - **Forward:** passes on an email with its formatting and files.
 - **Saved drafts:** what you write saves as you type. Close it, and it waits under **Your drafts** in Review on both apps. These drafts live in Tern, not in Gmail's Drafts.
+- **Calendar:** your Google Calendar a week at a time, in both apps. Tern can look at it but not change it. See [Calendar](#calendar).
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
 - **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
@@ -45,7 +46,7 @@ Each person who runs Tern brings their own Google OAuth client. That keeps your 
 
 While the consent screen is in Testing, Google makes you sign in again every 7 days. When that happens, sign out in the app and sign in again.
 
-Tern asks for `gmail.modify`, which covers reading, labeling and sending. It never deletes mail.
+Tern asks for `gmail.modify`, which covers reading, labeling and sending. It never deletes mail. The calendar is a separate permission, asked for only if you [connect it](#calendar).
 
 ## Deploy to Cloudflare
 
@@ -133,6 +134,19 @@ The clock beside Send picks a time instead. The Worker sends the message then, e
 
 If a held or scheduled message can't be sent, for example because Google needs you to sign in again, it comes back to your drafts with the reason. If the connection drops while Gmail is taking it, Tern doesn't try again by itself, because it may have gone out: it asks you to check Sent first. Agents can't schedule, cancel or send anything.
 
+## Calendar
+
+The Mac app shows the week as a grid (**Calendar** in the sidebar, or **⌘7**; **←** and **→** change the week, **T** goes to today). The iPhone app shows it as a list, from the calendar button at the top. Both show the calendars ticked in Google Calendar, with each event's guests, notes and a button to join its call.
+
+It's off until you connect it:
+
+1. In your Google Cloud project, open **APIs & Services → Library** and enable the **Google Calendar API**. On the OAuth consent screen, add the scope `https://www.googleapis.com/auth/calendar.readonly`.
+2. In either app, open the calendar and choose **Connect Google Calendar**. Google asks you to sign in again; tick both Gmail and Calendar.
+
+If the API is still off, the apps say so and link to the page that turns it on. A sign-in that leaves Calendar unticked keeps mail working as before.
+
+The Worker reads events from Google as you look at them and stores none. The permission is read-only, and agents have no calendar tool.
+
 ## The iPhone app
 
 `ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one bottom row with Review and your sections in a segmented control and search beside it, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
@@ -197,6 +211,7 @@ src/worker/   the Cloudflare Worker
   undosend.ts   the Undo Send setting
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
+  calendar.ts   Google Calendar, read-only and live
   mime.ts       reading Gmail messages and writing outgoing mail
   demo.ts       the made-up inbox
 ios/          the SwiftUI apps: Tern (iPhone) and Mac
