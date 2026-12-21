@@ -21,8 +21,7 @@ export const MAIL_CHANGED_KEY = "mail_changed_at";
 /** Set once an account synced before inbox and starred mail came first has been caught up. */
 const CATCH_UP_KEY = "sync_caught_up_v1";
 
-async function readQueue(db: Db): Promise<string[]> {
-  const raw = await getSetting(db, QUEUE_KEY);
+function parseQueue(raw: string | null): string[] {
   try {
     return raw ? (JSON.parse(raw) as string[]) : [];
   } catch {
@@ -30,8 +29,10 @@ async function readQueue(db: Db): Promise<string[]> {
   }
 }
 
-async function writeQueue(db: Db, ids: string[]) {
-  await setSetting(db, QUEUE_KEY, JSON.stringify([...new Set(ids)]));
+/** Saves the queue, unless it is what `stored` already holds, as on most runs, when no mail came. */
+async function writeQueue(db: Db, ids: string[], stored: string | null) {
+  const next = JSON.stringify([...new Set(ids)]);
+  if (next !== (stored ?? "[]")) await setSetting(db, QUEUE_KEY, next);
 }
 
 /** Thread ids matching a Gmail search, newest first, up to `max` (500 a page, Gmail's largest). */
@@ -111,7 +112,8 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
   const account = await getAccount(db);
   if (!account?.refresh_token) return { queued: 0, fetched: 0, remaining: 0, fullResync: false };
 
-  let queue = await readQueue(db);
+  const stored = await getSetting(db, QUEUE_KEY);
+  let queue = parseQueue(stored);
   let fullResync = false;
   const before = queue.length;
 
@@ -155,7 +157,9 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
         }
         throw err;
       }
-      await db.prepare("UPDATE account SET history_id = ? WHERE id = 1").bind(latest).run();
+      if (latest !== account.history_id) {
+        await db.prepare("UPDATE account SET history_id = ? WHERE id = 1").bind(latest).run();
+      }
 
       // Accounts first synced with a 200-thread cap can be missing older inbox and starred
       // threads. Queue those once, ahead of everything else.
@@ -175,12 +179,12 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
       changed += results.filter(Boolean).length;
     }
     queue = queue.slice(batch.length);
-    await writeQueue(db, queue);
+    await writeQueue(db, queue, stored);
     if (changed) await setSetting(db, MAIL_CHANGED_KEY, String(Date.now()));
     await db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL WHERE id = 1").bind(Date.now()).run();
     return { queued: queue.length - before + batch.length, fetched: batch.length, remaining: queue.length, fullResync };
   } catch (err) {
-    await writeQueue(db, queue);
+    await writeQueue(db, queue, stored);
     await db
       .prepare("UPDATE account SET last_sync_error = ? WHERE id = 1")
       .bind(err instanceof Error ? err.message.slice(0, 500) : String(err))
