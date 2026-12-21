@@ -25,12 +25,23 @@ jobs:
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
-      - name: Start the simulator while the app builds
+      - name: Pick an iPhone simulator
         if: github.event_name == 'workflow_dispatch'
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
+          echo "SIM_KEY=simulator-$ImageOS-$ImageVersion-$UDID" >> "$GITHUB_ENV"
+      - name: Restore the simulator after its first start
+        id: sim
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Developer/CoreSimulator/Devices/${{ env.UDID }}
+          key: ${{ env.SIM_KEY }}
+      - name: Start the simulator while the app builds
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          date; xcrun simctl boot "$UDID"; date
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -68,6 +79,20 @@ jobs:
         with:
           name: screenshots
           path: shots/*.png
+      - name: Shut down the simulator to save it
+        if: github.event_name == 'workflow_dispatch' && steps.sim.outputs.cache-hit != 'true'
+        run: |
+          xcrun simctl uninstall "$UDID" dev.tern.mail.ios
+          xcrun simctl keychain "$UDID" reset
+          xcrun simctl shutdown "$UDID"
+          du -sh ~/Library/Developer/CoreSimulator/Devices/"$UDID"
+          du -sh ~/Library/Developer/CoreSimulator/Devices/"$UDID"/data/* | sort -h | tail
+      - name: Save the simulator
+        if: github.event_name == 'workflow_dispatch' && steps.sim.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Developer/CoreSimulator/Devices/${{ env.UDID }}
+          key: ${{ env.SIM_KEY }}
       - name: Show errors
         if: failure()
         run: |
