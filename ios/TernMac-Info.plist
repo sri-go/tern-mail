@@ -8,7 +8,8 @@
 	<!-- Only updates signed with the matching private key are installed. -->
 	<key>SUPublicEDKey</key>
 	<string>3Ce97vwSu0NsnGyRfeycxxRZfV+mGxDqe73aEP93KUA=</string>
-	<!-- Check hourly and install updates in the background, without asking first. -->
+	<!-- Check and install updates in the background, without asking first. An hour is the shortest
+	     schedule Sparkle allows; MacUpdater adds checks in between. -->
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUAutomaticallyUpdate</key>

@@ -424,7 +424,7 @@ final class AppModel {
 
     /// Reverses several changes, newest first, then reloads once.
     func undo(_ actionIds: [Int]) async {
-        withAnimation(Motion.move) { toast = nil }
+        withAnimation(Motion.bar) { toast = nil }
         guard !actionIds.isEmpty else { return }
         var undone = false
         for id in actionIds.reversed() {
@@ -480,11 +480,11 @@ final class AppModel {
     @discardableResult
     func show(_ text: String, actionIds: [Int], pending: Bool = false, heldDraft: Int? = nil, seconds: Double = 5) -> UUID {
         let t = Toast(text: text, actionIds: actionIds, pending: pending, heldDraft: heldDraft)
-        withAnimation(Motion.move) { toast = t }
+        withAnimation(Motion.bar) { toast = t }
         Task {
             try? await Task.sleep(for: .seconds(seconds))
             // An Undo waiting on the server keeps the bar until it's done.
-            if toast?.id == t.id, toast?.undoAsked != true { withAnimation(Motion.move) { toast = nil } }
+            if toast?.id == t.id, toast?.undoAsked != true { withAnimation(Motion.bar) { toast = nil } }
         }
         return t.id
     }

@@ -78,11 +78,7 @@ struct MacMailWindow: View {
         .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
-            ZStack {
-                if ui.paletteOpen { MacCommandPalette().transition(.opacity) }
-            }
-            .allowsHitTesting(ui.paletteOpen)
-            .animation(Motion.fade, value: ui.paletteOpen)
+            if ui.paletteOpen { MacCommandPalette() }
         }
         .task { await loadLabels() }
         // Label names change only when the set of labels does, not with every unread count.

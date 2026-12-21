@@ -5,7 +5,7 @@ import WebKit
 struct MessageBodyView: View {
     @Environment(AppModel.self) private var model
     let message: Message
-    /// The HTML's corner radius; 0 where it runs to the edges of its card.
+    /// The HTML's corner radius; 0 where it runs edge to edge.
     var cornerRadius: CGFloat = 8
 
     var body: some View {
@@ -22,6 +22,12 @@ struct MessageBodyView: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether an email is being unfolded by hand, so the room for it opens smoothly. Moving from
+    /// one email to the next makes the room at once.
+    @Entry var mailUnfolds = false
+}
+
 /// Renders email HTML with scripts off. Its images come only through Tern's server, so senders
 /// never see this device's address. Email is written by strangers, so every layer assumes it is hostile.
 struct MailHTMLView: View {
@@ -36,6 +42,7 @@ struct MailHTMLView: View {
     /// The page the web view shows, built off the main thread once per email and theme.
     @State private var page: MailHTML.Page?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailUnfolds) private var unfolds
 
     /// Every email's last height, so opening one again makes room for it in one movement.
     private static var heights: [String: CGFloat] = [:]
@@ -49,14 +56,14 @@ struct MailHTMLView: View {
 
     var body: some View {
         let darkMode = scheme == .dark
-        // The room for the email grows smoothly, while the web view inside goes straight to its
+        // The room for an unfolding email grows smoothly, while the web view inside goes straight to its
         // full size: WebKit redraws on every size change, so animating the view itself stutters.
         Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: height ?? 80)
             .overlay(alignment: .top) {
                 if let page {
-                    MailWebView(document: page.document, dark: page.dark, api: api, height: $height, painted: $painted)
+                    MailWebView(document: page.document, dark: page.dark, api: api, unfolds: unfolds, height: $height, painted: $painted)
                         .frame(height: height ?? 80)
                         .transaction(value: height) { $0.animation = nil }
                         .opacity(painted ? 1 : 0)
@@ -357,6 +364,7 @@ struct MailWebView: PlatformViewRepresentable {
     /// Whether the page is set dark, so the view's own controls and scrollbars match it.
     var dark = false
     let api: API
+    var unfolds = false
     @Binding var height: CGFloat?
     @Binding var painted: Bool
 
@@ -364,7 +372,7 @@ struct MailWebView: PlatformViewRepresentable {
     /// process for each email opened.
     private static let store = WKWebsiteDataStore.nonPersistent()
 
-    func makeCoordinator() -> Coordinator { Coordinator(height: $height, painted: $painted) }
+    func makeCoordinator() -> Coordinator { Coordinator(height: $height, painted: $painted, unfolds: unfolds) }
 
     private func makeWebView(context: Context) -> MailWKWebView {
         let config = WKWebViewConfiguration()
@@ -412,6 +420,7 @@ struct MailWebView: PlatformViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         let height: Binding<CGFloat?>
         let painted: Binding<Bool>
+        let unfolds: Bool
         var loaded: String?
         /// Set once the email itself has loaded; a width change before that measures an empty page.
         var finished = false
@@ -419,9 +428,10 @@ struct MailWebView: PlatformViewRepresentable {
         private var measuring = false
         private var measureAgain = false
 
-        init(height: Binding<CGFloat?>, painted: Binding<Bool>) {
+        init(height: Binding<CGFloat?>, painted: Binding<Bool>, unfolds: Bool) {
             self.height = height
             self.painted = painted
+            self.unfolds = unfolds
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true; measure(webView) }
@@ -442,8 +452,8 @@ struct MailWebView: PlatformViewRepresentable {
                 guard let self else { return }
                 measuring = false
                 if case .success(let value) = result, let h = value as? Double, h > 0, height.wrappedValue != CGFloat(h) {
-                    // The first height opens up the room; later ones follow a resize as it happens.
-                    withAnimation(painted.wrappedValue ? nil : Motion.move) { self.height.wrappedValue = CGFloat(h) }
+                    // Only the first height animates; later ones follow a resize as it happens.
+                    withAnimation(unfolds && !painted.wrappedValue ? Motion.move : nil) { self.height.wrappedValue = CGFloat(h) }
                 }
                 guard let webView else { return }
                 if measureAgain {

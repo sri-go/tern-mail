@@ -27,40 +27,48 @@ struct MacReadingPane: View {
                 Text(subject.isEmpty ? "(no subject)" : subject)
                     .font(.title2.weight(.semibold))
                     .textSelection(.enabled)
+                    .padding(.horizontal, 16)
                 if let detail {
                     let names = detail.labels.compactMap { ui.labelName($0) }
                     if !names.isEmpty {
                         HStack(spacing: 4) {
                             ForEach(names, id: \.self) { MacChip(text: $0) }
                         }
+                        .padding(.horizontal, 16)
                     }
                     ForEach(drafts) { draft in
                         MacDraftCard(draft: draft)
+                            .padding(.horizontal, 16)
                     }
-                    ForEach(detail.messages) { message in
-                        let many = detail.messages.count > 1
-                        let open = opened[message.id] ?? startsOpen(message, in: detail)
-                        // One card that grows and shrinks, with its two contents crossfading inside.
-                        ZStack(alignment: .topLeading) {
-                            if open {
-                                MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
-                                    .transition(.opacity)
-                            } else {
-                                MacCollapsedMessage(message: message) { toggle(message, in: detail) }
-                                    .transition(.opacity)
+                    // Emails run the full width of the pane, with a line above each instead of a box around it.
+                    VStack(spacing: 0) {
+                        ForEach(detail.messages) { message in
+                            let many = detail.messages.count > 1
+                            let open = opened[message.id] ?? startsOpen(message, in: detail)
+                            VStack(spacing: 0) {
+                                Divider()
+                                // One row that grows and shrinks, with its two contents crossfading inside.
+                                ZStack(alignment: .topLeading) {
+                                    if open {
+                                        MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
+                                            .environment(\.mailUnfolds, opened[message.id] == true)
+                                            .transition(.opacity)
+                                    } else {
+                                        MacCollapsedMessage(message: message) { toggle(message, in: detail) }
+                                            .transition(.opacity)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .clipped()
                             }
+                            .id(message.id)
                         }
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .background(.background, in: .rect(cornerRadius: 12))
-                        .clipShape(.rect(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
-                        .id(message.id)
                     }
                     .transition(.opacity)
                     if let reply = ui.inlineReply, reply.threadId == threadId {
                         MacInlineReply(writer: reply)
+                            .padding(.horizontal, 16)
                             .id("reply")
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -69,22 +77,22 @@ struct MacReadingPane: View {
                         .frame(maxWidth: .infinity, minHeight: 200)
                 }
             }
-            .padding(24)
+            .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(Motion.move, value: ui.inlineReply?.threadId)
-            .animation(Motion.move, value: ui.focusedMessage)
         }
         .onChange(of: ui.replyFocus) {
-            withAnimation(Motion.move) { scroller.scrollTo("reply", anchor: .bottom) }
+            scroller.scrollTo("reply", anchor: .bottom)
         }
         // Picking an email in an open conversation stack opens it here and folds the rest.
         .onChange(of: ui.focusedMessage) {
             opened = [:]
             if let id = ui.focusedMessage {
-                withAnimation(Motion.move) { scroller.scrollTo(id, anchor: .top) }
+                scroller.scrollTo(id, anchor: .top)
             }
         }
         }
+        // One color behind the whole pane, the same white as light HTML mail.
+        .background(.background)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -199,7 +207,7 @@ struct MacCollapsedMessage: View {
             .padding(.vertical, 12)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(shrinks: false))
         .help("Show this email")
     }
 }
@@ -208,7 +216,7 @@ struct MacMessageCard: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     let message: Message
-    /// Folds the card back to one line; nil when it's the thread's only email.
+    /// Folds the email back to one line; nil when it's the thread's only email.
     var collapse: (() -> Void)? = nil
 
     var body: some View {
@@ -234,7 +242,7 @@ struct MacMessageCard: View {
                                 .frame(width: 20, height: 20)
                                 .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressStyle())
                         .help("Fold this email")
                         .accessibilityLabel("Fold this email")
                     }
@@ -259,7 +267,7 @@ struct MacMessageCard: View {
                 }
             }
             .padding(16)
-            // HTML mail runs the full width of the card, with no box of its own.
+            // HTML mail runs the full width of the pane, with no box of its own.
             if message.hasHTML {
                 MessageBodyView(message: message, cornerRadius: 0)
             }

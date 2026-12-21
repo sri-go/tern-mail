@@ -71,6 +71,8 @@ jobs:
           shoot scheduled "-startTab scheduled"
           shoot undo "-startTab undo"
           shoot inbox-dark "-snapshotDark YES"
+          shoot conversation "-startTab conversation"
+          shoot conversation-dark "-startTab conversation -snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           # The hidden sidebar, with a real pointer: rest on the left edge, pick All mail, press J, move away.
