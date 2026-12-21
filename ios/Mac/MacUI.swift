@@ -8,7 +8,7 @@ final class MacUI {
     var sidebar: String = debugStartScreen() == "review" ? "review" : "inbox"
     var selectedThread: String? {
         didSet {
-            if inlineReply?.threadId != selectedThread { inlineReply = nil }
+            if inlineReply?.threadId != selectedThread { closeReply() }
             if oldValue != selectedThread { focusedMessage = nil }
         }
     }
@@ -16,17 +16,17 @@ final class MacUI {
     /// Nil means the conversation's newest. Set it after `selectedThread`, which clears it.
     var focusedMessage: String?
     /// The reply being written in the box under the open thread, if any.
-    var inlineReply: ComposeContext?
+    var inlineReply: DraftWriter?
     var inlineReplyAll = false
     /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
     var replyFocus = 0
     var listFocus = 0
     var selectedDraft: Int?
-    var compose: ComposeContext?
-    /// Whether the draft open in Review has changes that aren't sent.
+    var compose: DraftWriter?
+    /// Whether the draft open in Review has changes that aren't saved yet.
     var draftEdited = false
     /// Relaunching would lose this text, so Relaunch to update waits for it.
-    var hasUnsentText: Bool { compose != nil || draftEdited || !(inlineReply?.body ?? "").isEmpty }
+    var hasUnsentText: Bool { compose != nil || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
@@ -138,30 +138,63 @@ final class MacUI {
         act(t.starred ? .unstar : .star, on: t, model: model)
     }
 
-    /// Opens the reply box under the thread at once, keeping anything already typed there, and
-    /// fills in the recipients when the server answers.
+    /// Opens the composer on a new message.
+    func write(model: AppModel) {
+        compose = DraftWriter(ComposeContext(), model: model)
+    }
+
+    /// Opens the reply box under the thread at once, carrying on with a reply you'd started there,
+    /// and fills in the recipients when the server answers.
     func reply(_ threadId: String, all: Bool, model: AppModel) {
-        let body = inlineReply?.threadId == threadId ? inlineReply?.body ?? "" : ""
         selectedThread = threadId
-        let opening = ComposeContext(threadId: threadId, body: body)
-        inlineReply = opening
+        let writer: DraftWriter
+        if let open = inlineReply {
+            writer = open
+        } else if let saved = model.savedReply(in: threadId) {
+            // It keeps the recipients it was saved with.
+            inlineReply = DraftWriter(ComposeContext(saved), model: model)
+            inlineReplyAll = !saved.cc.isEmpty
+            replyFocus += 1
+            return
+        } else {
+            writer = DraftWriter(ComposeContext(threadId: threadId), model: model)
+            inlineReply = writer
+        }
         inlineReplyAll = all
         replyFocus += 1
         Task {
             do {
-                var context = try await model.replyContext(for: threadId, all: all)
-                guard inlineReply?.id == opening.id else { return }
-                context.body = inlineReply?.body ?? ""
-                inlineReply = context
+                let context = try await model.replyContext(for: threadId, all: all)
+                guard inlineReply === writer, inlineReplyAll == all else { return }
+                writer.address(to: context.to, cc: context.cc, subject: context.subject)
             } catch {
                 model.show(error.localizedDescription, actionId: nil)
             }
         }
     }
 
+    /// Opens the composer on a forward of one email: the one named, the one picked in the list, or the newest.
+    func forward(_ threadId: String, messageId: String? = nil, model: AppModel) {
+        let picked = messageId ?? (threadId == selectedThread ? focusedMessage : nil)
+        Task {
+            do {
+                compose = DraftWriter(try await model.forwardContext(for: threadId, messageId: picked), model: model)
+            } catch {
+                model.show(error.localizedDescription, actionId: nil)
+            }
+        }
+    }
+
+    /// Puts the reply box away. What's written in it stays as a draft.
+    func closeReply() {
+        inlineReply?.close()
+        inlineReply = nil
+    }
+
     /// Leaves the reply box for the list; the box stays open only if something's written in it.
     func leaveReply() {
-        if inlineReply?.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true { inlineReply = nil }
+        if let reply = inlineReply, reply.files.isEmpty, !reply.busy,
+           reply.fields.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { closeReply() }
         listFocus += 1
     }
 
@@ -185,7 +218,7 @@ final class MacUI {
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, U unread, J and K to move, C to write, Z to undo. On a folded stack, Return opens it,
+    /// A reply all, F forward, U unread, J and K to move, C to write, Z to undo. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         switch characters {
@@ -196,7 +229,7 @@ final class MacUI {
             step(-1, model: model)
             return .handled
         case "c":
-            compose = ComposeContext()
+            write(model: model)
             return .handled
         case "z":
             // Undoes whatever the undo bar is offering, as long as it's showing.
@@ -232,6 +265,7 @@ final class MacUI {
         case "h": snoozing = t
         case "\r", "r": reply(t.id, all: false, model: model)
         case "a": reply(t.id, all: true, model: model)
+        case "f": forward(t.id, model: model)
         case "u":
             let read = all.contains(where: \.unread)
             act({ _ in read ? .read : .unread }, on: all, model: model)

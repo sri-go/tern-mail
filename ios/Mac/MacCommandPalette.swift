@@ -207,6 +207,9 @@ struct MacCommandPalette: View {
                 MacCommand(id: "replyAll", group: "This thread", title: "Reply all", shortcut: "A", icon: "arrowshape.turn.up.left.2", keywords: ["respond all"]) {
                     ui.reply(t.id, all: true, model: model)
                 },
+                MacCommand(id: "forward", group: "This thread", title: "Forward", shortcut: "F", icon: "arrowshape.turn.up.right", keywords: ["fwd", "pass on"]) {
+                    ui.forward(t.id, model: model)
+                },
                 MacCommand(id: "unread", group: "This thread", title: t.unread ? "Mark read" : "Mark unread", shortcut: "U", icon: t.unread ? "envelope.open" : "envelope.badge") {
                     ui.act(t.unread ? .read : .unread, on: t, model: model)
                 },
@@ -226,7 +229,7 @@ struct MacCommandPalette: View {
         }
         list += [
             MacCommand(id: "compose", group: "Mail", title: "New message", shortcut: "⌘N", icon: "square.and.pencil", keywords: ["compose", "write"]) {
-                ui.compose = ComposeContext()
+                ui.write(model: model)
             },
             MacCommand(id: "sync", group: "Mail", title: "Get new mail", shortcut: "⇧⌘N", icon: "arrow.clockwise", keywords: ["refresh", "sync", "check mail"]) {
                 Task { await model.syncAndReload() }

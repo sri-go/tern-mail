@@ -47,12 +47,25 @@ jobs:
           grep -q "BUILD SUCCEEDED" release.log
           ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
           ls -la Tern-mac.zip
+      - name: Start this branch's Worker in demo mode, for the screenshots
+        run: |
+          npm ci
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply tern --local
+          nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
       - name: Screenshots
         run: |
           APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
+          # macOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
+          codesign --force --sign - ios/build/Debug/Tern.app
+          curl -s http://localhost:8787/auth/info
           mkdir -p shots
           shoot() {
-            "$APP" -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
+            # The saved sign-in from the last launch would bring up a keychain prompt over the app.
+            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
             PID=$!
             sleep 12
             screencapture -x "shots/screen-$1.png" || true
@@ -61,10 +74,14 @@ jobs:
             kill $PID 2>/dev/null || true
           }
           shoot inbox ""
+          shoot invoice "-startTab invoice"
+          shoot forward "-startTab forward"
+          # After the forward, so its saved draft is there.
           shoot review "-startTab review"
           shoot inbox-dark "-snapshotDark YES"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null

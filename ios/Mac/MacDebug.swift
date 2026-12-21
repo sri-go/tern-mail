@@ -23,3 +23,19 @@ func macSnapshotIfAsked() async {
     NSApp.terminate(nil)
     #endif
 }
+
+/// For the same screenshots: `-startTab invoice` opens the demo email that has a file, and
+/// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
+func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
+    #if DEBUG
+    guard let screen = debugStartScreen(), screen == "invoice" || screen == "forward" else { return }
+    ui.selectedThread = "demo-invoice"
+    guard screen == "forward" else { return }
+    ui.forward("demo-invoice", model: model)
+    Task {
+        try? await Task.sleep(for: .seconds(2))
+        ui.compose?.fields.to = "Ana Ruiz <ana@northpeak.example>"
+        ui.compose?.fields.body = "Can you pay this one?"
+    }
+    #endif
+}

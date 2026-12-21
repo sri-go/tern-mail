@@ -18,6 +18,30 @@ export interface ThreadSummary {
   snoozedUntil: number | null;
 }
 
+/** A file in an email. The file itself stays in Gmail until someone opens it. */
+export interface Attachment {
+  /** Which part of the email it is. Gmail's own attachment ids change on every read, so they aren't kept. */
+  partId: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  /** Set when the email's HTML can show it, as cid:<contentId>. */
+  contentId: string | null;
+  /** Shown inside the email's body, such as a logo, rather than attached as a file. */
+  inline: boolean;
+}
+
+/** A file on a draft that hasn't been sent. */
+export interface DraftAttachment {
+  id: number;
+  filename: string;
+  mimeType: string;
+  size: number;
+  contentId: string | null;
+  /** False while its pieces are still arriving, or if the upload was cut off. */
+  uploaded: boolean;
+}
+
 export interface Message {
   id: string;
   threadId: string;
@@ -35,6 +59,8 @@ export interface Message {
   referencesHeader: string;
   /** Set on mail sent from Tern with read status on; null everywhere else. */
   readStatus: ReadStatus | null;
+  /** Null for mail stored before Tern kept this; opening the thread fills it in from Gmail. */
+  attachments: Attachment[] | null;
 }
 
 /** How often a sent message's pixel was loaded. A hint: some mail apps preload images, others block them. */
@@ -95,6 +121,9 @@ export interface Draft {
   body: string;
   reason: string;
   status: "pending" | "sent" | "discarded";
+  /** The email this draft forwards. Its text and header go below the body when it is sent. */
+  forwardOfMessageId: string | null;
+  attachments: DraftAttachment[];
 }
 
 export interface AccountStatus {

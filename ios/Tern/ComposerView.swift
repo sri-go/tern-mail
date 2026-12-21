@@ -1,76 +1,103 @@
+import PhotosUI
 import SwiftUI
 
+/// Writing on the phone. Closing it keeps what you wrote as a draft in Review.
 struct ComposerView: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State var context: ComposeContext
-    @State private var sending = false
-    @State private var error: String?
+    @State var writer: DraftWriter
+    @State private var pickFiles = false
+    @State private var pickPhotos = false
+    @State private var photos: [PhotosPickerItem] = []
     @FocusState private var bodyFocused: Bool
-
-    private var canSend: Bool {
-        !context.to.trimmingCharacters(in: .whitespaces).isEmpty && !context.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending
-    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("To", text: $context.to)
+                    TextField("To", text: $writer.fields.to)
                         .keyboardType(.emailAddress)
                         .textContentType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Cc", text: $context.cc)
+                    TextField("Cc", text: $writer.fields.cc)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Subject", text: $context.subject)
+                    TextField("Subject", text: $writer.fields.subject)
                 }
-                Section {
-                    TextEditor(text: $context.body)
-                        .frame(minHeight: 260)
-                        .focused($bodyFocused)
+                if !writer.files.isEmpty || !writer.uploads.isEmpty {
+                    Section { DraftFiles(writer: writer) }
                 }
-                if let error {
+                if let error = writer.error {
                     Section {
                         Text(error)
                             .foregroundStyle(.red)
                     }
                 }
+                Section {
+                    TextEditor(text: $writer.fields.body)
+                        .frame(minHeight: 260)
+                        .focused($bodyFocused)
+                } footer: {
+                    if writer.forwardOf != nil { Text("The forwarded email goes below this.") }
+                }
             }
-            .navigationTitle(context.draftId != nil ? "Edit draft" : context.threadId != nil ? "Reply" : "New message")
+            .disabled(writer.sending)
+            .navigationTitle(writer.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    Button("Close", role: .cancel) { dismiss() }
+                        .disabled(writer.sending)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("Photos", systemImage: "photo") { pickPhotos = true }
+                        Button("Files", systemImage: "folder") { pickFiles = true }
+                        Divider()
+                        Button("Discard draft", systemImage: "trash", role: .destructive) {
+                            Task {
+                                await writer.discard()
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "paperclip")
+                    }
+                    .accessibilityLabel("Attach or discard")
+                    .disabled(writer.sending)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
-                        Task { await send() }
+                        Task { if await writer.send() { dismiss() } }
                     } label: {
-                        if sending { ProgressView() } else { Label("Send", systemImage: "arrow.up") }
+                        if writer.sending { ProgressView() } else { Label("Send", systemImage: "arrow.up") }
                     }
                     .buttonStyle(.glassProminent)
-                    .disabled(!canSend)
+                    .disabled(!writer.canSend)
                 }
             }
+            .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls): writer.attach(urls)
+                case .failure(let error): writer.error = error.localizedDescription
+                }
+            }
+            .photosPicker(isPresented: $pickPhotos, selection: $photos)
+            .onChange(of: photos) {
+                for (i, photo) in photos.enumerated() {
+                    let type = photo.supportedContentTypes.first
+                    let name = "Photo \(writer.files.count + i + 1).\(type?.preferredFilenameExtension ?? "jpg")"
+                    writer.attach(name: name, type: type?.preferredMIMEType ?? "image/jpeg") { try await photo.loadTransferable(type: Data.self) }
+                }
+                if !photos.isEmpty { photos = [] }
+            }
             .onAppear {
-                if context.threadId != nil && context.body.isEmpty { bodyFocused = true }
+                if writer.threadId != nil && writer.forwardOf == nil && writer.fields.body.isEmpty { bodyFocused = true }
             }
         }
-        .interactiveDismissDisabled(sending)
-    }
-
-    private func send() async {
-        sending = true
-        error = nil
-        do {
-            try await model.send(context)
-            dismiss()
-        } catch {
-            self.error = error.localizedDescription
-        }
-        sending = false
+        .interactiveDismissDisabled(writer.sending)
+        .task { await writer.start() }
+        .onDisappear { writer.close() }
     }
 }

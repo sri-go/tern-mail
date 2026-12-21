@@ -13,6 +13,9 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Review queue:** every draft from the agent, with its reason, editable before you send. Below it, everything the agent did, each with Undo.
 - **Mac:** three panes and single-key shortcuts. See [The Mac app](#the-mac-app).
 - **iPhone:** swipe actions on each thread and Apple's glass controls. See [The iPhone app](#the-iphone-app).
+- **Attachments:** open or save the files in an email, and attach your own (up to 20 MB an email). Files on a draft wait in D1 and are deleted once it's sent or discarded; files you receive stay in Gmail until you open them.
+- **Forward:** passes on an email with its formatting and files.
+- **Saved drafts:** what you write saves as you type. Close it, and it waits under **Your drafts** in Review on both apps. These drafts live in Tern, not in Gmail's Drafts.
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
 - **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
@@ -141,7 +144,7 @@ Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a privat
 
 ## The Mac app
 
-`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **U** unread, **J** and **K** to move, **C** or **⌘N** to write, and **⌘,** for settings.
+`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** to move, **C** or **⌘N** to write, and **⌘,** for settings.
 
 Every push that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel. To install that build:
 
@@ -193,7 +196,7 @@ test/         unit tests, and API tests that sign in like the apps and run again
 ```
 
 ```bash
-npm test          # 39 tests
+npm test
 npm run typecheck
 ```
 

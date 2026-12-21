@@ -5,8 +5,7 @@ import type { Db } from "./db";
 import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
-import type { GmailClient } from "./gmail";
-import { GmailError } from "./gmail";
+import { GmailClient, GmailError } from "./gmail";
 import { exclusively } from "./lease";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
@@ -19,7 +18,7 @@ import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./
 import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
 import type { SyncResult } from "./sync";
-import { MAIL_CHANGED_KEY, syncGmail, THREADS_PER_RUN } from "./sync";
+import { MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
 type App = AppEnv;
 const app = new Hono<App>();
@@ -83,7 +82,7 @@ app.use("/api/*", async (c, next) => {
 app.get("/api/me", async (c) => {
   const [account, pending, mcpTokenSet] = await Promise.all([
     getAccount(db(c.env)),
-    db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending'").first<{ n: number }>(),
+    db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending' AND created_by = 'agent'").first<{ n: number }>(),
     hasMcpToken(db(c.env)),
   ]);
   const status: AccountStatus = {
@@ -113,8 +112,25 @@ app.get("/api/threads", async (c) => {
 app.get("/api/threads/:id", async (c) => {
   const thread = await getThreadRow(db(c.env), c.req.param("id"));
   if (!thread) return c.json({ error: "Not found" }, 404);
-  const detail: ThreadDetail = { ...thread, messages: await getMessages(db(c.env), thread.id) };
+  let messages = await getMessages(db(c.env), thread.id);
+  // Mail stored before Tern kept attachments: ask Gmail once, now that someone is looking.
+  if (messages.some((m) => m.attachments === null) && !isDemo(c.env)) {
+    try {
+      await refreshThread(new GmailClient(c.env, db(c.env)), db(c.env), thread.id);
+      const fresh = await getMessages(db(c.env), thread.id);
+      if (fresh.length) messages = fresh;
+    } catch (err) {
+      console.warn("couldn't look up attachments", err);
+    }
+  }
+  const detail: ThreadDetail = { ...thread, messages };
   return c.json(detail);
+});
+
+// A file from an email, straight from Gmail: { size, data }, with data in base64url for the app to decode.
+app.get("/api/messages/:id/attachments/:part", async (c) => {
+  const file = await providerFor(c.env, db(c.env)).attachment(c.req.param("id"), c.req.param("part"));
+  return new Response(file.body, { status: file.status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
 });
 
 // Email images, fetched on the app's behalf so senders never see your IP address.
@@ -203,6 +219,26 @@ app.get("/api/drafts", async (c) => {
 app.post("/api/drafts", async (c) => {
   const body = await c.req.json<mailbox.DraftInput>();
   return c.json(await mailbox.createDraft(human(c.env), body));
+});
+
+app.get("/api/drafts/:id", async (c) => {
+  const draft = await mailbox.getDraft(db(c.env), Number(c.req.param("id")));
+  return draft ? c.json(draft) : c.json({ error: "Not found" }, 404);
+});
+
+// A file goes up in pieces: its name and size first, then each piece as base64 text.
+app.post("/api/drafts/:id/attachments", async (c) => {
+  const body = await c.req.json<{ filename?: string; mimeType?: string; size?: number; contentId?: string | null }>();
+  return c.json(await mailbox.addAttachment(human(c.env), Number(c.req.param("id")), body));
+});
+
+app.put("/api/drafts/:id/attachments/:file/chunks/:seq", async (c) =>
+  c.json(await mailbox.addChunk(human(c.env), Number(c.req.param("id")), Number(c.req.param("file")), Number(c.req.param("seq")), await c.req.text())),
+);
+
+app.delete("/api/drafts/:id/attachments/:file", async (c) => {
+  await mailbox.removeAttachment(human(c.env), Number(c.req.param("id")), Number(c.req.param("file")));
+  return c.json({ ok: true });
 });
 
 app.patch("/api/drafts/:id", async (c) => {
