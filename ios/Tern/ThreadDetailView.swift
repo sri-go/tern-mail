@@ -26,7 +26,7 @@ struct ThreadDetailView: View {
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
                 } else {
-                    ProgressView()
+                    LoadingIndicator()
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                 }
@@ -95,11 +95,17 @@ struct ThreadDetailView: View {
     }
 
     private func load() async {
+        if detail == nil { detail = model.cachedDetail(thread.id) }
+        if thread.unread { Task { await model.perform(.read, on: thread, quiet: true) } }
         do {
-            detail = try await model.detail(thread.id)
-            if thread.unread { await model.perform(.read, on: thread, quiet: true) }
+            let fresh = try await model.detail(thread.id)
+            if detail == nil {
+                withAnimation(.easeOut(duration: 0.18)) { detail = fresh }
+            } else {
+                detail = fresh
+            }
         } catch {
-            self.error = error.localizedDescription
+            if detail == nil { self.error = error.localizedDescription }
         }
     }
 

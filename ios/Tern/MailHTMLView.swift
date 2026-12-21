@@ -27,12 +27,31 @@ struct MessageBodyView: View {
 struct MailHTMLView: View {
     let html: String
     let api: API
-    @State private var height: CGFloat = 120
+    /// Nil until the page has loaded and been measured; it stays hidden till then, so it fades
+    /// in at its real size instead of popping in and jumping to its height.
+    @State private var height: CGFloat?
+    @State private var painted = false
 
     var body: some View {
-        MailWebView(document: MailHTML.document(html), api: api, height: $height)
+        MailWebView(document: MailHTML.document(html), api: api, height: $height, painted: $painted)
             .frame(maxWidth: .infinity)
-            .frame(height: height)
+            .frame(height: height ?? 80)
+            .opacity(painted ? 1 : 0)
+            .animation(.easeOut(duration: 0.2), value: painted)
+    }
+}
+
+/// A spinner that shows only if loading takes long enough to notice, so quick loads don't flash.
+struct LoadingIndicator: View {
+    @State private var shown = false
+
+    var body: some View {
+        ProgressView()
+            .opacity(shown ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(400))
+                withAnimation(.easeIn(duration: 0.2)) { shown = true }
+            }
     }
 }
 
@@ -175,9 +194,10 @@ typealias PlatformViewRepresentable = UIViewRepresentable
 struct MailWebView: PlatformViewRepresentable {
     let document: String
     let api: API
-    @Binding var height: CGFloat
+    @Binding var height: CGFloat?
+    @Binding var painted: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator(height: $height) }
+    func makeCoordinator() -> Coordinator { Coordinator(height: $height, painted: $painted) }
 
     private func makeWebView(context: Context) -> MailWKWebView {
         let config = WKWebViewConfiguration()
@@ -213,21 +233,45 @@ struct MailWebView: PlatformViewRepresentable {
     #endif
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        let height: Binding<CGFloat>
+        let height: Binding<CGFloat?>
+        let painted: Binding<Bool>
         var loaded: String?
+        /// Set once the email itself has loaded; a width change before that measures an empty page.
+        var finished = false
 
-        init(height: Binding<CGFloat>) { self.height = height }
+        init(height: Binding<CGFloat?>, painted: Binding<Bool>) {
+            self.height = height
+            self.painted = painted
+        }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { measure(webView) }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true; measure(webView) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finished = true; measure(webView) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finished = true; measure(webView) }
 
         /// Page scripts are off, but the app can still ask the page how tall it is. This runs in
         /// the app's own script world, which the email's content can't see or touch.
         func measure(_ webView: WKWebView) {
             let script = "(() => { const b = document.body; if (!b) return 0; const s = getComputedStyle(b); return Math.ceil(b.scrollHeight + parseFloat(s.marginTop) + parseFloat(s.marginBottom)); })()"
-            webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [height] result in
+            webView.evaluateJavaScript(script, in: nil, in: .defaultClient) { [weak self, weak webView] result in
+                guard let self else { return }
                 if case .success(let value) = result, let h = value as? Double, h > 0 {
                     height.wrappedValue = CGFloat(h)
                 }
+                if finished, !painted.wrappedValue, let webView { revealOncePainted(webView) }
+            }
+        }
+
+        /// WebKit reports a page finished before it has drawn it, and draws the rest only once the
+        /// view has grown to the measured height. Waiting two animation frames after that means
+        /// the fade-in shows the email, not an empty box.
+        private func revealOncePainted(_ webView: WKWebView) {
+            Task { @MainActor [painted] in
+                try? await Task.sleep(for: .milliseconds(30))
+                _ = try? await webView.callAsyncJavaScript(
+                    "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+                    contentWorld: .defaultClient
+                )
+                painted.wrappedValue = true
             }
         }
 

@@ -8,15 +8,23 @@ struct MacReadingPane: View {
     @State private var detail: ThreadDetail?
     @State private var error: String?
 
+    /// `cached` is the thread as last fetched, shown at once while the fresh copy loads.
+    init(threadId: String, cached: ThreadDetail?) {
+        self.threadId = threadId
+        _detail = State(initialValue: cached)
+    }
+
     var body: some View {
         let summary = ui.summary(threadId, model: model)
         let drafts = model.drafts.filter { $0.threadId == threadId }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                // The list already knows the subject, so it's up before the thread arrives.
+                let subject = detail?.subject ?? summary?.subject ?? ""
+                Text(subject.isEmpty ? "(no subject)" : subject)
+                    .font(.title2.weight(.semibold))
+                    .textSelection(.enabled)
                 if let detail {
-                    Text(detail.subject.isEmpty ? "(no subject)" : detail.subject)
-                        .font(.title2.weight(.semibold))
-                        .textSelection(.enabled)
                     let names = detail.labels.compactMap { ui.labelName($0) }
                     if !names.isEmpty {
                         HStack(spacing: 4) {
@@ -29,10 +37,11 @@ struct MacReadingPane: View {
                     ForEach(detail.messages) { message in
                         MacMessageCard(message: message)
                     }
+                    .transition(.opacity)
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
                 } else {
-                    ProgressView()
+                    LoadingIndicator()
                         .frame(maxWidth: .infinity, minHeight: 200)
                 }
             }
@@ -85,13 +94,19 @@ struct MacReadingPane: View {
             }
         }
         .task(id: threadId) {
+            // Marking it read is a round trip of its own; don't make the thread wait for it.
             if let summary, summary.unread {
-                await model.perform(.read, on: summary, quiet: true)
+                Task { await model.perform(.read, on: summary, quiet: true) }
             }
             do {
-                detail = try await model.detail(threadId)
+                let fresh = try await model.detail(threadId)
+                if detail == nil {
+                    withAnimation(.easeOut(duration: 0.18)) { detail = fresh }
+                } else {
+                    detail = fresh
+                }
             } catch {
-                self.error = error.localizedDescription
+                if detail == nil { self.error = error.localizedDescription }
             }
         }
     }

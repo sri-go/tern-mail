@@ -176,6 +176,8 @@ struct ThreadList: View {
             }
         }
         .listStyle(.plain)
+        // Fetch the top of the list ahead of time, so opening a thread shows it at once.
+        .task(id: threads.map(\.id)) { await model.preloadDetails(threads.prefix(10)) }
         .overlay {
             if threads.isEmpty && !model.loading {
                 ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(model.mailboxTitle) right now."))

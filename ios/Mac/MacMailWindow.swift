@@ -25,7 +25,7 @@ struct MacMailWindow: View {
             if ui.sidebar == "review" {
                 MacDraftPane()
             } else if let id = ui.selectedThread {
-                MacReadingPane(threadId: id)
+                MacReadingPane(threadId: id, cached: model.cachedDetail(id))
                     .id(id)
             } else {
                 ContentUnavailableView("No message selected", systemImage: "envelope")
@@ -171,6 +171,13 @@ struct MacThreadList: View {
             focused = true
         }
         .onChange(of: threads.map(\.id)) { keepSelection() }
+        // Fetch the top of the list and the threads around the selection ahead of time,
+        // so opening one (or moving with J and K) shows it at once.
+        .task(id: threads.map(\.id)) { await model.preloadDetails(threads.prefix(10)) }
+        .task(id: ui.selectedThread) {
+            guard let i = threads.firstIndex(where: { $0.id == ui.selectedThread }) else { return }
+            await model.preloadDetails(threads[max(0, i - 2)..<min(threads.count, i + 4)])
+        }
         // Give the keys back to the list when ⌘K closes.
         .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
     }
