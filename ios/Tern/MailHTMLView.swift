@@ -5,11 +5,13 @@ import WebKit
 struct MessageBodyView: View {
     @Environment(AppModel.self) private var model
     let message: Message
+    /// The HTML's corner radius; 0 where it runs to the edges of its card.
+    var cornerRadius: CGFloat = 8
 
     var body: some View {
         if message.hasHTML {
             MailHTMLView(html: message.bodyHtml, api: model.api)
-                .clipShape(.rect(cornerRadius: 8))
+                .clipShape(.rect(cornerRadius: cornerRadius))
         } else {
             Text(message.displayBody)
                 .font(.body)

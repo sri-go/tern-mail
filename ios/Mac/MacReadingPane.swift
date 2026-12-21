@@ -101,35 +101,45 @@ struct MacMessageCard: View {
     let message: Message
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(message.sender)
-                        .font(.headline)
-                    Text(message.fromEmail)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(message.sender)
+                            .font(.headline)
+                        Text(message.fromEmail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(Fmt.long(message.date))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Text(Fmt.long(message.date))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if !message.to.isEmpty {
+                    Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                if !message.hasHTML {
+                    MessageBodyView(message: message)
+                }
             }
-            if !message.to.isEmpty {
-                Text("To \(message.to)" + (message.cc.isEmpty ? "" : ", cc \(message.cc)"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+            .padding(16)
+            // HTML mail runs the full width of the card, with no box of its own.
+            if message.hasHTML {
+                MessageBodyView(message: message, cornerRadius: 0)
             }
-            MessageBodyView(message: message)
             if let status = message.readStatus {
                 Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(16)
             }
         }
-        .padding(16)
         .background(.background, in: .rect(cornerRadius: 12))
+        .clipShape(.rect(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
     }
 }
