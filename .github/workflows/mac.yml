@@ -47,6 +47,8 @@ jobs:
           APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
           mkdir -p shots
           shoot() {
+            # The saved sign-in from the last launch would bring up a keychain prompt over the app.
+            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
             "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
             PID=$!
             sleep 12
