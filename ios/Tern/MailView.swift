@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The one screen of the app. One glass slider along the bottom holds everything you move between:
-/// Review, the inbox and its splits, and your other sections. Pull the list down to search. Settings
-/// sits at the top, out of the way.
+/// The one screen of the app. The bar along the bottom turns between the inbox and its splits, your
+/// other sections, and Review, side by side like pages. Pull the list down to search. Settings sits
+/// at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
@@ -15,24 +15,37 @@ struct MailView: View {
     @State private var showCalendar = false
     @State private var path: [ThreadSummary] = []
     @State private var picking = Picking()
+    @State private var turn = PageTurn()
+    @State private var width: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The page on screen: a place in the mail, or Review.
+    private var page: String { reviewing ? SectionBar.review : model.place }
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if reviewing {
-                    ReviewView()
-                } else {
-                    ThreadList(threads: model.threads, swipeable: true, picking: picking)
+            ZStack {
+                Group {
+                    if reviewing {
+                        ReviewView()
+                    } else {
+                        ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking)
+                    }
                 }
-            }
-            .pullToSearch(ready: $pulled, enabled: !picking.on) {
-                searching = true
-                // A pull is also how you'd ask for new mail, so it's there when the search is done.
-                Task {
-                    await model.syncAndReload()
-                    await model.loadReview()
+                .pullToSearch(ready: $pulled, enabled: !picking.on) {
+                    searching = true
+                    // A pull is also how you'd ask for new mail, so it's there when the search is done.
+                    Task {
+                        await model.syncAndReload()
+                        await model.loadReview()
+                    }
                 }
+                // A list of its own for each, so the one you leave keeps its mail as it slides away.
+                .id(page)
+                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(SlidePage(turn: turn, width: width)))
             }
+            .animation(Motion.page, value: page)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .opacity(searching ? 0 : 1)
             .accessibilityHidden(searching)
             .overlay {
@@ -100,7 +113,7 @@ struct MailView: View {
             .safeAreaBar(edge: .bottom) {
                 if !searching {
                     Group {
-                        if picking.on { PickBar(picking: picking) } else { SectionBar(reviewing: $reviewing) }
+                        if picking.on { PickBar(picking: picking) } else { SectionBar(chosen: page) { open($0, skimming: $1) } }
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
@@ -139,44 +152,28 @@ struct MailView: View {
             }
             if let place = debugStartPlace() {
                 while model.splits.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-                await model.open(place: place)
+                open(place)
             }
             await model.loadReview()
         }
     }
 
+    private func open(_ id: String) { open(id, skimming: false) }
+
+    private func open(_ id: String, skimming: Bool) {
+        guard id != page else { return }
+        turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review])
+        reviewing = id == SectionBar.review
+        // At once, so the page and its mail change together.
+        if !reviewing { Task.immediate { await model.open(place: id, skimming: skimming) } }
+    }
+
     private func placeButtons(_ places: [MailPlace]) -> some View {
         ForEach(places) { place in
             Button {
-                reviewing = false
-                Task { await model.open(place: place.id) }
+                open(place.id)
             } label: {
                 Text(place.count > 0 ? "\(place.name)  \(place.count.formatted())" : place.name)
-            }
-        }
-    }
-}
-
-/// Review, the inbox and its splits, then the other sections, all along the bottom. The inbox and its
-/// splits show how much is in them, as they're the lists you clear.
-struct SectionBar: View {
-    @Environment(AppModel.self) private var model
-    @Binding var reviewing: Bool
-
-    private static let review = "tern:review"
-
-    var body: some View {
-        let waiting = model.pendingCount
-        let review = SliderItem(id: Self.review, name: waiting > 0 ? "Review \(waiting)" : "Review",
-                                symbol: waiting > 0 ? "text.bubble.fill" : "text.bubble")
-        let counted: Set<String> = model.splits.isEmpty ? [] : Set(model.inboxPlaces.map(\.id))
-        let places = model.barPlaces.map { place in
-            SliderItem(id: place.id, name: counted.contains(place.id) && place.count > 0 ? "\(place.name) \(place.count.formatted())" : place.name)
-        }
-        GlassSlider(title: "Section", items: [review] + places, chosen: reviewing ? Self.review : model.place) { id in
-            reviewing = id == Self.review
-            Task {
-                if id == Self.review { await model.loadReview() } else { await model.open(place: id) }
             }
         }
     }
@@ -185,6 +182,8 @@ struct SectionBar: View {
 struct ThreadList: View {
     @Environment(AppModel.self) private var model
     let threads: [ThreadSummary]
+    /// Passed in, since a list sliding away has to keep its own.
+    let title: String
     var swipeable: Bool
     let picking: Picking
     @State private var snoozing: ThreadSummary?
@@ -243,12 +242,18 @@ struct ThreadList: View {
         // Rows fade out behind the glass, so its words stay readable.
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // Fetch the top of the list ahead of time, so opening a thread shows it at once.
-        .task(id: threads.map(\.id)) { await model.preloadDetails(threads.prefix(10)) }
+        .task(id: threads.map(\.id)) {
+            // Not for a list that's only slid past on the way to another.
+            let list = model.listMailbox
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, model.listMailbox == list else { return }
+            await model.preloadDetails(threads.prefix(10))
+        }
         .overlay {
             if threads.isEmpty, !model.loading, let problem = model.loadProblem {
                 LoadProblem(problem: problem) { Task { await model.refreshAll() } }
             } else if threads.isEmpty && !model.loading {
-                ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(model.mailboxTitle) right now."))
+                ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(title) right now."))
                     // The empty list under it can still be pulled down.
                     .allowsHitTesting(false)
             } else if threads.isEmpty {

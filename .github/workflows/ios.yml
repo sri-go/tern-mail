@@ -82,6 +82,7 @@ jobs:
           shoot splits ""
           shoot split-open "-startPlace split:starred"
           shoot split-mailbox "-startPlace starred"
+          shoot sections "-startTab sections"
           splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"

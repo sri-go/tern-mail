@@ -37,6 +37,21 @@ extension MailLabel {
 
     var displayName: String { Self.gmailNames[id] ?? name }
 
+    /// The icon for a label or split by its name: the sorter's own, and Gmail's that have one.
+    static func icon(for name: String) -> String {
+        switch name {
+        case "Needs reply": "arrowshape.turn.up.left"
+        case "Travel": "airplane"
+        case "Receipts": "receipt"
+        case "Newsletters": "newspaper"
+        case "Notifications": "bell"
+        case "Promos", "Promotions": "megaphone"
+        case "Starred": "star"
+        case "Important": "bookmark"
+        default: "tag"
+        }
+    }
+
     /// Labels a split can be made of: Gmail's Important and tabs, then the person's own.
     static func splittable(_ labels: [MailLabel]) -> (gmail: [MailLabel], yours: [MailLabel]) {
         let gmail = gmailNames.keys.sorted().compactMap { id in labels.first { $0.id == id } }
@@ -56,6 +71,18 @@ struct MailPlace: Identifiable, Hashable {
     let id: String
     let name: String
     let count: Int
+
+    /// Whether it's the inbox or part of it: the lists you clear.
+    var inInbox: Bool { id == "inbox" || id.hasPrefix("split:") }
+
+    /// A split has the icon of the mailbox it shares a name with.
+    var icon: String {
+        switch id {
+        case "inbox": "tray"
+        case "snoozed": "clock"
+        default: MailLabel.icon(for: name)
+        }
+    }
 }
 
 extension AppModel {
@@ -90,13 +117,14 @@ extension AppModel {
         return bar
     }
 
-    func open(place id: String) async {
+    /// `skimming` is while a finger slides along the bar: only a place it rests on asks the server.
+    func open(place id: String, skimming: Bool = false) async {
         if id == "inbox", !splits.isEmpty {
-            await select(split: "other")
+            await select(split: "other", skimming: skimming)
         } else if id.hasPrefix("split:") {
-            await select(split: String(id.dropFirst("split:".count)))
+            await select(split: String(id.dropFirst("split:".count)), skimming: skimming)
         } else {
-            await select(mailbox: id)
+            await select(mailbox: id, skimming: skimming)
         }
     }
 }
