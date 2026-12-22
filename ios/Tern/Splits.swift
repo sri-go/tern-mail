@@ -49,8 +49,9 @@ extension MailLabel {
 
 // ---------- the tabs ----------
 
-/// The row of tabs above the inbox list: plain words, the chosen one with a line under it.
-/// Shows nothing when the inbox isn't split.
+#if os(macOS)
+/// The Mac's row of tabs above the inbox list (the phone's is `SplitBar`): plain words, the chosen one with a line under it.
+/// Shows nothing when there's only one list to see.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
     @Namespace private var underline
@@ -59,11 +60,12 @@ struct SplitTabBar: View {
     #endif
 
     var body: some View {
-        if model.splitsOn {
+        let tabs = model.visibleSplits
+        if model.splitsOn, tabs.count > 1 {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
-                        ForEach(model.splits) { tab in
+                        ForEach(tabs) { tab in
                             tabButton(tab, on: tab.id == model.activeSplit)
                                 .id(tab.id)
                         }
@@ -80,13 +82,8 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) { Divider() }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
             .animation(Motion.quick, value: model.activeSplit)
-            #if os(iOS)
-            .font(.subheadline)
-            .sensoryFeedback(.selection, trigger: model.activeSplit)
-            #else
             .font(.callout)
             .background(.background)
-            #endif
         }
     }
 
@@ -114,14 +111,8 @@ struct SplitTabBar: View {
                         .monospacedDigit()
                 }
             }
-            #if os(iOS)
-            // Tall enough for a finger.
-            .padding(.top, 11)
-            .padding(.bottom, 13)
-            #else
             .padding(.top, 6)
             .padding(.bottom, 9)
-            #endif
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
@@ -137,6 +128,7 @@ struct SplitTabBar: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
+#endif
 
 #if os(macOS)
 /// Where the row of tabs is. Held by reference, so sliding it doesn't redraw the tabs.
@@ -242,7 +234,7 @@ struct SplitsEditor: View {
                     drafts.append(SplitDraft(name: "", labels: []))
                 }
             } footer: {
-                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. With no splits, the inbox is one list.")
+                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. A split with no mail stays hidden until some arrives. With no splits, the inbox is one list.")
             }
             if let problem {
                 Section {
