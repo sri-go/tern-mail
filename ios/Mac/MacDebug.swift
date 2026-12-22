@@ -32,6 +32,7 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
     if screen == "conversation" { ui.selectedThread = "demo-project" }
+    if screen == "invite" { ui.selectedThread = "demo-recruiter" }
     if screen == "compose" { debugCompose(model) { ui.compose = $0 } }
     if screen == "calendar" {
         Task {

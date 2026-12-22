@@ -18,7 +18,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Signature:** set it once in Settings on either app. It goes below everything you send, agents' drafts too, and you can leave it off an email as you write it.
 - **Forward:** passes on an email with its formatting and files.
 - **Saved drafts:** what you write saves as you type. Close it, and it waits under **Your drafts** in Review on both apps. These drafts live in Tern, not in Gmail's Drafts.
-- **Calendar:** your Google Calendar a week at a time, in both apps. Tern can look at it but not change it. See [Calendar](#calendar).
+- **Calendar:** your Google Calendar a week at a time, in both apps, and invitations you answer inside their email. See [Calendar](#calendar).
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
 - **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
@@ -142,12 +142,14 @@ The Mac app shows the week as a grid (**Calendar** in the sidebar, or **⌘7**; 
 
 It's off until you connect it:
 
-1. In your Google Cloud project, open **APIs & Services → Library** and enable the **Google Calendar API**. On the OAuth consent screen, add the scope `https://www.googleapis.com/auth/calendar.readonly`.
-2. In either app, open the calendar and choose **Connect Google Calendar**. Google asks you to sign in again; tick both Gmail and Calendar.
+1. In your Google Cloud project, open **APIs & Services → Library** and enable the **Google Calendar API**. On the OAuth consent screen, add the scopes `https://www.googleapis.com/auth/calendar.readonly` and `https://www.googleapis.com/auth/calendar.events.owned`.
+2. In either app, open the calendar and choose **Connect Google Calendar**. Google asks you to sign in again; tick Gmail and both Calendar boxes.
 
 If the API is still off, the apps say so and link to the page that turns it on. A sign-in that leaves Calendar unticked keeps mail working as before.
 
-The Worker reads events from Google as you look at them and stores none. The permission is read-only, and agents have no calendar tool.
+An email that invites you to something shows the event at the top, with **Yes**, **Maybe** and **No**. The same buttons are on the event in the calendar. Your answer goes to the organizer, and Undo sends your earlier one. An event Google hasn't put on your calendar, because you don't know the sender or it was cancelled, can't be answered from Tern.
+
+The Worker reads events from Google as you look at them and stores none. Your answer is the only thing it changes, and only you can give it: agents have no calendar tool, and the server refuses an answer from one.
 
 ## The iPhone app
 
@@ -213,7 +215,7 @@ src/worker/   the Cloudflare Worker
   undosend.ts   the Undo Send setting
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
-  calendar.ts   Google Calendar, read-only and live
+  calendar.ts   Google Calendar, read live, and answers to invitations
   mime.ts       reading Gmail messages and writing outgoing mail
   richtext.ts   formatting: marks kept beside the plain text, turned into HTML when a message goes out
   signature.ts  the signature below sent mail

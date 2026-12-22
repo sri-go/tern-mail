@@ -85,3 +85,13 @@ describe("htmlToText", () => {
     expect(htmlToText("<style>p{}</style><p>Hello<br>there</p><script>x()</script><ul><li>One</li></ul>")).toBe("Hello\nthere\n- One");
   });
 });
+
+describe("invitations as files", () => {
+  const part = (partId: string, mimeType: string, filename = "") => ({ partId, mimeType, filename, headers: [], body: { size: 3, data: "YWJj" } });
+  const files = (parts: ReturnType<typeof part>[]) => parseGmailMessage({ id: "m", threadId: "t", payload: { mimeType: "multipart/mixed", headers: [], parts } } as never).attachments;
+
+  it("lists an invitation sent with no name, but not beside the same one as a file", () => {
+    expect(files([part("0", "text/plain"), part("1", "text/calendar")]).map((f) => f.filename)).toEqual(["Invitation.ics"]);
+    expect(files([part("1", "text/calendar"), part("2", "application/ics", "invite.ics")]).map((f) => f.partId)).toEqual(["2"]);
+  });
+});

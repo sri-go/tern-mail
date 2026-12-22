@@ -180,6 +180,7 @@ struct MessageCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+            if message.hasInvitation { InvitationCard(message: message) }
             MessageBodyView(message: message)
             AttachmentList(message: message)
             if let status = message.readStatus {

@@ -44,6 +44,13 @@ nonisolated struct Message: Codable, Identifiable, Hashable {
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
     var recipients: String? { Recipients.line(to: to, cc: cc, bcc: bcc) }
 
+    /// Whether a file on it can hold an invitation. The server uses the same rule.
+    var hasInvitation: Bool {
+        attachments?.contains { file in
+            ["text/calendar", "application/ics"].contains(file.mimeType.lowercased()) || file.filename.lowercased().hasSuffix(".ics")
+        } ?? false
+    }
+
     /// Whether the message has HTML for MessageBodyView to render.
     var hasHTML: Bool { bodyHtml.contains { !$0.isWhitespace } }
 
@@ -184,6 +191,7 @@ nonisolated struct ActionRecord: Codable, Identifiable, Hashable {
         case "draft": "Drafted a reply"
         case "discard_draft": "Discarded a draft"
         case "schedule_send": "Scheduled a send"
+        case "answer_invitation": "Answered an invitation"
         case "send_failed": "Couldn't send"
         case "send": "Sent"
         default: kind.capitalized

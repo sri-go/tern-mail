@@ -164,12 +164,14 @@ function collectAttachments(root: GmailPart, html: string): Attachment[] {
     const mimeType = (part.mimeType ?? "").toLowerCase() || "application/octet-stream";
     const disposition = header(part.headers, "Content-Disposition");
     const isBody = mimeType === "text/plain" || mimeType === "text/html";
-    const isFile = Boolean(part.filename) || /^\s*attachment/i.test(disposition) || (Boolean(part.body?.attachmentId) && !isBody);
+    // Outlook sends its invitations as a part with no name, beside the text.
+    const isInvite = mimeType === "text/calendar" && !part.filename;
+    const isFile = isInvite || Boolean(part.filename) || /^\s*attachment/i.test(disposition) || (Boolean(part.body?.attachmentId) && !isBody);
     if (isFile && part.partId && !mimeType.startsWith("multipart/")) {
       const contentId = header(part.headers, "Content-ID").trim().replace(/^<|>$/g, "") || null;
       found.push({
         partId: part.partId,
-        filename: part.filename || (mimeType === "message/rfc822" ? "Forwarded email.eml" : "Untitled"),
+        filename: part.filename || (isInvite ? INVITE_NAME : mimeType === "message/rfc822" ? "Forwarded email.eml" : "Untitled"),
         mimeType,
         size: part.body?.size ?? 0,
         contentId,
@@ -181,7 +183,16 @@ function collectAttachments(root: GmailPart, html: string): Attachment[] {
     part.parts?.forEach(walk);
   };
   walk(root);
-  return found;
+  // Google sends the same invitation twice, the second time as a file. One is enough.
+  const named = found.some((a) => a.filename !== INVITE_NAME && isCalendarFile(a));
+  return named ? found.filter((a) => a.filename !== INVITE_NAME) : found;
+}
+
+const INVITE_NAME = "Invitation.ics";
+
+/** Whether a file can hold an invitation. The apps ask about an email's invitation by the same rule. */
+export function isCalendarFile(file: Attachment): boolean {
+  return /^(text\/calendar|application\/ics)$/i.test(file.mimeType) || /\.ics$/i.test(file.filename);
 }
 
 export function findPart(root: GmailPart | undefined, partId: string): GmailPart | undefined {

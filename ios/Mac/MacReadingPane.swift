@@ -266,6 +266,7 @@ struct MacMessageCard: View {
                         .contentShape(.rect)
                         .onTapGesture { collapse?() }
                 }
+                if message.hasInvitation { InvitationCard(message: message) }
                 if !message.hasHTML {
                     MessageBodyView(message: message)
                 }
