@@ -111,40 +111,81 @@ struct MailView: View {
     }
 }
 
-/// Review and the sections as Apple's segmented control, so the thumb, its glass, the drag
-/// between segments and the haptics are the system's own.
+/// Review and the sections, drawn by Apple's segmented control so the thumb and its glass are the
+/// system's own. Its segments share one width, enough for the longest name, so it's wider than a
+/// phone and slides sideways. The control would take every swipe as a drag of its thumb, so it only
+/// draws: a clear button over each segment takes the taps and leaves swipes to the scroll view.
 struct SectionControl: View {
     @Environment(AppModel.self) private var model
     @Binding var reviewing: Bool
 
     private static let review = "tern:review"
+    @State private var position = ScrollPosition(edge: .leading)
+    /// How wide all the segments are together, and how much of that shows.
+    @State private var full: CGFloat = 0
+    @State private var shown: CGFloat = 0
+
+    private var chosen: String { reviewing ? Self.review : model.mailbox }
 
     var body: some View {
-        let selection = Binding(
-            get: { reviewing ? Self.review : model.mailbox },
-            set: { id in
-                if id == Self.review {
-                    reviewing = true
-                    Task { await model.loadReview() }
-                } else {
-                    reviewing = false
-                    Task { await model.select(mailbox: id) }
+        let reviewName = model.pendingCount > 0 ? "Review \(model.pendingCount)" : "Review"
+        ScrollView(.horizontal) {
+            Picker("Section", selection: .constant(chosen)) {
+                Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
+                    .tag(Self.review)
+                ForEach(model.sections) { section in
+                    Text(section.name).tag(section.id)
                 }
             }
-        )
-        let reviewName = model.pendingCount > 0 ? "Review \(model.pendingCount)" : "Review"
-        // Five segments fit a phone. The rest of the sections are in the menu under the title.
-        Picker("Section", selection: selection) {
-            Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
-                .accessibilityLabel(reviewName)
-                .tag(Self.review)
-            ForEach(model.sections.prefix(4)) { section in
-                Text(section.name).tag(section.id)
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            .fixedSize()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .overlay {
+                HStack(spacing: 0) {
+                    segment(Self.review, name: reviewName)
+                    ForEach(model.sections) { segment($0.id, name: $0.name) }
+                }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { full = $0 }
         }
-        .pickerStyle(.segmented)
-        .controlSize(.large)
-        .sensoryFeedback(.selection, trigger: reviewing ? Self.review : model.mailbox)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollPosition($position)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shown = $0 }
+        .clipShape(.capsule)
+        .onChange(of: chosen) { withAnimation(Motion.quick) { reveal() } }
+        // The sections arrive after the first look, and can change with new mail.
+        .onChange(of: full) { reveal() }
+        .sensoryFeedback(.selection, trigger: chosen)
+    }
+
+    private func segment(_ id: String, name: String) -> some View {
+        Button { open(id) } label: {
+            Color.clear.contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(id == chosen ? .isSelected : [])
+    }
+
+    private func open(_ id: String) {
+        if id == Self.review {
+            reviewing = true
+            Task { await model.loadReview() }
+        } else {
+            reviewing = false
+            Task { await model.select(mailbox: id) }
+        }
+    }
+
+    /// Brings the chosen segment to the middle, or as near as the ends allow, so its neighbours show.
+    private func reveal() {
+        let ids = [Self.review] + model.sections.map(\.id)
+        guard full > shown, let i = ids.firstIndex(of: chosen) else { return }
+        let middle = (CGFloat(i) + 0.5) * full / CGFloat(ids.count)
+        position.scrollTo(x: min(max(middle - shown / 2, 0), full - shown))
     }
 }
 
