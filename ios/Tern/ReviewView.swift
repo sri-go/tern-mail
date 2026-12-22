@@ -9,6 +9,7 @@ struct ReviewView: View {
 
     var body: some View {
             List {
+                OfflineRow()
                 if !model.waitingEmails.isEmpty {
                     Section("Waiting for a connection") {
                         ForEach(model.waitingEmails) { WaitingEmailRow(email: $0) }

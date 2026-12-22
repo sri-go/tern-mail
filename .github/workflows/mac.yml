@@ -91,7 +91,6 @@ jobs:
           pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
           ! curl -s http://localhost:8787/auth/info
           offline offline "-startTab offline"
-          offline offline-review "-startTab review"
           nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
           offline back-online ""

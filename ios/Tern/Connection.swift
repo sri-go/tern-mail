@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Observation
+import SwiftUI
 
 /// Whether Tern's server can be reached. The requests themselves decide, since a phone can show full
 /// bars and still get nothing through. The system's own view of the network only says when to look again.
@@ -8,7 +9,10 @@ import Observation
 final class Connection {
     static let shared = Connection()
 
-    private(set) var offline = false
+    private(set) var offline = false { didSet { if offline != oldValue { settle() } } }
+    /// The same a moment later, for what's on screen, so one dropped request doesn't flash it.
+    private(set) var showsOffline = false
+    @ObservationIgnored private var settling: Task<Void, Never>?
     /// Low Data Mode, where nothing is fetched ahead of time.
     @ObservationIgnored private(set) var sparing = false
     /// Mobile data or a hotspot, where only a little is.
@@ -25,6 +29,15 @@ final class Connection {
                 metered = path.isExpensive
                 if path.status == .unsatisfied { offline = true } else if offline { networkIsBack() }
             }
+        }
+    }
+
+    private func settle() {
+        settling?.cancel()
+        settling = Task {
+            if offline { try? await Task.sleep(for: .seconds(1.5)) }
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.move) { showsOffline = offline }
         }
     }
 

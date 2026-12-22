@@ -401,35 +401,38 @@ extension AppModel {
 
 // ---------- on screen ----------
 
-/// Says that there's no connection, and what will happen once there is, above a list.
+/// Says that there's no connection, and what will happen once there is, at the top of a list.
 struct OfflineNote: View {
     @Environment(AppModel.self) private var model
-    @State private var shown = false
 
     var body: some View {
-        let offline = Connection.shared.offline
-        let count = model.waitingCount
-        ZStack {
-            if shown {
-                Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", systemImage: "wifi.slash")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity)
-                    .transition(.opacity)
-            }
-        }
-        // A moment's wait, so a single dropped request doesn't flash it.
-        .task(id: offline) {
-            if offline { try? await Task.sleep(for: .seconds(1.5)) }
-            guard !Task.isCancelled else { return }
-            withAnimation(Motion.move) { shown = offline }
+        if Connection.shared.showsOffline {
+            let count = model.waitingCount
+            Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", systemImage: "wifi.slash")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
         }
     }
 }
+
+#if os(iOS)
+/// The note as a list's first row: in a bar above the list, the phone fades the screen's title behind it.
+struct OfflineRow: View {
+    var body: some View {
+        if Connection.shared.showsOffline {
+            OfflineNote()
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+        }
+    }
+}
+#endif
 
 /// An email that hasn't left this device, with what you can still do about it.
 struct WaitingEmailRow: View {

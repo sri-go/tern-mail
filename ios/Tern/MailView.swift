@@ -17,16 +17,10 @@ struct MailView: View {
             Group {
                 if reviewing {
                     ReviewView()
-                        .safeAreaBar(edge: .top) { OfflineNote() }
                 } else {
                     ThreadList(threads: model.threads, swipeable: true)
                         .refreshable { await model.syncAndReload() }
-                        .safeAreaBar(edge: .top) {
-                            VStack(spacing: 0) {
-                                OfflineNote()
-                                SplitBar()
-                            }
-                        }
+                        .safeAreaBar(edge: .top) { SplitBar() }
                 }
             }
             .opacity(searching ? 0 : 1)
@@ -163,6 +157,7 @@ struct ThreadList: View {
 
     var body: some View {
         List {
+            OfflineRow()
             ForEach(threads) { thread in
                 NavigationLink(value: thread) {
                     ThreadRow(thread: thread)
