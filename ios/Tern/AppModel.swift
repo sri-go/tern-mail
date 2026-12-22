@@ -99,6 +99,8 @@ final class AppModel {
     /// The waiting emails that are open in a composer, which saves them itself.
     var writing: Set<UUID> = []
     @ObservationIgnored var sendingWaiting = false
+    /// The waiting email that's on its way to the server right now.
+    @ObservationIgnored var delivering: UUID?
     @ObservationIgnored var saving: Task<Void, Never>?
     @ObservationIgnored var keepingMail = false
     /// Whether there may be mail to copy to this device, and when it was last looked for.

@@ -234,8 +234,9 @@ extension AppModel {
     }
 
     /// Undo on the bar, or Edit on a waiting email: it no longer goes out by itself, and opens to write.
+    /// Once it's on its way it's too late for that, and Undo Send takes over.
     func takeBack(waiting id: UUID) {
-        guard let i = waiting.emails.firstIndex(where: { $0.id == id }) else { return }
+        guard delivering != id, let i = waiting.emails.firstIndex(where: { $0.id == id }) else { return }
         waiting.emails[i].sending = false
         waiting.emails[i].sendAt = nil
         waiting.emails[i].problem = nil
@@ -244,6 +245,7 @@ extension AppModel {
     }
 
     func discard(_ email: WaitingEmail) async {
+        guard delivering != email.id else { return }
         dropWaiting(email.id)
         if let id = email.draftId { await discardDraft(id) }
     }
@@ -297,6 +299,8 @@ extension AppModel {
 
         while let email = waitingEmails.first(where: { $0.problem == nil && !tried.contains($0.id) }) {
             tried.insert(email.id)
+            delivering = email.id
+            defer { delivering = nil }
             do {
                 try await deliver(email)
                 arrived = true
@@ -357,6 +361,11 @@ extension AppModel {
         }
         if let id = email.draftId {
             let draft = try await api.draft(id)
+            // The server tried to send it and isn't sure it didn't go out. Sending it again is up to you.
+            if email.sending, let problem = draft.sendError {
+                dropWaiting(email.id)
+                return showProblem(problem)
+            }
             guard draft.status == "pending", draft.sendAt == nil else {
                 dropWaiting(email.id)
                 if draft.status == "sent" { show("Sent", actionId: nil) }
