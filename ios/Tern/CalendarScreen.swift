@@ -11,7 +11,7 @@ struct CalendarScreen: View {
             Group {
                 if calendar.ready { week } else { CalendarSetup() }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .safeAreaBar(edge: .top, spacing: 0) {
                 if calendar.ready { WeekStrip() }
             }
             .navigationTitle(calendar.ready ? "\(calendar.monthTitle.month) \(calendar.monthTitle.year)" : "Calendar")
@@ -49,6 +49,7 @@ struct CalendarScreen: View {
                     Section {
                         ForEach(agenda.events) { event in
                             NavigationLink(value: event) { EventRow(event: event) }
+                                .navigationLinkIndicatorVisibility(.hidden)
                                 .listRowSeparator(.hidden)
                         }
                         if agenda.events.isEmpty {
@@ -108,6 +109,5 @@ private struct WeekStrip: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background(.bar)
     }
 }

@@ -135,9 +135,10 @@ struct DayTitle: View {
         HStack(spacing: 6) {
             Text(near ?? day.formatted(.dateTime.weekday(.wide)))
                 .fontWeight(.semibold)
-                .foregroundStyle(.primary)
+                // Colors by name: a list's section header fades the plain styles.
+                .foregroundStyle(Color.primary)
             Text(day.formatted(near == nil ? date : date.weekday(.abbreviated)))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
