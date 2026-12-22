@@ -12,9 +12,9 @@ struct MacComposer: View {
             MacDraftForm(writer: writer, onEscape: close, takesFocus: true, discarded: { ui.finishWriting(writer) },
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
         } buttons: {
-            Button("Open in its own window", systemImage: "macwindow.on.rectangle") { ui.popOut(writer) }
+            Button("Pop out", systemImage: "rectangle.inset.bottomright.filled") { ui.dock() }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
-                .help("Write in a window of its own, to read other emails beside it (⇧⌘P)")
+                .help("Write in the corner, to read other emails beside it (⇧⌘P)")
             Button("Close", systemImage: "xmark", action: close)
                 .keyboardShortcut(.cancelAction)
                 .help("Close and keep the draft (Esc)")
@@ -79,17 +79,25 @@ enum MacComposeColors {
         Color(nsColor: .textBackgroundColor)
             .overlay(Color.white.opacity(scheme == .dark ? 0.055 : 0))
     }
+
+    /// Lighter still in the dark, since it lies on top of mail.
+    static func docked(_ scheme: ColorScheme) -> some View {
+        Color(nsColor: .textBackgroundColor)
+            .overlay(Color.white.opacity(scheme == .dark ? 0.09 : 0))
+    }
 }
 
 /// What every full-size composer is made of: who it's to, the text, its files, what went wrong, and
 /// a row to send it from.
 struct MacDraftForm: View {
+    @Environment(MacUI.self) private var ui
     @Bindable var writer: DraftWriter
     let onEscape: (() -> Void)?
     /// Whether it opens ready to type: in To, or in the text when it already says who it's to.
     var takesFocus = false
-    /// Whether it takes all the height there is, as in a window of its own, rather than as much as the text needs.
-    var fills = false
+    /// Whether it's the popped-out one: it takes all the height there is, rather than as much as the
+    /// text needs, and holds the buttons to close it and to move it back.
+    var docked = false
     /// Said beside Send.
     var note: String?
     let discarded: () -> Void
@@ -97,15 +105,20 @@ struct MacDraftForm: View {
     let sent: () -> Void
     @State private var control = RichTextControl()
     @State private var discarding = false
+    /// Whether the cursor is in To, Cc, Bcc or Subject.
+    @FocusState private var addressing: Bool
     @AppStorage("formatBarShown") private var formatting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Above the text, so the choices for an address drop down over it.
-            RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty)
-                .padding(.bottom, 18)
-                .zIndex(1)
-            RoomyText(roomy: fills ? .infinity : 250, spacing: 14) {
+            RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty) {
+                if docked { MacDockButtons { onEscape?() } }
+            }
+            .focused($addressing)
+            .padding(.bottom, 18)
+            .zIndex(1)
+            RoomyText(roomy: docked ? .infinity : 250, spacing: 14) {
                 RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: onEscape, hugs: true)
                     .overlay(alignment: .topLeading) {
                         if writer.fields.body.isEmpty {
@@ -165,7 +178,15 @@ struct MacDraftForm: View {
             try? await Task.sleep(for: .milliseconds(60))
             control.focus()
         }
+        .onChange(of: control.focused || addressing, initial: true) {
+            if docked { ui.dockFocused = control.focused || addressing }
+        }
+        .onChange(of: ui.dockFocus) { if docked { control.focus() } }
     }
+
+    /// Whether ⌘Return and ⇧⌘A are for this email. With one popped out there can be two on screen,
+    /// and the wrong one must never go out.
+    private var hasKeys: Bool { docked == ui.dockFocused }
 
     private var bar: some View {
         HStack(spacing: 22) {
@@ -177,7 +198,7 @@ struct MacDraftForm: View {
                     .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
-            .keyboardShortcut(.return, modifiers: .command)
+            .keyboardShortcut(hasKeys ? .send : nil)
             .disabled(!writer.canSend)
             .help("Send (⌘Return)")
             SendLaterMenu(inWords: true) { send(at: $0) }
@@ -200,7 +221,7 @@ struct MacDraftForm: View {
             .help(formatting ? "Hide the format controls" : "Font, size, color and more")
             .accessibilityLabel("Format controls")
             .accessibilityAddTraits(formatting ? .isSelected : [])
-            MacAttachButton(writer: writer)
+            MacAttachButton(writer: writer, keys: hasKeys)
             Button {
                 // Throwing it away can't be undone, and this is a small target beside others.
                 if writer.worthKeeping { discarding = true } else { discard() }
@@ -259,14 +280,20 @@ private struct RoomyText: Layout {
     }
 }
 
+extension KeyboardShortcut {
+    static let send = KeyboardShortcut(.return, modifiers: .command)
+}
+
 struct MacAttachButton: View {
     let writer: DraftWriter
+    /// Whether ⇧⌘A is for this email.
+    var keys = true
     @State private var picking = false
 
     var body: some View {
         Button { picking = true } label: { Image(systemName: "paperclip") }
             .buttonStyle(.borderless)
-            .keyboardShortcut("a", modifiers: [.command, .shift])
+            .keyboardShortcut(keys ? KeyboardShortcut("a", modifiers: [.command, .shift]) : nil)
             .help("Attach files (⇧⌘A), or drop them here")
             .accessibilityLabel("Attach files")
             .fileImporter(isPresented: $picking, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
@@ -289,89 +316,64 @@ extension View {
     }
 }
 
-// ---------- a window of its own ----------
+// ---------- popped out ----------
 
-/// An email being written beside the main window rather than in it. MacUI holds the writer; closing
-/// the window keeps the draft, as closing the composer does.
-struct MacComposeWindow: View {
-    static let id = "compose"
+/// The email being written, as a card in the window's bottom right corner. The mail behind it works
+/// as ever, so its keys are only for when you're typing in it.
+struct MacDockedComposer: View {
+    static let size = CGSize(width: 580, height: 450)
 
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dismissWindow) private var dismissWindow
-    let writerId: UUID?
+    let writer: DraftWriter
 
     var body: some View {
-        if let writer = ui.windows.first(where: { $0.id == writerId }) {
-            MacDraftForm(writer: writer, onEscape: { close(writer) }, takesFocus: true, fills: true, discarded: { ui.finishWriting(writer) },
+        GeometryReader { window in
+            let shape = UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10)
+            MacDraftForm(writer: writer, onEscape: close, takesFocus: true, docked: true, discarded: { ui.finishWriting(writer) },
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
                 .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(MacComposeColors.card(scheme).ignoresSafeArea())
+                .padding(.top, 18)
+                .frame(width: Self.size.width, height: min(Self.size.height, window.size.height - 40), alignment: .top)
+                .background {
+                    MacComposeColors.docked(scheme)
+                        .clipShape(shape)
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.22), radius: 18, y: 2)
+                }
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.1)).allowsHitTesting(false) }
+                // Clicks between the fields stay here, rather than land on the email behind.
+                .contentShape(shape)
+                .onTapGesture {}
+                .onExitCommand(perform: close)
                 .macFileDrop(writer)
                 .task { await writer.start() }
-                .navigationTitle(writer.fields.subject.isEmpty ? writer.title : writer.fields.subject)
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Move to the main window", systemImage: "arrow.down.right.and.arrow.up.left") { ui.popIn(writer) }
-                            .keyboardShortcut("p", modifiers: [.command, .shift])
-                            .help("Move back to the main window (⇧⌘P)")
-                            .disabled(writer.sending)
-                    }
-                }
-                .background {
-                    Button("Close") { close(writer) }
-                        .keyboardShortcut(.cancelAction)
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                    ComposeWindowSetup { ui.windowClosed(writer) }
-                }
-        } else {
-            // Sent, closed or moved back.
-            Color.clear.onAppear { dismissWindow() }
+                .padding(.trailing, 28)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
     }
 
-    private func close(_ writer: DraftWriter) {
+    /// Esc first puts away the people being offered for an address.
+    private func close() {
         if writer.completing { writer.completing = false } else { ui.finishWriting(writer) }
     }
 }
 
-/// Keeps the window above Tern's main one, so clicking an email there doesn't cover what you're
-/// writing, but not above other apps. Says when it's closed.
-private struct ComposeWindowSetup: NSViewRepresentable {
-    let closed: () -> Void
+/// At the end of a popped-out email's first line.
+private struct MacDockButtons: View {
+    @Environment(MacUI.self) private var ui
+    let close: () -> Void
 
-    func makeNSView(context: Context) -> Probe {
-        let view = Probe()
-        view.closed = closed
-        return view
-    }
-
-    func updateNSView(_ view: Probe, context: Context) { view.closed = closed }
-
-    final class Probe: NSView {
-        var closed: () -> Void = {}
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            let center = NotificationCenter.default
-            center.removeObserver(self)
-            guard let window else { return }
-            window.level = NSApp.isActive ? .floating : .normal
-            window.tabbingMode = .disallowed
-            // With the main window in full screen, it opens over it rather than on another desktop.
-            window.collectionBehavior.remove(.fullScreenPrimary)
-            window.collectionBehavior.insert(.fullScreenAuxiliary)
-            center.addObserver(self, selector: #selector(float), name: NSApplication.didBecomeActiveNotification, object: nil)
-            center.addObserver(self, selector: #selector(sink), name: NSApplication.didResignActiveNotification, object: nil)
-            center.addObserver(self, selector: #selector(closing), name: NSWindow.willCloseNotification, object: window)
+    var body: some View {
+        HStack(spacing: 14) {
+            Button("Move back", systemImage: "arrow.up.left.and.arrow.down.right") { ui.resumeWriting() }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .help("Move back to the right pane (⇧⌘P)")
+            Button("Close", systemImage: "xmark", action: close)
+                .help("Close and keep the draft (Esc)")
         }
-
-        @objc private func float() { window?.level = .floating }
-        @objc private func sink() { window?.level = .normal }
-        @objc private func closing() { closed() }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.system(size: 14))
     }
 }

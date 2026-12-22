@@ -40,7 +40,7 @@ struct TernMacApp: App {
                 Button("Get New Mail") { Task { await model.syncAndReload() } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(!model.signedIn)
-                Button("Search Mail") { ui.startSearch() }
+                Button("Search Mail") { ui.searchFocus += 1 }
                     .keyboardShortcut("f")
                     .disabled(!model.signedIn || ui.paletteOpen)
                 Divider()
@@ -62,18 +62,6 @@ struct TernMacApp: App {
             }
         }
 
-        WindowGroup("New Message", id: MacComposeWindow.id, for: UUID.self) { $writer in
-            MacComposeWindow(writerId: writer)
-                .environment(model)
-                .environment(ui)
-                .frame(minWidth: 560, minHeight: 380)
-        }
-        .defaultSize(width: 620, height: 560)
-        .defaultPosition(.bottomTrailing)
-        .windowToolbarStyle(.unifiedCompact)
-        // What was open is in Review; there's no writer behind a window from last time.
-        .restorationBehavior(.disabled)
-
         Settings {
             MacSettingsView()
                 .environment(model)
@@ -85,7 +73,6 @@ struct MacRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -105,12 +92,7 @@ struct MacRootView: View {
             }
         }
         .animation(Motion.move, value: model.signedIn)
-        .onChange(of: model.signedIn) { if !model.signedIn { ui.closeAllWriting() } }
-        .onChange(of: ui.raising) {
-            guard let id = ui.raising else { return }
-            ui.raising = nil
-            openWindow(id: MacComposeWindow.id, value: id)
-        }
+        .onChange(of: model.signedIn) { if !model.signedIn { ui.compose = nil } }
         .task { await debugDemoSignIn(model) }
         .task { await macSnapshotIfAsked() }
     }

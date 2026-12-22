@@ -32,6 +32,8 @@ private struct MacOpenThread: View {
                     MacThreadPane(threadId: id, cached: model.cachedDetail(id), scroller: scroller)
                         .id(id)
                 }
+                // Room to scroll the end of an email, or the reply box, out from under a popped-out one.
+                .contentMargins(.bottom, ui.docked ? MacDockedComposer.size.height : 0, for: .scrollContent)
                 .onChange(of: id) { scroller.scrollTo(id, anchor: .top) }
             }
             // One color behind the whole pane, the same white as light HTML mail.
@@ -142,7 +144,7 @@ private struct MacThreadPane: View {
 
     var body: some View {
         let summary = ui.summary(threadId, model: model)
-        let drafts = model.drafts.filter { $0.threadId == threadId && $0.id != ui.inlineReply?.draftId && $0.id != ui.compose?.draftId && ui.window(draft: $0.id) == nil }
+        let drafts = model.drafts.filter { $0.threadId == threadId && $0.id != ui.inlineReply?.draftId && $0.id != ui.compose?.draftId }
         VStack(alignment: .leading, spacing: 16) {
             // The list already knows the subject, so it's up before the thread arrives.
             let subject = detail?.subject ?? summary?.subject ?? ""
@@ -457,7 +459,7 @@ struct MacInlineReply: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .fixedSize()
-                .keyboardShortcut(.return, modifiers: .command)
+                .keyboardShortcut(ui.dockFocused ? nil : .send)
                 .disabled(!writer.canSend)
                 .help("Send (⌘Return)")
 
@@ -465,7 +467,7 @@ struct MacInlineReply: View {
                     .menuStyle(.borderlessButton)
                     .disabled(!writer.canSend)
 
-                MacAttachButton(writer: writer)
+                MacAttachButton(writer: writer, keys: !ui.dockFocused)
 
                 FormatMenu(control: control)
                     .menuStyle(.borderlessButton)

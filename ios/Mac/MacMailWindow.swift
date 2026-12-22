@@ -73,6 +73,9 @@ struct MacMailWindow: View {
         }
         .background { MacPaneKeys() }
         .overlay(alignment: .leading) { MacHoverSidebar() }
+        .overlay {
+            if ui.docked, let writer = ui.compose { MacDockedComposer(writer: writer).id(writer.id) }
+        }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
             if ui.paletteOpen { MacCommandPalette() }
@@ -369,35 +372,26 @@ struct MacThreadList: View {
     }
 }
 
-/// The emails being written, above the list. The one in this window is lit while it's open on the
-/// right, and its row is the way back to it after you've clicked on something else. Below it are
-/// those in windows of their own, which a click brings to the front.
+/// The email being written, above the list. It's lit while it's open on the right, and it's the way
+/// back to it after you've clicked on something else. One popped out into the corner needs no row.
 struct MacWritingRow: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        if ui.compose != nil || !ui.windows.isEmpty {
-            VStack(spacing: 2) {
-                if let writer = ui.compose {
-                    row(writer, icon: "square.and.pencil", lit: ui.writing) { ui.resumeWriting() }
-                        .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
-                }
-                ForEach(ui.windows) { writer in
-                    row(writer, icon: "macwindow.on.rectangle", lit: false) { ui.raise(writer) }
-                        .help("Show the window you're writing this in")
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.background)
-            .overlay(alignment: .bottom) { Divider() }
+        if let writer = ui.compose, !ui.docked {
+            row(writer, lit: ui.writing) { ui.resumeWriting() }
+                .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.background)
+                .overlay(alignment: .bottom) { Divider() }
         }
     }
 
-    private func row(_ writer: DraftWriter, icon: String, lit: Bool, action: @escaping () -> Void) -> some View {
+    private func row(_ writer: DraftWriter, lit: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon)
+                Image(systemName: "square.and.pencil")
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
