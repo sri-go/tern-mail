@@ -29,7 +29,7 @@ const MAX_CALENDARS = 25;
 const MAX_PAGES = 5;
 
 const EVENT_FIELDS =
-  "nextPageToken,items(id,status,summary,description,location,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),htmlLink,eventType,recurrence,recurringEventId,originalStartTime,organizer(email,displayName,self),attendees(email,displayName,self,resource,responseStatus))";
+  "nextPageToken,items(id,iCalUID,status,summary,description,location,start,end,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),htmlLink,eventType,recurrence,recurringEventId,originalStartTime,organizer(email,displayName,self),attendees(email,displayName,self,resource,responseStatus))";
 
 export async function saveGrantedScopes(db: Db, scope: string) {
   await setSetting(db, SCOPES_KEY, scope);
@@ -60,6 +60,7 @@ interface GoogleTime {
 
 export interface GoogleEvent {
   id: string;
+  iCalUID?: string;
   status?: string;
   summary?: string;
   description?: string;
@@ -196,6 +197,7 @@ export function toEvent(item: GoogleEvent, calendar: GoogleCalendar): CalendarEv
     seriesId: item.recurringEventId ? `${calendar.id}/${item.recurringEventId}` : null,
     repeats: Boolean(item.recurrence?.length),
     calendar: nameOf(calendar),
+    uid: item.iCalUID ?? null,
     color: /^#[0-9a-f]{6}$/i.test(calendar.backgroundColor ?? "") ? calendar.backgroundColor! : "#4285f4",
   };
 }

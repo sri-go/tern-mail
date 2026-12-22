@@ -74,6 +74,16 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        CalendarChoices().navigationTitle("Calendars").navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        LabeledContent("Apple Calendar", value: model.calendar.apple.isOn ? "On" : "Off")
+                    }
+                } footer: {
+                    Text("Its events show in Tern's calendar. They're read on this iPhone and never sent anywhere.")
+                }
+
                 if let on = model.readStatusOn {
                     Section {
                         Toggle("Read status", isOn: Binding(

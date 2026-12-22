@@ -182,6 +182,7 @@ struct MacCalendarPane: View {
     @FocusState private var focused: Bool
     /// How wide the seven days are, which is how far a week slides.
     @State private var span: CGFloat = 0
+    @State private var choosing = debugStartScreen() == "calendars"
 
     private static let hour: CGFloat = 52
     private static let gutter: CGFloat = 56
@@ -191,8 +192,8 @@ struct MacCalendarPane: View {
         let calendar = model.calendar
         VStack(spacing: 0) {
             // The week stays up, empty, for the moment another one takes to load.
-            if calendar.status == .connected { header }
-            if calendar.ready || (calendar.status == .connected && calendar.problem == nil) {
+            if calendar.hasCalendar { header }
+            if calendar.ready || (calendar.hasCalendar && calendar.problem == nil) {
                 dayNames
                 banners
                 Divider()
@@ -238,6 +239,12 @@ struct MacCalendarPane: View {
             .contentTransition(.opacity)
             Spacer()
             CalendarNotice()
+            Button("Calendars") { choosing.toggle() }
+                .help("Choose which calendars show")
+                .popover(isPresented: $choosing, arrowEdge: .bottom) {
+                    CalendarChoices()
+                        .frame(width: 340, height: 420)
+                }
             ControlGroup {
                 Button("Last week", systemImage: "chevron.left") { withAnimation(Motion.move) { calendar.move(weeks: -1) } }
                     .labelStyle(.iconOnly)

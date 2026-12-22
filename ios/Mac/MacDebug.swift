@@ -50,7 +50,7 @@ private func splitView(in view: NSView?) -> NSSplitView? {
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
 /// `-startTab conversation` opens the one with several emails, `-startTab compose` a new message
 /// with some of everything in it, `-startTab popout` the same popped out into the corner,
-/// `-startTab settings -settingsPage writing` a page of Settings (`-settingsSearch undo` finds one there), `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked.
+/// `-startTab settings -settingsPage writing` a page of Settings (`-settingsSearch undo` finds one there), `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked. `-startTab calendars` also opens the choice of calendars.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
@@ -63,6 +63,7 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
             ui.dock()
         }
     }
+    if screen == "calendars" { ui.sidebar = "calendar" }
     if screen == "event" {
         ui.sidebar = "calendar"
         Task {
