@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The bar along the bottom: a dot for each list, which opens into icons under your finger. Slide
-/// along them and the mail turns page by page beneath, or tap once for the icons and again to choose.
+/// The bar along the bottom, out of sight until you touch there. Slide a finger along the bottom and an
+/// icon for each list comes out under it, while the mail turns page by page; or tap for the icons, and
+/// again to choose one. It goes away by itself.
 /// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
     static let review = "tern:review"
@@ -12,9 +13,11 @@ struct SectionBar: View {
     /// Opens a list. True while the finger is still sliding, so it may be on its way to another.
     let open: (String, Bool) -> Void
 
-    /// The icons are showing, not the dots.
+    /// The icons are showing.
     @State private var out = false
     @State private var sliding = false
+    /// It has shown itself once, since nothing else says it's there.
+    @AppStorage("sectionBarSeen") private var seen = false
     /// Where the finger is or last was, from the bar's left edge.
     @State private var finger: CGFloat = 0
     @State private var width: CGFloat = 0
@@ -53,11 +56,11 @@ struct SectionBar: View {
             Color.clear
             Capsule()
                 .fill(.clear)
-                .glassEffect(.regular, in: .capsule)
+                .glassEffect(out ? .regular : .identity, in: .capsule)
                 .frame(width: row.size.width, height: row.size.height)
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 mark(item, under: sliding && row.index(at: finger) == i)
-                    .scaleEffect(out ? row.scale(i) : 1)
+                    .scaleEffect(row.scale(i))
                     .position(x: row.x(i), y: Row.height - row.rise(i))
             }
             if sliding, items.indices.contains(row.index(at: finger)) {
@@ -70,9 +73,8 @@ struct SectionBar: View {
         .frame(height: Row.height)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .bottom) {
-            // A little wider than the dots, as they're small to aim for.
             Color.clear
-                .frame(width: out ? width : min(width, row.size.width + 48), height: out ? Row.height : 44)
+                .frame(height: out ? Row.height : 44)
                 .contentShape(.rect)
                 .gesture(slide(items, row))
         }
@@ -88,7 +90,15 @@ struct SectionBar: View {
             if items.indices.contains(next) { open(items[next].id, false) }
         }
         .task {
-            guard debugStartScreen() == "sections" else { return }
+            guard debugStartScreen() == "sections" else {
+                if !seen, !UIAccessibility.isVoiceOverRunning {
+                    seen = true
+                    try? await Task.sleep(for: .seconds(1))
+                    show()
+                    close(after: .seconds(2.6))
+                }
+                return
+            }
             try? await Task.sleep(for: .seconds(4))
             finger = width * 0.6
             out = true
@@ -100,21 +110,12 @@ struct SectionBar: View {
         item.count > 0 ? "\(item.name) \(item.count.formatted())" : item.name
     }
 
-    /// A dot and the icon it opens into.
     private func mark(_ item: Item, under: Bool) -> some View {
-        let on = item.id == chosen
-        return ZStack {
-            Circle()
-                .fill(on ? AnyShapeStyle(Color.accentColor) : item.id == Self.review && item.count > 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
-                .frame(width: on ? 9 : 6.5, height: on ? 9 : 6.5)
-                .opacity(out ? 0 : 1)
-            // Drawn at its largest and scaled down, so it's sharp at every size.
-            Image(systemName: item.icon)
-                .font(.system(size: Row.largest, weight: .medium))
-                .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .scaleEffect(out ? 1 : 0.2)
-                .opacity(out ? 1 : 0)
-        }
+        // Drawn at its largest and scaled down, so it's sharp at every size.
+        Image(systemName: item.icon)
+            .font(.system(size: Row.largest, weight: .medium))
+            .foregroundStyle(item.id == chosen ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .opacity(out ? 1 : 0)
     }
 
     private func name(_ item: Item) -> some View {
@@ -203,7 +204,8 @@ struct SectionBar: View {
 private struct Row {
     static let height: CGFloat = 54
     static let largest: CGFloat = 34
-    private static let dots: CGFloat = 13
+    /// From one icon to the next while hidden, so they spread out as they appear.
+    private static let folded: CGFloat = 13
     /// How far the icons beside the finger move apart.
     private static let push: CGFloat = 14
 
@@ -217,7 +219,7 @@ private struct Row {
 
     var size: CGSize {
         out ? CGSize(width: CGFloat(count) * step + 16 + (finger == nil ? 0 : 2 * Self.push), height: Self.height)
-            : CGSize(width: CGFloat(count) * Self.dots + 14, height: 26)
+            : CGSize(width: CGFloat(count) * Self.folded + 14, height: 26)
     }
 
     func index(at x: CGFloat) -> Int {
@@ -238,11 +240,12 @@ private struct Row {
     private func growth(_ i: Int) -> CGFloat { finger == nil ? 0 : pow(cos(reach(i) * .pi / 2), 2) }
 
     func x(_ i: Int) -> CGFloat {
-        guard out else { return middle(i, Self.dots) }
+        guard out else { return middle(i, Self.folded) }
         return middle(i, step) + (finger == nil ? 0 : Self.push * sin(reach(i) * .pi / 2))
     }
 
     func scale(_ i: Int) -> CGFloat {
+        guard out else { return 0.2 }
         // Smaller when there are many, so they never touch.
         let resting = min(20, step * 0.68) / Self.largest
         return resting + (1 - resting) * growth(i)
