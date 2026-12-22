@@ -9,7 +9,7 @@ struct MacCalendarSide: View {
     var body: some View {
         let calendar = model.calendar
         VStack(spacing: 0) {
-            DatePicker("Day", selection: Binding(get: { calendar.day }, set: { ui.leaveWriting(); calendar.pick($0) }), displayedComponents: .date)
+            DatePicker("Day", selection: Binding(get: { calendar.day }, set: { new in ui.leaveWriting(); withAnimation(Motion.move) { calendar.pick(new) } }), displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .padding(.vertical, 14)
@@ -30,6 +30,8 @@ struct MacCalendarSide: View {
                 }
                 .padding(16)
             }
+            // Only the week slides; this swaps with it at once.
+            .transaction(value: calendar.day) { $0.animation = nil }
         }
     }
 
@@ -57,6 +59,8 @@ struct MacCalendarPane: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @FocusState private var focused: Bool
+    /// How wide the seven days are, which is how far a week slides.
+    @State private var span: CGFloat = 0
 
     private static let hour: CGFloat = 48
     private static let gutter: CGFloat = 56
@@ -104,14 +108,15 @@ struct MacCalendarPane: View {
             Text(calendar.weekTitle)
                 .font(.title2.weight(.semibold))
                 .lineLimit(1)
+                .contentTransition(.opacity)
             Spacer()
             CalendarNotice()
-            Button("Last week", systemImage: "chevron.left") { calendar.move(weeks: -1) }
+            Button("Last week", systemImage: "chevron.left") { withAnimation(Motion.move) { calendar.move(weeks: -1) } }
                 .labelStyle(.iconOnly)
                 .help("Last week (←)")
-            Button("Today") { calendar.pick(.now) }
+            Button("Today") { withAnimation(Motion.move) { calendar.pick(.now) } }
                 .help("Today (T)")
-            Button("Next week", systemImage: "chevron.right") { calendar.move(weeks: 1) }
+            Button("Next week", systemImage: "chevron.right") { withAnimation(Motion.move) { calendar.move(weeks: 1) } }
                 .labelStyle(.iconOnly)
                 .help("Next week (→)")
         }
@@ -119,53 +124,65 @@ struct MacCalendarPane: View {
         .padding(.vertical, 12)
     }
 
+    /// Seven columns that slide sideways to the next week or the last one, clear of the hours beside
+    /// them. The arrow keys don't animate, so there a week changes at once.
+    private func week<Column: View>(@ViewBuilder _ column: @escaping (Date) -> Column) -> some View {
+        let calendar = model.calendar
+        return HStack(alignment: .top, spacing: 0) {
+            Color.clear.frame(width: Self.gutter, height: 1)
+            ZStack(alignment: .top) {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(calendar.days, id: \.self) { column($0) }
+                }
+                .id(calendar.week)
+                .transition(WeekSlide(calendar: calendar, distance: span))
+            }
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { span = $0 }
+        }
+    }
+
     private var dayNames: some View {
         let calendar = model.calendar
-        return HStack(spacing: 0) {
-            Color.clear.frame(width: Self.gutter, height: 1)
-            ForEach(calendar.days, id: \.self) { day in
-                let today = Calendar.current.isDateInToday(day)
-                Button { calendar.pick(day) } label: {
-                    HStack(spacing: 5) {
-                        Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                            .foregroundStyle(.secondary)
-                        Text(day.formatted(.dateTime.day()))
-                            .fontWeight(.semibold)
-                            .foregroundStyle(today ? Color.white : .primary)
-                            .frame(minWidth: 24, minHeight: 24)
-                            .background(today ? Color.accentColor : .clear, in: .circle)
-                    }
-                    .font(.callout)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                    .contentShape(.rect)
+        return week { day in
+            let today = Calendar.current.isDateInToday(day)
+            Button { calendar.pick(day) } label: {
+                HStack(spacing: 5) {
+                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
+                        .foregroundStyle(.secondary)
+                    Text(day.formatted(.dateTime.day()))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(today ? Color.white : .primary)
+                        .frame(minWidth: 24, minHeight: 24)
+                        .background(today ? Color.accentColor : .clear, in: .circle)
                 }
-                .buttonStyle(PressStyle(shrinks: false))
+                .font(.callout)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .contentShape(.rect)
             }
+            .buttonStyle(PressStyle(shrinks: false))
         }
     }
 
     private var banners: some View {
         let calendar = model.calendar
-        return HStack(alignment: .top, spacing: 0) {
-            Color.clear.frame(width: Self.gutter, height: 1)
-            ForEach(calendar.days, id: \.self) { day in
-                VStack(spacing: 2) {
-                    ForEach(calendar.events(on: day).filter(\.isBanner)) { event in
-                        MacEventBlock(event: event, height: 20)
-                            .frame(height: 20)
-                    }
+        return week { day in
+            VStack(spacing: 2) {
+                ForEach(calendar.events(on: day).filter(\.isBanner)) { event in
+                    MacEventBlock(event: event, height: 20)
+                        .frame(height: 20)
                 }
-                .padding(.horizontal, 1)
-                .frame(maxWidth: .infinity)
             }
+            .padding(.horizontal, 1)
+            .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 4)
     }
 
     private var grid: some View {
-        let calendar = model.calendar
-        return ScrollViewReader { scroller in
+        ScrollViewReader { scroller in
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     VStack(spacing: 0) {
@@ -187,13 +204,8 @@ struct MacCalendarPane: View {
                                 .id(hour)
                         }
                     }
-                    HStack(spacing: 0) {
-                        Color.clear.frame(width: Self.gutter)
-                        ForEach(calendar.days, id: \.self) { day in
-                            column(day)
-                        }
-                    }
-                    .frame(height: Self.hour * 24)
+                    week { column($0) }
+                        .frame(height: Self.hour * 24)
                 }
             }
             // A scroll bar would make the hours narrower than the day names above them.
@@ -234,6 +246,17 @@ struct MacCalendarPane: View {
     private func label(_ hour: Int) -> String {
         let date = Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour)) ?? .now
         return date.formatted(.dateTime.hour())
+    }
+}
+
+/// Brings a week in from the side you're heading to, as the last one leaves on the other.
+private struct WeekSlide: Transition {
+    let calendar: CalendarStore
+    let distance: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        // Read here, not passed in: the week that's leaving was drawn before anyone knew which way.
+        content.offset(x: distance * phase.value * (calendar.movedBack ? 1 : -1))
     }
 }
 

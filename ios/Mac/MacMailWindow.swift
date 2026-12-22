@@ -33,23 +33,7 @@ struct MacMailWindow: View {
             .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
             .navigationTitle(ui.title(model: model))
         } detail: {
-            if ui.writing, let writer = ui.compose {
-                MacComposer(writer: writer)
-                    .id(writer.id)
-            } else if ui.sidebar == "review" {
-                MacDraftPane()
-            } else if ui.sidebar == "calendar" {
-                MacCalendarPane()
-            } else if ui.picking {
-                MacPickedPane()
-            } else if let id = ui.selectedThread {
-                MacReadingPane(threadId: id, cached: model.cachedDetail(id))
-                    .id(id)
-            } else if model.loading {
-                Color.clear
-            } else {
-                ContentUnavailableView("No message selected", systemImage: "envelope")
-            }
+            MacDetail()
         }
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
         .onSubmit(of: .search) { ui.runSearch(model: model) }
@@ -100,6 +84,32 @@ struct MacMailWindow: View {
 
     private func loadLabels() async {
         if let labels = try? await model.api.labels() { ui.labels = labels }
+    }
+}
+
+/// The right pane. It's a view of its own so that opening another email redraws only this, not the
+/// window around it with its toolbar.
+private struct MacDetail: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        if ui.writing, let writer = ui.compose {
+            MacComposer(writer: writer)
+                .id(writer.id)
+        } else if ui.sidebar == "review" {
+            MacDraftPane()
+        } else if ui.sidebar == "calendar" {
+            MacCalendarPane()
+        } else if ui.picking {
+            MacPickedPane()
+        } else if ui.selectedThread != nil {
+            MacReadingPane()
+        } else if model.loading {
+            Color.clear
+        } else {
+            ContentUnavailableView("No message selected", systemImage: "envelope")
+        }
     }
 }
 

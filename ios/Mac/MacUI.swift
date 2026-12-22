@@ -116,6 +116,11 @@ final class MacUI {
         visible(model).first { $0.id == id }
     }
 
+    /// The thread open on the right, for the toolbar.
+    func openSummary(model: AppModel) -> ThreadSummary? {
+        selectedThread.flatMap { summary($0, model: model) }
+    }
+
     func choose(_ id: String, model: AppModel) {
         // Another list of mail can show beside what you're writing. Review and the calendar need the pane.
         if id == "review" || id == "calendar" { leaveWriting() }

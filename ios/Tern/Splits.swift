@@ -55,6 +55,7 @@ extension MailLabel {
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
     @Namespace private var underline
+    @State private var slide = TabSlide()
 
     var body: some View {
         let tabs = model.visibleSplits
@@ -69,6 +70,7 @@ struct SplitTabBar: View {
                     }
                     .padding(.horizontal, 16)
                 }
+                .modifier(DragToSlide(slide: slide))
                 .onChange(of: model.activeSplit) {
                     withAnimation(Motion.quick) { proxy.scrollTo(model.activeSplit, anchor: .center) }
                 }
@@ -83,6 +85,8 @@ struct SplitTabBar: View {
 
     private func tabButton(_ tab: SplitTab, on: Bool) -> some View {
         Button {
+            // Letting go after dragging the row isn't a click on the tab under the pointer.
+            guard !slide.dragging else { return }
             Task { await model.select(split: tab.id) }
         } label: {
             HStack(spacing: 4) {
@@ -117,6 +121,71 @@ struct SplitTabBar: View {
         .accessibilityLabel(tab.count > 0 ? "\(tab.name), \(tab.count)" : tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
+}
+
+/// Where the row of tabs is. Held by reference, so sliding it doesn't redraw the tabs.
+final class TabSlide {
+    var offset: CGFloat = 0
+    /// How far it can slide: nothing when all the tabs fit.
+    var limit: CGFloat = 0
+    /// Where a drag began.
+    var start: CGFloat?
+    var dragging = false
+}
+
+/// Slides a row sideways with the mouse, as a swipe does on a trackpad and on the phone: it
+/// follows the pointer, glides on from a flick, and fades out at an edge with more past it.
+private struct DragToSlide: ViewModifier {
+    let slide: TabSlide
+    @State private var position = ScrollPosition(edge: .leading)
+    @State private var more = More()
+
+    private struct More: Equatable {
+        var before = false
+        var after = false
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: [CGFloat].self) { area in
+                [area.contentOffset.x, max(0, area.contentSize.width - area.containerSize.width)]
+            } action: { _, now in
+                slide.offset = now[0]
+                slide.limit = now[1]
+                let edges = More(before: now[0] > 1, after: now[0] < now[1] - 1)
+                if more != edges { more = edges }
+            }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(more.before ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 24)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(more.after ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 24)
+                }
+            }
+            .simultaneousGesture(
+                // Global, since the row itself moves under the pointer.
+                DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                    .onChanged { drag in
+                        guard slide.limit > 0 else { return }
+                        let start = slide.start ?? slide.offset
+                        slide.start = start
+                        slide.dragging = true
+                        position.scrollTo(x: held(start - drag.translation.width))
+                    }
+                    .onEnded { drag in
+                        guard let start = slide.start else { return }
+                        slide.start = nil
+                        withAnimation(Motion.move) { position.scrollTo(x: held(start - drag.predictedEndTranslation.width)) }
+                        // After the click that ends the drag has been and gone.
+                        Task { slide.dragging = false }
+                    }
+            )
+    }
+
+    private func held(_ x: CGFloat) -> CGFloat { min(max(x, 0), slide.limit) }
 }
 #endif
 

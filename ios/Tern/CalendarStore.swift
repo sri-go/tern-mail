@@ -202,13 +202,18 @@ final class CalendarStore {
     /// Counts sign-outs, so an answer to the last account's request is dropped.
     @ObservationIgnored private var generation = 0
 
-    var week: Date { Calendar.current.dateInterval(of: .weekOfYear, for: day)?.start ?? day }
-    var days: [Date] { (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: week) } }
+    var week: Date { Self.week(of: day) }
+    var days: [Date] { Self.days(of: week) }
+
+    static func week(of day: Date) -> Date { Calendar.current.dateInterval(of: .weekOfYear, for: day)?.start ?? day }
+    static func days(of week: Date) -> [Date] {
+        (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: week) }
+    }
     /// Whether the week on screen has its events, which may still be from a moment ago.
     var ready: Bool { weeks[week] != nil }
 
     func events(on day: Date) -> [CalendarEvent] {
-        (weeks[week] ?? []).filter { $0.isOn(day) }
+        (weeks[Self.week(of: day)] ?? []).filter { $0.isOn(day) }
     }
 
     var selectedEvent: CalendarEvent? {
@@ -223,7 +228,11 @@ final class CalendarStore {
         return (week..<last).formatted(thisYear ? style : style.year())
     }
 
+    /// Which way the last move between weeks went, for the side the new one comes in from.
+    @ObservationIgnored private(set) var movedBack = false
+
     func pick(_ date: Date) {
+        movedBack = date < day
         day = Calendar.current.startOfDay(for: date)
         selected = nil
     }
