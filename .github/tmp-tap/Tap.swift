@@ -30,7 +30,8 @@ final class Tap: XCTestCase {
         app.activate()
         XCTAssert(app.buttons["Select"].waitForExistence(timeout: 90)); sleep(3)
         state("01-start"); check(!open && app.searchFields.count + app.textFields.count == 0, "no bar at rest")
-        heldPull(0.35, 0.65, "02-held"); sleep(1); state("03-opened"); check(open && app.keyboards.firstMatch.exists, "pull opens search, keyboard up")
+        heldPull(0.35, 0.65, "02-held"); let up = app.keyboards.firstMatch.waitForExistence(timeout: 8); state("03-opened"); check(open && up, "pull opens search, keyboard up")
+        if !up { app.searchFields.firstMatch.tap(); sleep(2) }
         app.typeText("invoice"); sleep(3); state("04-found")
         let hit = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Invoice #1042'")).allElementsBoundByIndex.last { $0.isHittable }
         hit?.tap(); sleep(3); state("05-email"); check(app.buttons["Snooze"].exists, "email opens from the results")
@@ -49,7 +50,7 @@ final class Tap: XCTestCase {
         heldPull(0.58, 0.88, "16-held-review"); sleep(1); state("17-review-opened"); check(open, "Review, empty, on its words"); close(); state("18-end")
     }
     func testDark() {
-        app.activate(); sleep(3)
+        app.activate(); sleep(3); if open { close() }
         app.buttons["Inbox"].firstMatch.tap(); sleep(2); state("20-dark")
         heldPull(0.35, 0.65, "21-dark-held"); sleep(1); app.typeText("invoice"); sleep(3); state("22-dark-found"); close()
     }
