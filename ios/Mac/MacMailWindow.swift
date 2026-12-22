@@ -63,16 +63,8 @@ struct MacMailWindow: View {
             model.reopened = nil
             ui.compose = DraftWriter(taken, model: model)
         }
-        .confirmationDialog(
-            "Snooze until",
-            isPresented: Binding(get: { ui.snoozing != nil }, set: { if !$0 { ui.snoozing = nil } }),
-            presenting: ui.snoozing
-        ) { thread in
-            ForEach(Snooze.options()) { option in
-                Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
-            }
-            // Without this one the Mac shows no way out, and Esc does nothing.
-            Button("Cancel", role: .cancel) {}
+        .sheet(item: $ui.snoozing) { thread in
+            MacSnoozeSheet { date in ui.act({ _ in .snooze(date) }, on: ui.targets(thread, model: model), model: model) }
         }
         .background { MacPaneKeys() }
         .overlay(alignment: .leading) { MacHoverSidebar() }
@@ -87,6 +79,49 @@ struct MacMailWindow: View {
 
     private func loadLabels() async {
         if let labels = try? await model.api.labels() { ui.labels = labels }
+    }
+}
+
+/// When to bring an email back. A sheet, since a Mac dialog holds only four buttons: with every time
+/// in it there's no Cancel, and Esc does nothing.
+private struct MacSnoozeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let snooze: (Date) -> Void
+
+    var body: some View {
+        let options = Snooze.options()
+        VStack(spacing: 8) {
+            Text("Snooze until")
+                .font(.headline)
+                .padding(.bottom, 6)
+            ForEach(options) { option in
+                // Return takes the first.
+                if option.id == options.first?.id {
+                    button(option)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    button(option)
+                }
+            }
+            Button(role: .cancel) { dismiss() } label: {
+                Text("Cancel").frame(maxWidth: .infinity)
+            }
+            .keyboardShortcut(.cancelAction)
+            .padding(.top, 6)
+        }
+        .controlSize(.large)
+        .padding(20)
+        .frame(width: 240)
+    }
+
+    private func button(_ option: SnoozeOption) -> some View {
+        Button {
+            dismiss()
+            snooze(option.date)
+        } label: {
+            Text(option.label).frame(maxWidth: .infinity)
+        }
     }
 }
 

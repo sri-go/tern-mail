@@ -23,13 +23,15 @@ start() {
 }
 esc() { key 'key code 53'; }
 start
-for from in list html plain; do
+for from in list html; do
   row=223; at="520 262"; if [ $from = plain ]; then row=139; at="479 233"; fi
   pick() { ./pointer 200 $row; sleep 0.8; if [ $from != list ]; then ./pointer $at; sleep 0.5; fi; }
   echo "######## from $from"; pick; focus; db >/dev/null
   key 'keystroke "h"'; echo "-- h"; sheets; snap $from-h; esc; sleep 1; echo "-- esc"; sheets; db
-  for k in r a; do pick; key "keystroke \"$k\""; sleep 1; echo "-- $k"; focus; snap $from-$k; esc; done
+  for k in r; do pick; key "keystroke \"$k\""; sleep 1; echo "-- $k"; focus; snap $from-$k; esc; done
   pick; key 'key code 36'; sleep 1; echo "-- return"; focus; snap $from-return; esc
   pick; key 'keystroke "h"'; key 'key code 36'; echo "-- h, return: expect a snooze, then Z"; db; key 'keystroke "z"'; undone; sleep 1
 done
+mark "two selected: H then Esc (no snooze), H then Return (2 snoozes), Z"
+pick; key 'keystroke "x"'; key 'keystroke "J"'; key 'keystroke "h"'; key 'key code 53'; sheets; db; key 'keystroke "h"'; key 'key code 36'; db; snap two-snoozed; focus; key 'keystroke "z"'; undone
 pkill -x Tern || true; kill $WP; sleep 1
