@@ -106,14 +106,16 @@ struct MacDraftPane: View {
     var body: some View {
         if let writer = ui.compose, let id = writer.draftId, id == ui.selectedDraft {
             // Being written already: a second editor would save over it.
-            MacComposer(writer: writer)
-                .id(writer.id)
-        } else if let writer = ui.window(draft: ui.selectedDraft) {
-            ContentUnavailableView {
-                Label("Open in its own window", systemImage: "macwindow.on.rectangle")
-            } actions: {
-                Button("Show It") { ui.raise(writer) }
-                Button("Move It Here") { ui.popIn(writer) }
+            if ui.docked {
+                ContentUnavailableView {
+                    Label("You're writing this one in the corner", systemImage: "rectangle.inset.bottomright.filled")
+                } actions: {
+                    Button("Open It Here") { ui.resumeWriting() }
+                }
+                .padding(.bottom, ui.dockHeight)
+            } else {
+                MacComposer(writer: writer)
+                    .id(writer.id)
             }
         } else if let id = ui.selectedDraft, let draft = model.drafts.first(where: { $0.id == id }) {
             MacDraftEditor(draft: draft, model: model)

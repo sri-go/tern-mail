@@ -235,10 +235,12 @@ struct ContactLabel: View {
 
 /// To, Cc, Bcc and Subject. Bcc stays out of the way until you ask for it or it has someone in it,
 /// and so does Cc on the Mac.
-struct RecipientFields: View {
+struct RecipientFields<Buttons: View>: View {
     @Bindable var writer: DraftWriter
     /// Whether the cursor starts in To.
     var startsInTo = false
+    /// More for the end of the first line, on the Mac.
+    @ViewBuilder let buttons: Buttons
     #if os(macOS)
     @State private var addingCc = false
     #endif
@@ -257,6 +259,7 @@ struct RecipientFields: View {
                         .buttonStyle(.borderless)
                         .help("Add Cc and Bcc")
                 }
+                buttons
             }
             .zIndex(3)
             if cc {
@@ -292,5 +295,11 @@ struct RecipientFields: View {
         Button("Bcc") { addingBcc = true }
             .buttonStyle(.borderless)
             .help("Add people the others won't see")
+    }
+}
+
+extension RecipientFields where Buttons == EmptyView {
+    init(writer: DraftWriter, startsInTo: Bool = false) {
+        self.init(writer: writer, startsInTo: startsInTo) { EmptyView() }
     }
 }

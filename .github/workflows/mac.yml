@@ -68,7 +68,7 @@ jobs:
           shoot forward "-startTab forward"
           shoot compose "-startTab compose -formatBarShown YES"
           shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
-          shoot popout "-startTab popout"
+          shoot popout "-startTab popout -snapshotWidth 1512"
           # After the forward, so its saved draft is there.
           shoot review "-startTab review"
           shoot scheduled "-startTab scheduled"
