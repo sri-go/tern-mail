@@ -238,7 +238,12 @@ struct MacSettingsView: View {
         }
     }
 
+    /// The arrows, from the search field: through the matches, or the pages before you've typed.
     private func move(_ delta: Int, in found: [Setting]) -> KeyPress.Result {
+        if text.isEmpty, let i = Page.allCases.firstIndex(of: page) {
+            page = Page.allCases[min(max(i + delta, 0), Page.allCases.count - 1)]
+            return .handled
+        }
         guard !found.isEmpty else { return .ignored }
         selection = min(max(selection + delta, 0), found.count - 1)
         return .handled

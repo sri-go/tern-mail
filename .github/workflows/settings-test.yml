@@ -52,7 +52,7 @@ jobs:
               let key = cmd ? String(arg.dropFirst(4)) : arg
               for down in [true, false] {
                   let e = CGEvent(keyboardEventSource: nil, virtualKey: codes[key]!, keyDown: down)!
-                  if cmd { e.flags = .maskCommand }
+                  e.flags = cmd ? .maskCommand : []
                   e.post(tap: .cghidEventTap)
                   usleep(40000)
               }
