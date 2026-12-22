@@ -66,6 +66,11 @@ extension MacUI {
         return foldedStack(at: thread.id, in: visible(model)) ?? [thread]
     }
 
+    /// What the toolbar acts on: the same as a key, so a folded stack goes as a whole.
+    func openTargets(model: AppModel) -> [ThreadSummary] {
+        openSummary(model: model).map { targets($0, model: model) } ?? []
+    }
+
     /// Applies an action to several threads at once, moving the selection past them first.
     func act(_ action: @escaping (ThreadSummary) -> ThreadAction, on threads: [ThreadSummary], model: AppModel) {
         guard threads.count > 1 else {
