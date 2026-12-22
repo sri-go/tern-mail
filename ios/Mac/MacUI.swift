@@ -202,14 +202,12 @@ final class MacUI {
 
     /// Goes back to the email being written.
     func resumeWriting() {
-        NSLog("TERNDBG resume compose=%d", compose == nil ? 0 : 1)
         writing = compose != nil
     }
 
     /// Shows what's behind the email being written, which waits above the list, unless it's still empty.
     func leaveWriting() {
         guard writing else { return }
-        NSLog("TERNDBG leave %@", Thread.callStackSymbols.prefix(14).joined(separator: "\n"))
         writing = false
         if compose?.worthKeeping == false { compose = nil }
     }

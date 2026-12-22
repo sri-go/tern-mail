@@ -79,12 +79,19 @@ jobs:
           key 'keystroke "c"'; key 'keystroke "ana"'; snap 01-to
           key 'key code 36'; key 'key code 48'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'; snap 02-typed
           ./pointer 200 315; snap 03-clicked-email
-          ./pointer 200 150; snap 04a-back
-          ./pointer 150 135; snap 04b-back
-          ./pointer 33 135; snap 04c-back
-          key 'keystroke " again"'; snap 04d-typed
+          ./pointer 200 115; sleep 1; key 'keystroke " again"'; snap 04-back
+          ./pointer 200 195; sleep 1; key 'keystroke "j"'; snap 05-j
+          ./pointer 200 115; sleep 1; key 'key code 36 using command down'; snap 06-sent
+          key 'keystroke "z"'; snap 07-undo
+          key 'key code 53'; snap 08-esc
+          key 'keystroke "c"'; sleep 1; ./pointer 200 280; snap 09-empty-gone
+          key 'keystroke "r"'; sleep 1; key 'keystroke "Sure"'; snap 10-reply
+          ./pointer 668 613; sleep 1; key 'keystroke " thing"'; snap 11-reply-full
+          ./pointer 200 195; snap 12-reply-waits
+          key 'keystroke "j"'; key 'keystroke "r"'; snap 13-r-resumes
+          key 'keystroke "1" using command down'; snap 14-review
+          key 'keystroke "2" using command down'; sleep 1; ./pointer 200 115; sleep 1; key 'keystroke "n" using command down'; snap 15-new-replaces
           pkill -x Tern || true; sleep 1
-          grep -A16 TERNDBG tern.log || true
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
