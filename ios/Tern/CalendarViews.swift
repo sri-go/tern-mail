@@ -125,30 +125,59 @@ struct CalendarNotice: View {
     }
 }
 
+/// "Today Mon, Dec 21", or "Wednesday Dec 23" for a day further off.
+struct DayTitle: View {
+    let day: Date
+
+    var body: some View {
+        let near = Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInTomorrow(day) ? "Tomorrow" : nil
+        let date = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        HStack(spacing: 6) {
+            Text(near ?? day.formatted(.dateTime.weekday(.wide)))
+                .fontWeight(.semibold)
+                // Colors by name: a list's section header fades the plain styles.
+                .foregroundStyle(Color.primary)
+            Text(day.formatted(near == nil ? date : date.weekday(.abbreviated)))
+                .foregroundStyle(Color.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// An event on one line of a day's list.
 struct EventRow: View {
     let event: CalendarEvent
+    /// Fades it once it's over.
+    var now = Date.now
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(spacing: 10) {
             Capsule()
                 .fill(event.tint)
-                .frame(width: 4)
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(event.title)
-                    .fontWeight(.medium)
                     .strikethrough(event.declined)
                     .lineLimit(2)
-                Text(event.location.isEmpty ? event.time : "\(event.time) · \(event.location)")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !event.location.isEmpty {
+                    Text(event.location)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            Text(event.isBanner ? event.time : event.from.formatted(date: .omitted, time: .shortened))
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .fixedSize()
         }
         .fixedSize(horizontal: false, vertical: true)
-        .opacity(event.declined ? 0.5 : 1)
+        .opacity(event.declined || event.to <= now ? 0.5 : 1)
         .contentShape(.rect)
+        .accessibilityElement(children: .combine)
     }
 }
 

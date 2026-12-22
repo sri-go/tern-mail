@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The iPhone's calendar: one week as a list of days, with the week's arrows along the bottom.
+/// The iPhone's calendar: a week of dates along the top, and under it what's on each day.
 struct CalendarScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -11,7 +11,10 @@ struct CalendarScreen: View {
             Group {
                 if calendar.ready { week } else { CalendarSetup() }
             }
-            .navigationTitle(calendar.ready ? calendar.weekTitle : "Calendar")
+            .safeAreaBar(edge: .top, spacing: 0) {
+                if calendar.ready { WeekStrip() }
+            }
+            .navigationTitle(calendar.ready ? "\(calendar.monthTitle.month) \(calendar.monthTitle.year)" : "Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: CalendarEvent.self) { event in
                 ScrollView { EventDetail(event: event).padding(20) }
@@ -42,21 +45,22 @@ struct CalendarScreen: View {
         return ScrollViewReader { scroller in
             List {
                 CalendarNotice()
-                ForEach(calendar.days, id: \.self) { day in
-                    let events = calendar.events(on: day)
+                ForEach(calendar.weekAgenda) { agenda in
                     Section {
-                        ForEach(events) { event in
+                        ForEach(agenda.events) { event in
                             NavigationLink(value: event) { EventRow(event: event) }
+                                .navigationLinkIndicatorVisibility(.hidden)
+                                .listRowSeparator(.hidden)
                         }
-                        if events.isEmpty {
+                        if agenda.events.isEmpty {
                             Text("Nothing planned")
                                 .foregroundStyle(.tertiary)
+                                .listRowSeparator(.hidden)
                         }
                     } header: {
-                        Text(title(day))
-                            .foregroundStyle(Calendar.current.isDateInToday(day) ? Color.accentColor : .secondary)
+                        DayTitle(day: agenda.day)
                     }
-                    .id(day)
+                    .id(agenda.day)
                 }
             }
             .listStyle(.plain)
@@ -65,9 +69,45 @@ struct CalendarScreen: View {
             .onChange(of: calendar.day) { scroller.scrollTo(calendar.day, anchor: .top) }
         }
     }
+}
 
-    private func title(_ day: Date) -> String {
-        let date = day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-        return Calendar.current.isDateInToday(day) ? "Today, \(date)" : date
+/// The week's dates, each with a dot when it has something. Tapping one goes to it in the list.
+private struct WeekStrip: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let calendar = model.calendar
+        HStack(spacing: 0) {
+            ForEach(calendar.days, id: \.self) { day in
+                let today = Calendar.current.isDateInToday(day)
+                let picked = day == calendar.day
+                let busy = calendar.isBusy(day)
+                Button { calendar.pick(day) } label: {
+                    VStack(spacing: 4) {
+                        Text(day.formatted(.dateTime.weekday(.narrow)))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(day.formatted(.dateTime.day()))
+                            .font(.body.weight(today || picked ? .semibold : .regular))
+                            .foregroundStyle(today ? (scheme == .dark ? Color.black : .white) : .primary)
+                            .frame(width: 34, height: 34)
+                            .background(today ? Color.accentColor : Color.primary.opacity(picked ? 0.12 : 0), in: .circle)
+                        Circle()
+                            .fill(.secondary)
+                            .frame(width: 4, height: 4)
+                            .opacity(busy ? 1 : 0)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .accessibilityValue(busy ? "Has events" : "")
+                .accessibilityAddTraits(picked ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
     }
 }
