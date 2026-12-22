@@ -184,6 +184,18 @@ struct API {
         ])
     }
 
+    /// The event an email invites you to.
+    func invitation(_ messageId: String) async throws -> InvitationReply {
+        try await call("/api/messages/\(Self.path(messageId))/invitation")
+    }
+
+    /// Answers an invitation, which tells its organizer. Only a person can, as with sending.
+    func answer(_ event: String, _ response: String, threadId: String?) async throws -> AnswerResult {
+        var json = ["event": event, "response": response]
+        if let threadId { json["threadId"] = threadId }
+        return try await call("/api/calendar/answer", method: "POST", json: json)
+    }
+
     // ---------- review ----------
 
     func actions(actor: String? = nil) async throws -> [ActionRecord] {

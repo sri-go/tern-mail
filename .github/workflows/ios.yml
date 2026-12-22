@@ -69,6 +69,7 @@ jobs:
           shoot search "-startTab search"
           shoot compose "-startTab compose"
           shoot calendar "-startTab calendar"
+          shoot invite "-startTab invite"
           xcrun simctl ui "$UDID" appearance dark
           shoot inbox-dark ""
           for f in shots/*.png; do

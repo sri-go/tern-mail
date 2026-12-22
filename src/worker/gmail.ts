@@ -116,9 +116,9 @@ export class GmailClient {
     return res;
   }
 
-  /** A read from another Google API that the same sign-in covers, such as Calendar. */
-  async read<T>(api: string, path: string): Promise<T> {
-    return (await this.open(path, {}, false, api)).json();
+  /** A call to another Google API that the same sign-in covers, such as Calendar. */
+  async call<T>(api: string, path: string, init: RequestInit = {}): Promise<T> {
+    return (await this.open(path, init, false, api)).json();
   }
 
   profile() {

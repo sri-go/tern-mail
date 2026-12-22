@@ -348,6 +348,32 @@ final class AppModel {
         await guarded { try await calendar.refresh(api) }
     }
 
+    func loadInvitation(_ messageId: String) async throws {
+        calendar.hold(try await api.invitation(messageId), for: messageId)
+    }
+
+    /// Answers an invitation at once on screen, then on the server, and offers Undo. `id` is the event's
+    /// own, or its series' to answer for all of them.
+    func answer(_ id: String, _ choice: InviteAnswer, threadId: String?) async {
+        let bar = showPending("Answered \(choice.label)")
+        calendar.apply(choice.rawValue, to: id)
+        do {
+            let result = try await api.answer(id, choice.rawValue, threadId: threadId)
+            if let action = result.actionId { calendar.answers.insert(action) }
+            await resolve(bar, actionIds: result.actionId.map { [$0] } ?? [])
+        } catch {
+            showProblem(error.localizedDescription)
+        }
+        await reloadAnswers()
+        await absorbOwnChange()
+    }
+
+    /// Shows the answers as Google has them, wherever they're on screen.
+    private func reloadAnswers() async {
+        calendar.invitationsStale()
+        if calendar.ready { await refreshCalendar() }
+    }
+
     /// Keeps the week on screen current for as long as it's showing.
     func followCalendar() async {
         while !Task.isCancelled, signedIn {
@@ -503,6 +529,7 @@ final class AppModel {
         }
         guard signedIn else { return }
         if !undone { showProblem("Couldn't undo that") }
+        if !calendar.answers.isDisjoint(with: actionIds) { await reloadAnswers() }
         await reloadThreads()
         await refreshSections()
         await loadReview()

@@ -117,6 +117,7 @@ export type ActionKind =
   | "discard_draft"
   | "schedule_send"
   | "send_failed"
+  | "answer_invitation"
   | "send";
 
 export interface ActionRecord {
@@ -237,6 +238,12 @@ export interface CalendarEvent {
   guests: CalendarGuest[];
   /** Your own answer when you're a guest; null on events without guests. */
   myResponse: CalendarResponse | null;
+  /** Someone else invited you, on your own calendar, so the answer is yours to give. */
+  answerable: boolean;
+  /** For one of a repeating event, the id that stands for all of them. */
+  seriesId: string | null;
+  /** This stands for a whole repeating event, as an invitation to one does. */
+  repeats: boolean;
   calendar: string;
   /** The calendar's color in Google Calendar, as #rrggbb. */
   color: string;
@@ -255,8 +262,19 @@ export interface CalendarReply {
   /** "not_connected" until the person allows it on Google's screen; "api_off" while their Google Cloud project has the Calendar API off. */
   status: "connected" | "not_connected" | "api_off";
   events: CalendarEvent[];
+  /** Whether Google lets Tern answer invitations, which someone who connected before Tern could won't have allowed. */
+  canAnswer: boolean;
   /** Calendars Google didn't answer for this time, by name. */
   unavailable: string[];
   /** With "api_off": the page in the Google Cloud console that turns it on. */
+  setupUrl: string | null;
+}
+
+/** The event an email invites you to. */
+export interface InvitationReply {
+  /** "none" when the email's calendar file isn't an invitation; "missing" when its event isn't on your calendar. The rest are as in CalendarReply. */
+  status: "found" | "missing" | "none" | "not_connected" | "api_off";
+  event: CalendarEvent | null;
+  canAnswer: boolean;
   setupUrl: string | null;
 }

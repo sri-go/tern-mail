@@ -1,17 +1,48 @@
 import Foundation
 import Observation
 
-// The calendar both apps show: the person's Google Calendar, a week at a time and read-only. The
-// server reads it live from Google, and nothing is kept once the app closes.
+// The calendar both apps show: the person's Google Calendar, a week at a time, and the events that
+// emails invite them to. The server reads both live from Google, and nothing is kept once the app
+// closes. The only thing to change is your own answer to an invitation.
 
 nonisolated struct CalendarReply: Codable {
     /// "connected", "not_connected" or "api_off".
     var status: String
     var events: [CalendarEvent]
+    /// Whether Google lets Tern answer invitations. Nil from an older server, which can't.
+    var canAnswer: Bool?
     /// Calendars Google didn't answer for, by name.
     var unavailable: [String]
     /// Where to turn the Calendar API on, while it's off.
     var setupUrl: String?
+}
+
+/// The event an email invites you to.
+nonisolated struct InvitationReply: Codable, Equatable {
+    /// "found", "missing" when it isn't on your calendar, "none" when the file is no invitation,
+    /// "not_connected" or "api_off".
+    var status: String
+    var event: CalendarEvent?
+    var canAnswer: Bool
+    var setupUrl: String?
+}
+
+nonisolated struct AnswerResult: Codable {
+    /// Nil when that was your answer already.
+    var actionId: Int?
+}
+
+/// The answers to an invitation, by the names Google gives them.
+enum InviteAnswer: String, CaseIterable {
+    case accepted, tentative, declined
+
+    var label: String {
+        switch self {
+        case .accepted: "Yes"
+        case .tentative: "Maybe"
+        case .declined: "No"
+        }
+    }
 }
 
 nonisolated struct CalendarGuest: Codable, Hashable {
@@ -44,6 +75,12 @@ nonisolated struct CalendarEvent: Codable, Identifiable, Hashable {
     var organizer: String
     var guests: [CalendarGuest]
     var myResponse: String?
+    /// Someone else invited you, so the answer is yours to give.
+    var answerable: Bool?
+    /// For one of a repeating event, the id that stands for all of them.
+    var seriesId: String?
+    /// This stands for a whole repeating event.
+    var repeats: Bool?
     var calendar: String
     var color: String
 
@@ -144,6 +181,14 @@ final class CalendarStore {
 
     /// Nil until the server first answers.
     private(set) var status: Status?
+    /// Whether Google lets Tern answer invitations.
+    private(set) var canAnswer = false
+    /// The event each open email invites you to, by the email's id.
+    private(set) var invitations: [String: InvitationReply] = [:]
+    /// Goes up when the invitations on screen should be read again.
+    private(set) var invitationRound = 0
+    /// The logged answers given here, so undoing one shows in the calendar too.
+    @ObservationIgnored var answers: Set<Int> = []
     /// Calendars missing from the week on screen, by name.
     private(set) var unavailable: [String] = []
     /// Why the last refresh failed, until one works.
@@ -216,6 +261,7 @@ final class CalendarStore {
             if status != .connected { status = .connected }
             if weeks[start] != reply.events { weeks[start] = reply.events }
             if start == week { unavailable = reply.unavailable }
+            canAnswer = reply.canAnswer ?? false
         case "api_off":
             weeks = [:]
             status = .apiOff(reply.setupUrl.flatMap { URL(string: $0) })
@@ -225,8 +271,40 @@ final class CalendarStore {
         }
     }
 
+    /// An event as it is now, for a screen that was handed it earlier.
+    func latest(_ event: CalendarEvent) -> CalendarEvent {
+        for events in weeks.values {
+            if let now = events.first(where: { $0.id == event.id }) { return now }
+        }
+        return event
+    }
+
+    func hold(_ reply: InvitationReply, for messageId: String) {
+        if invitations[messageId] != reply { invitations[messageId] = reply }
+    }
+
+    func invitationsStale() { invitationRound += 1 }
+
+    /// Shows an answer before the server has it, on the event or on every one of its series.
+    func apply(_ response: String, to id: String) {
+        func answered(_ event: CalendarEvent) -> CalendarEvent {
+            guard event.id == id || event.seriesId == id else { return event }
+            var event = event
+            event.myResponse = response
+            for i in event.guests.indices where event.guests[i].isYou { event.guests[i].response = response }
+            return event
+        }
+        weeks = weeks.mapValues { $0.map(answered) }
+        for (message, reply) in invitations {
+            invitations[message]?.event = reply.event.map(answered)
+        }
+    }
+
     func clear() {
         generation += 1
+        invitations = [:]
+        answers = []
+        canAnswer = false
         weeks = [:]
         status = nil
         problem = nil

@@ -20,7 +20,7 @@ struct CalendarSetup: View {
             ContentUnavailableView {
                 Label("Connect your calendar", systemImage: "calendar")
             } description: {
-                Text("See your Google Calendar beside your mail. Tern can look at it but can't change it.")
+                Text("See your Google Calendar beside your mail, and answer invitations. Tern changes nothing else in it.")
             } actions: {
                 ConnectCalendarButton()
             }
@@ -56,6 +56,8 @@ struct CalendarSetup: View {
 
 /// Signs in to Google again, this time asking for the calendar too.
 private struct ConnectCalendarButton: View {
+    /// To someone whose calendar shows already, it's only answering that's missing.
+    var toAnswer = false
     @Environment(AppModel.self) private var model
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var busy = false
@@ -66,7 +68,7 @@ private struct ConnectCalendarButton: View {
             Button {
                 Task { await connect() }
             } label: {
-                BusyLabel(title: "Connect Google Calendar", busy: busy)
+                BusyLabel(title: toAnswer ? "Allow Answering" : "Connect Google Calendar", busy: busy)
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy)
@@ -94,8 +96,11 @@ private struct ConnectCalendarButton: View {
         guard model.token != before else { return }
         await model.refreshCalendar()
         if model.calendar.status == .notConnected {
-            error = "Google didn't share your calendar. Connect again and tick the Calendar box on its screen."
+            error = "Google didn't share your calendar. Connect again and tick the Calendar boxes on its screen."
+        } else if toAnswer, !model.calendar.canAnswer {
+            error = "Google didn't let Tern answer. Try again and tick every Calendar box on its screen."
         }
+        model.calendar.invitationsStale()
     }
 }
 
@@ -147,9 +152,147 @@ struct EventRow: View {
     }
 }
 
+/// Yes, Maybe and No for an event someone invited you to, with your answer lit.
+private struct AnswerButtons: View {
+    @Environment(AppModel.self) private var model
+    let event: CalendarEvent
+    /// Whether Google lets Tern answer.
+    let allowed: Bool
+    /// The email it's being answered from, if any.
+    var threadId: String?
+    @State private var wholeSeries = false
+
+    var body: some View {
+        if allowed {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Going?")
+                        .foregroundStyle(.secondary)
+                    ForEach(InviteAnswer.allCases, id: \.self) { choice in
+                        Toggle(choice.label, isOn: Binding(
+                            get: { event.myResponse == choice.rawValue },
+                            set: { on in if on { answer(choice) } }
+                        ))
+                        .toggleStyle(.button)
+                    }
+                }
+                if event.seriesId != nil {
+                    Toggle("Answer for every one in the series", isOn: $wholeSeries)
+                        .font(.callout)
+                } else if event.repeats == true {
+                    Text("This event repeats. Your answer covers every one.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Google hasn't let Tern answer invitations yet.")
+                    .foregroundStyle(.secondary)
+                ConnectCalendarButton(toAnswer: true)
+            }
+        }
+    }
+
+    private func answer(_ choice: InviteAnswer) {
+        let id = wholeSeries ? event.seriesId ?? event.id : event.id
+        Task.immediate { await model.answer(id, choice, threadId: threadId) }
+    }
+}
+
+/// On an email that invites you to something: the event as it stands on your calendar, and your answer.
+struct InvitationCard: View {
+    @Environment(AppModel.self) private var model
+    let message: Message
+    @State private var problem: String?
+
+    private struct Reading: Hashable {
+        let message: String
+        let round: Int
+    }
+
+    var body: some View {
+        let reply = model.calendar.invitations[message.id]
+        Group {
+            if reply?.status != "none" {
+                HStack(alignment: .top, spacing: 12) {
+                    Capsule()
+                        .fill(reply?.event?.tint ?? Color.secondary.opacity(0.4))
+                        .frame(width: 4)
+                    VStack(alignment: .leading, spacing: 10) {
+                        content(reply)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(14)
+                .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: 12))
+            }
+        }
+        .task(id: Reading(message: message.id, round: model.calendar.invitationRound)) { await load() }
+    }
+
+    @ViewBuilder
+    private func content(_ reply: InvitationReply?) -> some View {
+        if let event = reply?.event {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.title)
+                    .font(.headline)
+                Text(event.when)
+                if !event.location.isEmpty {
+                    Text(event.location)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if event.answerable == true {
+                AnswerButtons(event: event, allowed: reply?.canAnswer == true, threadId: message.threadId)
+            }
+        } else if let reply {
+            switch reply.status {
+            case "not_connected":
+                Text("Connect your calendar to see this event and answer it here.")
+                ConnectCalendarButton()
+            case "api_off":
+                Text("The Google Calendar API is off in your Google Cloud project. Turn it on to answer here.")
+                if let url = reply.setupUrl.flatMap({ URL(string: $0) }) { Link("Open Google Cloud", destination: url) }
+                tryAgain
+            default:
+                Text("This event isn't on your calendar, so Tern can't answer it. It may have been cancelled, or Google may be waiting because it doesn't know the sender.")
+                    .foregroundStyle(.secondary)
+                if let url = URL(string: "https://mail.google.com/mail/#all/\(message.threadId)") { Link("Open in Gmail", destination: url) }
+            }
+        } else if let problem {
+            Text("Couldn't look up this event. \(problem)")
+                .foregroundStyle(.secondary)
+            tryAgain
+        } else {
+            Text("Looking up this event…")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var tryAgain: some View {
+        Button("Try Again") { Task { await load() } }
+    }
+
+    private func load() async {
+        do {
+            try await model.loadInvitation(message.id)
+            problem = nil
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
+        }
+    }
+}
+
 /// Everything about one event. What others wrote in it is shown as plain text.
 struct EventDetail: View {
-    let event: CalendarEvent
+    @Environment(AppModel.self) private var model
+    private let shown: CalendarEvent
+
+    init(event: CalendarEvent) { shown = event }
+
+    private var event: CalendarEvent { model.calendar.latest(shown) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -164,6 +307,10 @@ struct EventDetail: View {
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            }
+            if event.answerable == true {
+                AnswerButtons(event: event, allowed: model.calendar.canAnswer)
+                    .id(event.id)
             }
             if let meet = event.meetUrl.flatMap({ URL(string: $0) }) {
                 Link(destination: meet) { Label("Join call", systemImage: "video") }

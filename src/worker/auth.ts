@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { CALENDAR_SCOPE, calendarAllowed, saveGrantedScopes } from "./calendar";
+import { CALENDAR_SCOPES, calendarAllowed, saveGrantedScopes } from "./calendar";
 import type { Db } from "./db";
 import { getAccount, getSetting, setSetting } from "./db";
 import { seedDemo } from "./demo";
@@ -152,7 +152,7 @@ export async function startLogin(c: Context<AppEnv>, db: Db) {
     client_id: c.env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(c),
     response_type: "code",
-    scope: [...GMAIL_SCOPES, ...(calendar ? [CALENDAR_SCOPE] : [])].join(" "),
+    scope: [...GMAIL_SCOPES, ...(calendar ? CALENDAR_SCOPES : [])].join(" "),
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
