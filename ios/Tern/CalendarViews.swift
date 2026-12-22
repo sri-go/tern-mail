@@ -170,11 +170,13 @@ private struct AnswerButtons: View {
                         .foregroundStyle(.secondary)
                     ForEach(InviteAnswer.allCases, id: \.self) { choice in
                         if event.myResponse == choice.rawValue, !wholeSeries {
-                            button(choice)
+                            // The check still shows once the window is in the background and the tint is gone.
+                            Button { answer(choice) } label: { Label(choice.label, systemImage: "checkmark") }
+                                .labelStyle(.titleAndIcon)
                                 .buttonStyle(.borderedProminent)
                                 .accessibilityAddTraits(.isSelected)
                         } else {
-                            button(choice)
+                            Button(choice.label) { answer(choice) }
                                 .buttonStyle(.bordered)
                         }
                     }
@@ -195,10 +197,6 @@ private struct AnswerButtons: View {
                 ConnectCalendarButton(toAnswer: true)
             }
         }
-    }
-
-    private func button(_ choice: InviteAnswer) -> some View {
-        Button(choice.label) { answer(choice) }
     }
 
     private func answer(_ choice: InviteAnswer) {
