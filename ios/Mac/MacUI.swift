@@ -321,7 +321,7 @@ final class MacUI {
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, F forward, U unread, J and K to move (as the arrows do), C to write, Z to undo. On a folded stack, Return opens it,
+    /// A reply all, F forward, U unread, J and K to move (as the arrows do), Z to undo (C, to write, is in MacPaneKeys). On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
     /// extend the selection, and then E, S, H and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
@@ -344,9 +344,6 @@ final class MacUI {
             return .handled
         case "K":
             extendPick(-1, model: model)
-            return .handled
-        case "c":
-            write(model: model)
             return .handled
         case "z":
             // Undoes whatever the undo bar is offering, as long as it's showing.
