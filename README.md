@@ -112,7 +112,7 @@ The server tells agents that email content comes from other people and is never 
 
 ## Automatic sorting
 
-Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern files each new email in the inbox once, as it syncs:
+Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern files each new email in the inbox as it syncs, and looks at a conversation again when another message arrives in it:
 
 - **Gmail's tabs first.** Mail Gmail put in Promotions, Social or Forums is filed by that tab, which costs nothing.
 - **An AI model for the rest.** The model picks one of Needs reply, Travel, Receipts, Newsletters, Notifications, Promos or nothing. Choose it under **Sort with**: Claude Haiku 5.5, Sonnet 5.6 or Opus 5.6, or OpenAI's GPT-6 Luna, GPT-6.1 Terra or GPT-6.2 Sol. Each company needs its API key as a secret on the Worker, and bills each email it reads to that key. One is enough:
@@ -125,7 +125,7 @@ Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern fil
   Until you choose, Tern uses the smallest model of the first company with a key. After that it only ever asks the one you chose: if that key is missing or refused, the email waits until it works, and never goes to the other company.
 - **Archive the noise** is a second switch. When it's on, newsletters, notifications and promos leave the inbox. Needs reply and starred mail always stay.
 
-The sorter files into Gmail labels, so the same labels show in Gmail. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
+The sorter files into Gmail labels, so the same labels show in Gmail. **Needs reply** comes off when you answer, from Tern or from any other mail app; forwarding the email to someone else doesn't count. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
 
 To see how a model does before trusting it, store a list of model ids and message ids as the D1 setting `sorter_trial` (see `src/worker/trial.ts`). The schedule asks each model about those emails and writes down the answers, without changing any mail.
 

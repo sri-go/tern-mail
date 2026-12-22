@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/worker/db";
-import { getThreadRow, listLabels } from "../src/worker/db";
+import { getMessages, getThreadRow, listLabels, upsertThread } from "../src/worker/db";
 import { seedDemo } from "../src/worker/demo";
 import * as mailbox from "../src/worker/mailbox";
+import type { ParsedMessage } from "../src/worker/mime";
 import { DemoProvider } from "../src/worker/provider";
 import type { Classifier, SortInput, Verdict } from "../src/worker/sorter";
 import { DemoClassifier, fromGmailTab, parseVerdict, runSorter, updateSorterSettings } from "../src/worker/sorter";
@@ -111,6 +112,126 @@ describe("the sorter", () => {
     const ai = new FakeClaude((input) => ({ category: input.subject.includes("Radiator") ? "needs_reply" : "other", reason: "x" }));
     await runSorter(db, provider, ai, { limit: 50 });
     expect(await labelName("demo-landlord")).toContain("Needs reply");
+  });
+});
+
+describe("a conversation that goes on", () => {
+  const T = "demo-landlord";
+  const dan = "dan@example.org";
+  /** One message as Gmail would report it. `at` orders them, all a little in the past. */
+  const message = (at: number, over: Partial<ParsedMessage> = {}): ParsedMessage => ({
+    id: `m${at}`,
+    threadId: T,
+    labelIds: ["INBOX"],
+    fromName: "Dan",
+    fromEmail: dan,
+    to: "you@example.com",
+    cc: "",
+    bcc: "",
+    replyTo: "",
+    subject: "Radiator",
+    date: Date.now() - 60_000 + at * 1000,
+    snippet: `message ${at}`,
+    bodyText: `message ${at}`,
+    bodyHtml: "",
+    messageIdHeader: `<m${at}@example.org>`,
+    referencesHeader: "",
+    attachments: [],
+    ...over,
+  });
+  const mine = (at: number, to: string) => message(at, { labelIds: ["SENT"], fromName: "You", fromEmail: "you@example.com", to });
+  /** Stores the thread as Gmail has it, with the labels it carries now, as a sync does. */
+  const sync = async (messages: ParsedMessage[]) => {
+    const labels = (await getThreadRow(db, T))?.labels.filter((l) => l !== "SENT") ?? [];
+    await upsertThread(db, T, messages.map((m, i) => (i === 0 && labels.length ? { ...m, labelIds: labels } : m)), null);
+  };
+  const asks = () => new FakeClaude((i) => (i.text.includes("message 1") ? { category: "needs_reply", reason: "Dan asked" } : { category: "other", reason: "n" }));
+  const run = (c: Classifier) => runSorter(db, provider, c, { limit: 50 });
+
+  beforeEach(async () => {
+    await db.prepare("DELETE FROM threads").run();
+    await updateSorterSettings(demoEnv, db, { enabled: true });
+    await sync([message(1)]);
+    await run(asks());
+    expect(await labelName(T)).toContain("Needs reply");
+  });
+
+  it("takes Needs reply off once you answer, without asking the AI, and leaves an undo alone", async () => {
+    const claude = asks();
+    await sync([message(1), mine(2, `Dan <${dan}>`)]);
+    await run(claude);
+    expect(await labelName(T)).not.toContain("Needs reply");
+    expect(claude.seen).toHaveLength(0);
+
+    const [action] = await mailbox.listActions(db, { actor: "agent" });
+    expect(action!.reason).toBe("Sorter: You answered this");
+    await mailbox.undoAction({ db, provider, actor: "human" }, action!.id);
+    await run(claude);
+    expect(await labelName(T)).toContain("Needs reply");
+  });
+
+  it("takes it off when the answer was sent from Tern and archived at once", async () => {
+    const [parent] = await getMessages(db, T);
+    await provider.send({ from: "you@example.com", to: parent!.fromEmail, subject: "Re: Radiator", body: "Monday works" }, T);
+    await mailbox.archive({ db, provider, actor: "human" }, T);
+    await run(asks());
+    expect(await labelName(T)).not.toContain("Needs reply");
+  });
+
+  it("keeps it when you only pass the email on to someone else", async () => {
+    await sync([message(1), mine(2, "sam@example.net")]);
+    await run(asks());
+    expect(await labelName(T)).toContain("Needs reply");
+  });
+
+  it("keeps it for a draft, and doesn't look again for one", async () => {
+    const claude = asks();
+    await sync([message(1), { ...mine(2, dan), labelIds: ["DRAFT"] }]);
+    await run(claude);
+    expect(await labelName(T)).toContain("Needs reply");
+    expect(claude.seen).toHaveLength(0);
+  });
+
+  it("sorts again when they write back, and only then", async () => {
+    await sync([message(1), mine(2, dan)]);
+    await run(asks());
+    const claude = new FakeClaude(() => ({ category: "needs_reply", reason: "Dan asked again" }));
+    await sync([message(1), mine(2, dan), message(3)]);
+    await run(claude);
+    await sync([message(1), mine(2, dan), message(3)]);
+    await run(claude);
+    expect(claude.seen.map((i) => i.text)).toEqual(["message 3"]);
+    expect(await labelName(T)).toContain("Needs reply");
+  });
+
+  it("takes it off when your answer and their thanks arrive together", async () => {
+    await sync([message(1), mine(2, dan), message(3)]);
+    await run(asks());
+    expect(await labelName(T)).not.toContain("Needs reply");
+  });
+
+  it("keeps an unanswered question when a second message asks nothing, even when archiving the noise", async () => {
+    await updateSorterSettings(demoEnv, db, { archiveNoise: true });
+    await sync([message(1), message(2)]);
+    await run(new FakeClaude(() => ({ category: "notifications", reason: "n" })));
+    expect(await labelName(T)).toContain("Needs reply");
+    expect((await getThreadRow(db, T))!.inInbox).toBe(true);
+  });
+
+  it("looks again at a message that arrived while the AI was thinking", async () => {
+    await sync([message(1), message(2)]);
+    const seen: string[] = [];
+    const slow: Classifier = {
+      name: "Claude",
+      async classify(input) {
+        seen.push(input.text);
+        if (seen.length === 1) await sync([message(1), message(2), message(3)]);
+        return { category: "other", reason: "n" };
+      },
+    };
+    await run(slow);
+    await run(slow);
+    expect(seen).toEqual(["message 2", "message 3"]);
   });
 });
 
