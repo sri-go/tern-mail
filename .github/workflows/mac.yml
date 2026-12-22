@@ -63,20 +63,48 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot inbox ""
-          shoot invoice "-startTab invoice"
+          cat > pointer.swift <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let a = CommandLine.arguments
+          func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap); usleep(60_000) }
+          let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
+          for i in stride(from: 40.0, through: 0, by: -8) {
+              post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: p.x + i, y: p.y), mouseButton: .left))
+          }
+          post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left))
+          post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left))
+          SWIFT
+          swiftc pointer.swift -o pointer
+          snap() { sleep 2; screencapture -x "shots/click-$1.png"; }
+          key() { osascript -e "tell application \"System Events\" to $1" || true; sleep 0.6; }
+          security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+          open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO
+          sleep 14
+          osascript -e 'tell application "System Events" to tell process "Tern"' -e 'set frontmost to true' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {1200, 700}' -e 'end tell' || true
+          ./pointer 200 255; snap 00-start
+          key 'keystroke "c"'; key 'keystroke "ana"'; snap 01-to
+          key 'key code 36'; key 'key code 48'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'; snap 02-typed
+          ./pointer 200 315; snap 03-clicked-email
+          ./pointer 200 150; sleep 1; key 'keystroke " again"'; snap 04-back
+          ./pointer 200 225; sleep 1; key 'keystroke "j"'; snap 05-j
+          ./pointer 200 150; sleep 1; key 'key code 36 using command down'; snap 06-sent
+          key 'keystroke "z"'; snap 07-undo
+          key 'key code 53'; snap 08-esc
+          key 'keystroke "c"'; sleep 1; ./pointer 200 315; snap 09-empty-gone
+          key 'keystroke "r"'; sleep 1; key 'keystroke "Sure"'; snap 10-reply
+          osascript -e 'tell application "System Events" to tell process "Tern"' -e 'repeat with b in (entire contents of window 1)' -e 'try' -e 'if role of b is "AXButton" and (description of b is "Open in full" or title of b is "Open in full") then' -e 'click b' -e 'exit repeat' -e 'end if' -e 'end try' -e 'end repeat' -e 'end tell' || true
+          snap 11-reply-full
+          key 'keystroke "1" using command down'; snap 12-review
+          key 'keystroke "n" using command down'; key 'keystroke "leo"'; snap 13-new-in-review
+          key 'keystroke "7" using command down'; snap 14-calendar
+          key 'keystroke "2" using command down'; snap 15-inbox
+          pkill -x Tern || true; sleep 1
           shoot forward "-startTab forward"
           shoot compose "-startTab compose"
-          # After the forward, so its saved draft is there.
+          shoot compose-dark "-startTab compose -snapshotDark YES"
           shoot review "-startTab review"
-          shoot scheduled "-startTab scheduled"
           shoot undo "-startTab undo"
-          shoot inbox-dark "-snapshotDark YES"
-          shoot conversation "-startTab conversation"
-          shoot conversation-dark "-startTab conversation -snapshotDark YES"
-          shoot calendar "-startTab calendar -snapshotDark YES"
-          shoot update "-demoUpdateReady YES"
-          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
