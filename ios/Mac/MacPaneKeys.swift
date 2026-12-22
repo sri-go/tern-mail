@@ -60,7 +60,8 @@ struct MacPaneKeys: NSViewRepresentable {
         return !event.isARepeat && ui.handleKey(characters, model: model) == .handled
     }
 
-    /// The calendar's own keys, for after a click beside the week. The month there has arrows of its own.
+    /// The calendar's own keys, for after a click beside the week. The arrows only
+    /// while nothing else that uses them, such as the sidebar, has the keyboard.
     private func calendarKey(_ event: NSEvent, _ characters: String, reading: Bool) -> Bool {
         guard !event.modifierFlags.contains(.shift) else { return false }
         let calendar = model.calendar
