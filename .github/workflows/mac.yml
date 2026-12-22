@@ -75,8 +75,8 @@ jobs:
           shoot conversation "-startTab conversation"
           shoot conversation-dark "-startTab conversation -snapshotDark YES"
           shoot invite "-startTab invite"
-          shoot calendar "-startTab calendar"
-          shoot event "-startTab event -snapshotDark YES"
+          shoot calendar "-startTab calendar -snapshotWidth 1512"
+          shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
