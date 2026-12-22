@@ -13,8 +13,8 @@ struct MacComposer: View {
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
         } buttons: {
             Button("Open in its own window", systemImage: "macwindow.on.rectangle") { ui.popOut(writer) }
-                .keyboardShortcut("o", modifiers: [.command, .shift])
-                .help("Write in a window of its own, to read other emails beside it (⇧⌘O)")
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .help("Write in a window of its own, to read other emails beside it (⇧⌘P)")
             Button("Close", systemImage: "xmark", action: close)
                 .keyboardShortcut(.cancelAction)
                 .help("Close and keep the draft (Esc)")
@@ -313,8 +313,8 @@ struct MacComposeWindow: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Move to the main window", systemImage: "arrow.down.right.and.arrow.up.left") { ui.popIn(writer) }
-                            .keyboardShortcut("o", modifiers: [.command, .shift])
-                            .help("Move back to the main window (⇧⌘O)")
+                            .keyboardShortcut("p", modifiers: [.command, .shift])
+                            .help("Move back to the main window (⇧⌘P)")
                             .disabled(writer.sending)
                     }
                 }
