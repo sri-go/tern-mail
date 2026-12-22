@@ -3,7 +3,8 @@
 # and uploads both with a one-item appcast to a GitHub release marked latest. Installed copies
 # read https://github.com/<repo>/releases/latest/download/appcast.xml and update themselves.
 #
-# Runs on merges to main (.github/workflows/mac-release.yml), or by hand with `npm run release`.
+# Runs on merges to main (.github/workflows/mac-release.yml), or by hand with `npm run release` on a
+# Mac whose keychain has the release certificate.
 # The Sparkle private key comes from SPARKLE_PRIVATE_KEY (CI) or the login keychain (your Mac).
 set -eu
 cd "$(dirname "$0")/.."
