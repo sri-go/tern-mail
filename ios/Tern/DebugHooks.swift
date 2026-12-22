@@ -11,6 +11,15 @@ func debugStartScreen() -> String? {
     #endif
 }
 
+/// `-startPlace` opens the mail on a split ("split:<id>") or mailbox, once the splits have loaded.
+func debugStartPlace() -> String? {
+    #if DEBUG
+    return UserDefaults.standard.string(forKey: "startPlace")
+    #else
+    return nil
+    #endif
+}
+
 /// `-debugToken` starts signed in, so a relaunch without a connection needs no saved sign-in.
 func debugToken() -> String? {
     #if DEBUG

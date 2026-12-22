@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The one screen of the app. One glass slider along the bottom holds everything you move between:
-/// Review and your sections. Pull the list down for search. Settings sits at the top, out of the way.
+/// Review, the inbox and its splits, and your other sections. Pull the list down for search. Settings
+/// sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
@@ -21,7 +22,6 @@ struct MailView: View {
                 } else {
                     ThreadList(threads: model.threads, swipeable: true, picking: picking)
                         .refreshable { await model.syncAndReload() }
-                        .safeAreaBar(edge: .top) { SplitBar() }
                 }
             }
             .opacity(searching ? 0 : 1)
@@ -34,14 +34,14 @@ struct MailView: View {
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail")
             .navigationTitle(picking.on ? picking.title : reviewing ? "Review" : model.mailboxTitle)
             .toolbarTitleMenu {
-                // Another list would let go of what's selected.
-                ForEach(picking.on ? [] : model.sections) { section in
-                    Button {
-                        reviewing = false
-                        Task { await model.select(mailbox: section.id) }
-                    } label: {
-                        Text(section.count > 0 ? "\(section.name)  \(section.count.formatted())" : section.name)
-                    }
+                if picking.on {
+                    // Nothing: another list would let go of what's selected.
+                } else if model.splits.isEmpty {
+                    placeButtons(model.inboxPlaces + model.otherPlaces)
+                } else {
+                    // Apart, since a split and a mailbox can share a name.
+                    Section("Inbox") { placeButtons(model.inboxPlaces) }
+                    Section("All Mail") { placeButtons(model.otherPlaces) }
                 }
             }
             .navigationDestination(for: ThreadSummary.self) { thread in
@@ -128,12 +128,28 @@ struct MailView: View {
                 path = model.threads.filter { $0.id == "demo-recruiter" }
             default: break
             }
+            if let place = debugStartPlace() {
+                while model.splits.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+                await model.open(place: place)
+            }
             await model.loadReview()
+        }
+    }
+
+    private func placeButtons(_ places: [MailPlace]) -> some View {
+        ForEach(places) { place in
+            Button {
+                reviewing = false
+                Task { await model.open(place: place.id) }
+            } label: {
+                Text(place.count > 0 ? "\(place.name)  \(place.count.formatted())" : place.name)
+            }
         }
     }
 }
 
-/// Review and the sections, along the bottom.
+/// Review, the inbox and its splits, then the other sections, all along the bottom. The inbox and its
+/// splits show how much is in them, as they're the lists you clear.
 struct SectionBar: View {
     @Environment(AppModel.self) private var model
     @Binding var reviewing: Bool
@@ -144,30 +160,15 @@ struct SectionBar: View {
         let waiting = model.pendingCount
         let review = SliderItem(id: Self.review, name: waiting > 0 ? "Review \(waiting)" : "Review",
                                 symbol: waiting > 0 ? "text.bubble.fill" : "text.bubble")
-        GlassSlider(title: "Section", items: [review] + model.sections.map { SliderItem(id: $0.id, name: $0.name) },
-                    chosen: reviewing ? Self.review : model.mailbox) { id in
+        let counted: Set<String> = model.splits.isEmpty ? [] : Set(model.inboxPlaces.map(\.id))
+        let places = model.barPlaces.map { place in
+            SliderItem(id: place.id, name: counted.contains(place.id) && place.count > 0 ? "\(place.name) \(place.count.formatted())" : place.name)
+        }
+        GlassSlider(title: "Section", items: [review] + places, chosen: reviewing ? Self.review : model.place) { id in
             reviewing = id == Self.review
             Task {
-                if id == Self.review { await model.loadReview() } else { await model.select(mailbox: id) }
+                if id == Self.review { await model.loadReview() } else { await model.open(place: id) }
             }
-        }
-    }
-}
-
-/// The split inbox's tabs, above the list. Shows nothing when there's only one list to see.
-struct SplitBar: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let tabs = model.visibleSplits
-        if model.splitsOn, tabs.count > 1 {
-            GlassSlider(title: "Split", items: tabs.map { tab in
-                SliderItem(id: tab.id, name: tab.count > 0 ? "\(tab.name) \(tab.count.formatted())" : tab.name)
-            }, chosen: model.activeSplit) { id in
-                Task { await model.select(split: id) }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
         }
     }
 }
