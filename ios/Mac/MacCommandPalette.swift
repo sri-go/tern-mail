@@ -236,12 +236,17 @@ struct MacCommandPalette: View {
             ]
         }
         if let t = thread {
+            // The same emails as the keys act on: all of a folded stack.
+            let all = ui.targets(t, model: model)
+            let inInbox = all.contains(where: \.inInbox)
+            let starred = all.allSatisfy(\.starred)
+            let unread = all.contains(where: \.unread)
             list += [
-                MacCommand(id: "done", group: "This thread", title: t.inInbox ? "Done" : "Move to Inbox", shortcut: "E", icon: t.inInbox ? "checkmark" : "tray.and.arrow.down", keywords: ["archive", "mark done"]) {
-                    ui.done(ui.targets(t, model: model), model: model)
+                MacCommand(id: "done", group: "This thread", title: inInbox ? "Done" : "Move to Inbox", shortcut: "E", icon: inInbox ? "checkmark" : "tray.and.arrow.down", keywords: ["archive", "mark done"]) {
+                    ui.done(all, model: model)
                 },
-                MacCommand(id: "star", group: "This thread", title: t.starred ? "Unstar" : "Star", shortcut: "S", icon: t.starred ? "star.slash" : "star") {
-                    ui.toggleStar(t, model: model)
+                MacCommand(id: "star", group: "This thread", title: starred ? "Unstar" : "Star", shortcut: "S", icon: starred ? "star.slash" : "star") {
+                    ui.toggleStar(all, model: model)
                 },
                 MacCommand(id: "snooze", group: "This thread", title: "Snooze…", shortcut: "H", icon: "clock", keywords: ["later", "remind"]) {
                     ui.snoozing = t
@@ -255,8 +260,8 @@ struct MacCommandPalette: View {
                 MacCommand(id: "forward", group: "This thread", title: "Forward", shortcut: "F", icon: "arrowshape.turn.up.right", keywords: ["fwd", "pass on"]) {
                     ui.forward(t.id, model: model)
                 },
-                MacCommand(id: "unread", group: "This thread", title: t.unread ? "Mark read" : "Mark unread", shortcut: "U", icon: t.unread ? "envelope.open" : "envelope.badge") {
-                    ui.act(t.unread ? .read : .unread, on: t, model: model)
+                MacCommand(id: "unread", group: "This thread", title: unread ? "Mark read" : "Mark unread", shortcut: "U", icon: unread ? "envelope.open" : "envelope.badge") {
+                    ui.toggleRead(all, model: model)
                 },
                 MacCommand(id: "select", group: "This thread", title: "Select", shortcut: "X", icon: "checkmark.circle", keywords: ["multiple", "multi select"]) {
                     ui.togglePick(model: model)
@@ -269,7 +274,7 @@ struct MacCommandPalette: View {
             })
         }
         let boxes: [(id: String, name: String, icon: String)] = [("review", "Review", "text.bubble"), ("calendar", "Calendar", "calendar")] + MacUI.mailboxes
-        let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3", "calendar": "⌘7"]
+        let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3", "snoozed": "⌘4", "sent": "⌘5", "all": "⌘6", "calendar": "⌘7"]
         for box in boxes {
             list.append(MacCommand(id: "go:\(box.id)", group: "Go to", title: box.name, shortcut: keys[box.id] ?? "", icon: box.icon) {
                 ui.choose(box.id, model: model)

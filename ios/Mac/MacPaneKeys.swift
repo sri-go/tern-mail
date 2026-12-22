@@ -1,9 +1,9 @@
 import SwiftUI
 import WebKit
 
-/// Keeps the single-key shortcuts working while you read. A click in an email's text gives it the
-/// keyboard, so you can select and copy, and the list then hears no keys. This passes them on.
-/// C, to write a new email, is here alone, since it works in the whole window.
+/// Keeps the single-key shortcuts working wherever you last clicked. A click in an email's text gives
+/// it the keyboard, so you can select and copy, and the list or the calendar then hears no keys. This
+/// passes them on. C and Z work in the whole window, Review and the sidebar too.
 struct MacPaneKeys: NSViewRepresentable {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -30,19 +30,56 @@ struct MacPaneKeys: NSViewRepresentable {
     func makeNSView(context: Context) -> Listener { Listener() }
 
     func updateNSView(_ view: Listener, context: Context) {
-        view.onKey = { characters, window in
-            guard !ui.paletteOpen else { return false }
-            if characters == "c", !ui.writing, !Self.typing(in: window) {
-                ui.write(model: model)
-                return true
+        view.onKey = { event, window in
+            guard !ui.paletteOpen, !Self.typing(in: window), let characters = event.characters else { return false }
+            if !event.isARepeat, !ui.writing {
+                if characters == "c" {
+                    ui.write(model: model)
+                    return true
+                }
+                // Undoes whatever the undo bar is offering, as long as it's showing.
+                if characters == "z", model.toast?.canUndo == true {
+                    Task { await model.undoToast() }
+                    return true
+                }
             }
-            guard ui.showsMail, Self.reading(in: window) else { return false }
-            return ui.handleKey(characters, model: model) == .handled
+            if ui.sidebar == "calendar" {
+                return !ui.writing && !event.isARepeat && calendarKey(event, characters, reading: Self.reading(in: window))
+            }
+            return ui.showsMail && Self.reading(in: window) && mailKey(event, characters)
         }
     }
 
+    private func mailKey(_ event: NSEvent, _ characters: String) -> Bool {
+        if event.specialKey == .upArrow || event.specialKey == .downArrow {
+            // With ⇧ they select text.
+            guard !event.modifierFlags.contains(.shift) else { return false }
+            ui.step(event.specialKey == .downArrow ? 1 : -1, model: model)
+            return true
+        }
+        return !event.isARepeat && ui.handleKey(characters, model: model) == .handled
+    }
+
+    /// The calendar's own keys, for after a click beside the week. The month there has arrows of its own.
+    private func calendarKey(_ event: NSEvent, _ characters: String, reading: Bool) -> Bool {
+        guard !event.modifierFlags.contains(.shift) else { return false }
+        let calendar = model.calendar
+        if reading, event.specialKey == .leftArrow {
+            calendar.move(weeks: -1)
+        } else if reading, event.specialKey == .rightArrow {
+            calendar.move(weeks: 1)
+        } else if characters == "t" {
+            calendar.pick(.now)
+        } else if characters == "\u{1B}" {
+            calendar.selected = nil
+        } else {
+            return false
+        }
+        return true
+    }
+
     final class Listener: NSView {
-        var onKey: (String, NSWindow) -> Bool = { _, _ in false }
+        var onKey: (NSEvent, NSWindow) -> Bool = { _, _ in false }
         private var monitor: Any?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -53,9 +90,9 @@ struct MacPaneKeys: NSViewRepresentable {
             monitor = nil
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window = self.window, event.window === window, window.attachedSheet == nil, !event.isARepeat,
+                guard let self, let window = self.window, event.window === window, window.attachedSheet == nil,
                       event.modifierFlags.isDisjoint(with: [.command, .option, .control]),
-                      let characters = event.characters, self.onKey(characters, window) else { return event }
+                      self.onKey(event, window) else { return event }
                 return nil
             }
         }

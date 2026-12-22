@@ -258,15 +258,18 @@ struct MacThreadList: View {
         // Give the keys back to the list when ⌘K closes.
         .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
         .onChange(of: ui.listFocus) { focused = true }
-        // And when the email you'd clicked into gives way to the next, so the arrows work again too.
-        .onChange(of: ui.selectedThread) {
-            if !ui.writing, MacPaneKeys.reading(in: NSApp.keyWindow) { focused = true }
-        }
+        // And when the email you'd clicked into gives way to the next, or to several selected ones.
+        .onChange(of: ui.selectedThread) { takeKeysBack() }
+        .onChange(of: ui.picking) { takeKeysBack() }
         // Moving by key can land on a row that's out of view.
         .onChange(of: ui.steps) {
             if let row = ui.focusedMessage ?? ui.selectedThread { scroller.scrollTo(row) }
         }
         }
+    }
+
+    private func takeKeysBack() {
+        if !ui.writing, MacPaneKeys.reading(in: NSApp.keyWindow) { focused = true }
     }
 
     /// A click on a stack, which the list doesn't see: the first selects it and the next opens it,

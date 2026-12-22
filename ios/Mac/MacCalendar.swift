@@ -90,6 +90,7 @@ struct MacCalendarPane: View {
             case .rightArrow: calendar.move(weeks: 1)
             case .escape: calendar.selected = nil
             case "t": calendar.pick(.now)
+            case "c": ui.write(model: model)
             default: return .ignored
             }
             return .handled

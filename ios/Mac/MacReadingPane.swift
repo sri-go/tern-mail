@@ -45,16 +45,15 @@ private struct DoneButton: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        let thread = ui.openSummary(model: model)
-        let away = thread?.inInbox == false
+        let threads = ui.openTargets(model: model)
+        let away = !threads.isEmpty && !threads.contains(where: \.inInbox)
         Button {
-            // A folded stack goes as a whole, as with E, or its row would stay in the list.
-            if let thread { ui.done(ui.targets(thread, model: model), model: model) }
+            ui.done(threads, model: model)
         } label: {
             Label(away ? "Move to Inbox" : "Done", systemImage: away ? "tray.and.arrow.down" : "checkmark")
         }
         .help("Mark done (E)")
-        .disabled(thread == nil)
+        .disabled(threads.isEmpty)
     }
 }
 
@@ -63,15 +62,15 @@ private struct StarButton: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        let thread = ui.openSummary(model: model)
-        let starred = thread?.starred == true
+        let threads = ui.openTargets(model: model)
+        let starred = !threads.isEmpty && threads.allSatisfy(\.starred)
         Button {
-            if let thread { ui.toggleStar(thread, model: model) }
+            ui.toggleStar(threads, model: model)
         } label: {
             Label(starred ? "Unstar" : "Star", systemImage: starred ? "star.fill" : "star")
         }
         .help("Star (S)")
-        .disabled(thread == nil)
+        .disabled(threads.isEmpty)
     }
 }
 
@@ -83,7 +82,7 @@ private struct SnoozeButton: View {
         Menu {
             ForEach(Snooze.options()) { option in
                 Button(option.label) {
-                    if let thread = ui.openSummary(model: model) { ui.act(.snooze(option.date), on: thread, model: model) }
+                    ui.act({ _ in .snooze(option.date) }, on: ui.openTargets(model: model), model: model)
                 }
             }
         } label: {
