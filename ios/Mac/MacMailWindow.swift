@@ -5,6 +5,7 @@ struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @EnvironmentObject private var updater: MacUpdater
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var ui = ui
@@ -38,6 +39,8 @@ struct MacMailWindow: View {
             MacDetail()
         }
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
+        .searchFocused($searchFocused)
+        .onChange(of: ui.searchFocus) { searchFocused = true }
         .onSubmit(of: .search) { ui.runSearch(model: model) }
         .onChange(of: ui.query) {
             if ui.query.isEmpty { ui.endSearch() }

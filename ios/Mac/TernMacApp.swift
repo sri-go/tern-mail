@@ -40,6 +40,9 @@ struct TernMacApp: App {
                 Button("Get New Mail") { Task { await model.syncAndReload() } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(!model.signedIn)
+                Button("Search Mail") { ui.searchFocus += 1 }
+                    .keyboardShortcut("f")
+                    .disabled(!model.signedIn || ui.paletteOpen)
                 Divider()
                 Button("Review") { ui.choose("review", model: model) }
                     .keyboardShortcut("1")
