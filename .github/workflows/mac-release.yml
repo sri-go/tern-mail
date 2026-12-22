@@ -2,8 +2,8 @@ name: Mac release
 
 # Every merge to main that touches the apps publishes a signed Tern for Mac update; installed
 # copies pick it up through Sparkle. Needs three repository secrets (see README, "Updates"):
-# MAC_CERT_P12 (base64 .p12 of the Apple Development certificate), MAC_CERT_PASSWORD, and
-# SPARKLE_PRIVATE_KEY. Without them this job skips instead of failing.
+# MAC_SIGN_P12 and MAC_SIGN_PASSWORD (a certificate that names nobody, made by
+# scripts/make-mac-cert.sh), and SPARKLE_PRIVATE_KEY. Without them this job skips instead of failing.
 
 on:
   push:
@@ -23,38 +23,38 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     env:
-      MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+      MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
     steps:
       - name: Check for signing secrets
-        if: env.MAC_CERT_P12 == ''
+        if: env.MAC_SIGN_P12 == ''
         run: echo "::notice::Signing secrets aren't set, so no release was published. See README, Updates."
       - uses: actions/checkout@v4
-        if: env.MAC_CERT_P12 != ''
+        if: env.MAC_SIGN_P12 != ''
         with:
           fetch-depth: 0 # the build number is the commit count
       - name: Pick the newest Xcode
-        if: env.MAC_CERT_P12 != ''
+        if: env.MAC_SIGN_P12 != ''
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
       - name: Load the signing certificate into a temporary keychain
-        if: env.MAC_CERT_P12 != ''
+        if: env.MAC_SIGN_P12 != ''
         env:
-          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          MAC_SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
         run: |
           KC="$RUNNER_TEMP/signing.keychain-db"
           KC_PASS=$(openssl rand -hex 16)
           security create-keychain -p "$KC_PASS" "$KC"
           security set-keychain-settings -lut 3600 "$KC"
           security unlock-keychain -p "$KC_PASS" "$KC"
-          printf '%s' "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          printf '%s' "$MAC_SIGN_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MAC_SIGN_PASSWORD" -T /usr/bin/codesign
           rm "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" >/dev/null
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
       - name: Build, sign and publish
-        if: env.MAC_CERT_P12 != ''
+        if: env.MAC_SIGN_P12 != ''
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}

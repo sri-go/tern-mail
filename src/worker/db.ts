@@ -207,6 +207,13 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
   const lastIncoming = [...sorted].reverse().find((m) => !m.labelIds.includes("SENT")) ?? last;
   const participants = [...new Set(sorted.map((m) => m.fromName || m.fromEmail).filter(Boolean))];
   const stmts: Stmt[] = [
+    // A message that wasn't here before, from either side, has the sorter look at the thread again.
+    db
+      .prepare(
+        `UPDATE threads SET sorted_at = NULL WHERE id = ? AND sorted_at IS NOT NULL
+         AND EXISTS (SELECT 1 FROM json_each(?) WHERE value NOT IN (SELECT id FROM messages WHERE thread_id = ?))`,
+      )
+      .bind(threadId, JSON.stringify(sorted.filter((m) => !m.labelIds.includes("DRAFT")).map((m) => m.id)), threadId),
     db
       .prepare(
         `INSERT INTO threads (id, subject, snippet, from_name, from_email, participants, last_message_at, message_count, label_ids, unread, starred, in_inbox, snoozed_until)

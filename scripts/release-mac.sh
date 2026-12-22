@@ -3,12 +3,20 @@
 # and uploads both with a one-item appcast to a GitHub release marked latest. Installed copies
 # read https://github.com/<repo>/releases/latest/download/appcast.xml and update themselves.
 #
-# Runs on merges to main (.github/workflows/mac-release.yml), or by hand with `npm run release`.
+# Runs on merges to main (.github/workflows/mac-release.yml), or by hand with `npm run release` on a
+# Mac whose keychain has the release certificate.
 # The Sparkle private key comes from SPARKLE_PRIVATE_KEY (CI) or the login keychain (your Mac).
 set -eu
 cd "$(dirname "$0")/.."
 
 app=$(sh scripts/build-mac.sh)
+
+# Everyone can download a release, and its signature holds the certificate it was signed with. An
+# Apple Development certificate has your name and email in it.
+if [ "$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=//p')" != "Tern for Mac" ]; then
+  echo "Not published: releases must be signed with the Tern for Mac certificate. See README, Updates." >&2
+  exit 1
+fi
 plist="$app/Contents/Info.plist"
 build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")
