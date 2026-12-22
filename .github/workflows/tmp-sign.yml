@@ -1,0 +1,17 @@
+name: Signing test (temporary)
+on:
+  push:
+    branches: [claude/project-thread-0n9q2n]
+    paths: [".github/tmp-sign/**", ".github/workflows/tmp-sign.yml"]
+permissions:
+  contents: read
+jobs:
+  keychain:
+    runs-on: macos-26
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: bash .github/tmp-sign/try.sh
