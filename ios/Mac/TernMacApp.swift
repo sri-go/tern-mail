@@ -7,6 +7,8 @@ struct TernMacApp: App {
     @State private var model = AppModel()
     @State private var ui = MacUI()
     @StateObject private var updater = MacUpdater()
+    /// Set while Settings is in front, where ⌘F searches it instead.
+    @FocusedValue(\.searchSettings) private var searchSettings
 
     var body: some Scene {
         WindowGroup("Tern", id: "main") {
@@ -31,6 +33,7 @@ struct TernMacApp: App {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater, ui: ui)
             }
+            CommandGroup(replacing: .appSettings) { SettingsButton() }
             CommandGroup(replacing: .newItem) {
                 Button("New Message") { ui.write(model: model) }
                     .keyboardShortcut("n")
@@ -40,9 +43,11 @@ struct TernMacApp: App {
                 Button("Get New Mail") { Task { await model.syncAndReload() } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(!model.signedIn)
-                Button("Search Mail") { ui.searchFocus += 1 }
+                Button(searchSettings == nil ? "Search Mail" : "Search Settings") {
+                    if let searchSettings { searchSettings() } else { ui.searchFocus += 1 }
+                }
                     .keyboardShortcut("f")
-                    .disabled(!model.signedIn || ui.paletteOpen)
+                    .disabled(searchSettings == nil && (!model.signedIn || ui.paletteOpen))
                 Divider()
                 Button("Review") { ui.choose("review", model: model) }
                     .keyboardShortcut("1")
@@ -62,11 +67,27 @@ struct TernMacApp: App {
             }
         }
 
-        Settings {
+        // A window of our own rather than a Settings scene, which can't go without its title bar.
+        Window("Settings", id: "settings") {
             MacSettingsView()
                 .environment(model)
         }
         .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .windowMinimizeBehavior(.disabled)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+    }
+}
+
+/// Tern → Settings…
+private struct SettingsButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Settings…") { openWindow(id: "settings") }
+            .keyboardShortcut(",")
     }
 }
 
@@ -74,7 +95,7 @@ struct MacRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -83,7 +104,7 @@ struct MacRootView: View {
                     .task {
                         await model.refreshAll()
                         await model.loadReview()
-                        if debugStartScreen() == "settings" { openSettings() }
+                        if debugStartScreen() == "settings" { openWindow(id: "settings") }
                         debugOpenThread(model, ui)
                         debugSendLater(model, ui)
                         await debugWorkOffline(model)

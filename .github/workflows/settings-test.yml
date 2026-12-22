@@ -1,0 +1,82 @@
+name: Settings test (temporary)
+
+# Checks each branch. Merges to main are left to Mac release and iOS build, which compile the same
+# code: a third Mac runner there would only hold up the branches waiting for one.
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["ios/**", ".github/workflows/settings-test.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: settings-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+      - name: Build the app (Debug, for screenshots)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Start this branch's Worker in demo mode, for the screenshots
+        run: |
+          npm ci
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply tern --local
+          nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
+      - name: Drive Settings
+        run: |
+          APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
+          codesign --force --sign - ios/build/Debug/Tern.app
+          mkdir -p shots
+          cat > keys.swift <<'S'
+          import CoreGraphics
+          import Foundation
+          let codes: [String: CGKeyCode] = ["a":0,"s":1,"d":2,"f":3,"w":13,"e":14,"r":15,"t":17,"o":31,"u":32,"i":34,"n":45,"k":40,",":43,"return":36,"esc":53,"down":125,"up":126]
+          for arg in CommandLine.arguments.dropFirst() {
+              let cmd = arg.hasPrefix("cmd-")
+              let key = cmd ? String(arg.dropFirst(4)) : arg
+              for down in [true, false] {
+                  let e = CGEvent(keyboardEventSource: nil, virtualKey: codes[key]!, keyDown: down)!
+                  if cmd { e.flags = .maskCommand }
+                  e.post(tap: .cghidEventTap)
+                  usleep(40000)
+              }
+              usleep(80000)
+          }
+          S
+          swiftc keys.swift -o keys
+          snap() { screencapture -x "shots/$1.png"; }
+          "$APP" -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO &
+          PID=$!
+          sleep 14
+          osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '$PID') to true' || true
+          sleep 1
+          ./keys cmd-, ; sleep 2; snap 1-opened
+          ./keys cmd-f u n d o; sleep 1; snap 2-typed
+          ./keys return; sleep 0.6; snap 3-found
+          sleep 3; snap 4-faded
+          ./keys esc s e n t; sleep 0.5; ./keys down return; sleep 0.6; snap 5-second-match
+          ./keys cmd-w; sleep 1; ./keys cmd-, ; sleep 1.5; snap 6-reopened
+          ./keys down; sleep 1; snap 7-arrow
+          ./keys cmd-f t o k e n return; sleep 0.6; snap 8-token
+          ./keys cmd-w; sleep 1; ./keys cmd-f d i n; sleep 1; snap 9-main-search
+          kill $PID
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          done
