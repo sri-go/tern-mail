@@ -33,7 +33,7 @@ private struct MacOpenThread: View {
                         .id(id)
                 }
                 // Room to scroll the end of an email, or the reply box, out from under a popped-out one.
-                .contentMargins(.bottom, ui.docked ? MacDockedComposer.size.height : 0, for: .scrollContent)
+                .contentMargins(.bottom, ui.docked ? ui.dockHeight : 0, for: .scrollContent)
                 .onChange(of: id) { scroller.scrollTo(id, anchor: .top) }
             }
             // One color behind the whole pane, the same white as light HTML mail.

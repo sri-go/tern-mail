@@ -49,6 +49,8 @@ final class MacUI {
     /// Whether you're typing in that card. ⌘Return is its Send only then, and otherwise that of the
     /// reply or draft behind it.
     var dockFocused = false
+    /// How much of the window's height the card covers, so what's behind it can keep clear.
+    var dockHeight: CGFloat = 0
     /// Bumped to put the cursor back in the card.
     private(set) var dockFocus = 0
     /// Whether the draft open in Review has changes that aren't saved yet.

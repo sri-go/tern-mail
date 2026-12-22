@@ -321,8 +321,6 @@ extension View {
 /// The email being written, as a card in the window's bottom right corner. The mail behind it works
 /// as ever, so its keys are only for when you're typing in it.
 struct MacDockedComposer: View {
-    static let size = CGSize(width: 580, height: 450)
-
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Environment(\.colorScheme) private var scheme
@@ -330,12 +328,14 @@ struct MacDockedComposer: View {
 
     var body: some View {
         GeometryReader { window in
+            // Half the window or so, to leave room to read and reply behind it.
+            let height = min(max(360, window.size.height * 0.5), 460)
             let shape = UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10)
             MacDraftForm(writer: writer, onEscape: close, takesFocus: true, docked: true, discarded: { ui.finishWriting(writer) },
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
                 .padding(.horizontal, 24)
                 .padding(.top, 18)
-                .frame(width: Self.size.width, height: min(Self.size.height, window.size.height - 40), alignment: .top)
+                .frame(width: 580, height: height, alignment: .top)
                 .background {
                     MacComposeColors.docked(scheme)
                         .clipShape(shape)
@@ -348,6 +348,7 @@ struct MacDockedComposer: View {
                 .onExitCommand(perform: close)
                 .macFileDrop(writer)
                 .task { await writer.start() }
+                .onChange(of: height, initial: true) { ui.dockHeight = height }
                 .padding(.trailing, 28)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }

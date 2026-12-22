@@ -112,6 +112,7 @@ struct MacDraftPane: View {
                 } actions: {
                     Button("Open It Here") { ui.resumeWriting() }
                 }
+                .padding(.bottom, ui.dockHeight)
             } else {
                 MacComposer(writer: writer)
                     .id(writer.id)

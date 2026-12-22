@@ -30,6 +30,13 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Start building the app to download (Release, Apple silicon and Intel)
+        # Runs alongside the screenshots, which mostly wait for the app to load.
+        run: |
+          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
+          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -37,33 +44,6 @@ jobs:
           npx wrangler d1 migrations apply tern --local
           nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-      - name: Screenshots
-        run: |
-          APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
-          # macOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
-          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
-          codesign --force --sign - ios/build/Debug/Tern.app
-          curl -s http://localhost:8787/auth/info
-          mkdir -p shots
-          shoot() {
-            # The saved sign-in from the last launch would bring up a keychain prompt over the app.
-            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
-            PID=$!
-            sleep 12
-            screencapture -x "shots/screen-$1.png" || true
-            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
-            sleep 1
-            kill $PID 2>/dev/null || true
-          }
-          shoot compose "-startTab compose -formatBarShown YES"
-          shoot popout "-startTab popout"
-          grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
-          ls -la shots
-          for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
-            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
-          done
       - name: TEMPORARY click test
         run: |
           cat > ax.swift <<'SWIFT'
@@ -106,30 +86,92 @@ jobs:
           ios/build/Debug/Tern.app/Contents/MacOS/Tern -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO 2> tern.log &
           sleep 14
           osascript -e 'tell application "System Events" to tell process "Tern" to set frontmost to true' || true
-          db() { npx wrangler d1 execute tern --local --command "SELECT id, status, thread_id, subject, body FROM drafts ORDER BY id" 2>&1 | grep -E '"(id|status|thread_id|subject|body)"' | cut -c1-200; echo ---$1; }
           POP='keystroke "p" using {command down, shift down}'
-          SEND='key code 36 using command down'
           ./ax 200 255; key 'keystroke "c"'; key 'keystroke "ana"'
           key 'key code 36'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'
-          key "$POP"; key 'keystroke " typed in the corner"'; snap 01-docked
-          ./ax 200 255; snap 02-clicked-list; key 'keystroke "j"'; snap 03-j
-          key 'keystroke "e"'; snap 04-done; key 'keystroke "z"'; snap 05-undone
-          key "$SEND"; snap 06-send-key-in-list; db list-key
-          key 'keystroke "r"'; sleep 1; key 'keystroke "Inline reply"'; snap 07-inline-reply
-          key "$SEND"; sleep 1; snap 08-inline-sent; db inline-sent
-          ./ax 700 520; key 'keystroke " again"'; ./ax 425 600; snap 09-card-typing
-          ./ax 910 283; sleep 1; ./ax 600 315; key 'keystroke "le"'; snap 10-cc-suggest
-          key 'key code 53'; snap 11-esc-once; key 'key code 53'; snap 12-esc-twice; db esc
-          ./ax 200 255; key 'keystroke "c"'; key "$POP"; key 'keystroke "leo"'; key 'key code 36'; key 'key code 48'; key 'keystroke "From the corner"'
-          key "$SEND"; snap 13-sent-from-subject; db corner-sent; key 'keystroke "z"'; snap 14-undo-send
-          key "$POP"; snap 15-docked-again; key 'keystroke "1" using command down'; snap 16-review; key 'keystroke "7" using command down'; snap 17-calendar
-          key 'keystroke "2" using command down'; key "$POP"; snap 18-back-full; key "$POP"; ./ax 965 283; snap 19-closed; db end
+          key "$POP"; ./ax 200 255; key 'keystroke "r"'; sleep 1; key 'keystroke "Inline reply"'; snap 01-inline-reply; key 'key code 53'
+          ./ax 200 460; sleep 2; snap 02-html-behind; ./ax 700 560; key 'keystroke " over html"'; snap 03-typed-over-html
+          ./ax 890 677; sleep 1; ./ax 910 372; sleep 1; snap 04-everything-open
+          key 'keystroke "1" using command down'; snap 05-review
           pkill -x Tern || true; sleep 1
           tail -30 tern.log
           for f in shots/click-*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
+      - name: Screenshots
+        run: |
+          APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
+          # macOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
+          codesign --force --sign - ios/build/Debug/Tern.app
+          curl -s http://localhost:8787/auth/info
+          mkdir -p shots
+          shoot() {
+            # The saved sign-in from the last launch would bring up a keychain prompt over the app.
+            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
+            PID=$!
+            sleep 12
+            screencapture -x "shots/screen-$1.png" || true
+            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            sleep 1
+            kill $PID 2>/dev/null || true
+          }
+          shoot inbox ""
+          shoot invoice "-startTab invoice"
+          shoot forward "-startTab forward"
+          shoot compose "-startTab compose -formatBarShown YES"
+          shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
+          shoot popout "-startTab popout -snapshotWidth 1512"
+          shoot popout-dark "-startTab popout -snapshotWidth 1512 -snapshotDark YES"
+          # After the forward, so its saved draft is there.
+          shoot review "-startTab review"
+          shoot scheduled "-startTab scheduled"
+          shoot undo "-startTab undo"
+          shoot inbox-dark "-snapshotDark YES"
+          shoot conversation "-startTab conversation"
+          shoot conversation-dark "-startTab conversation -snapshotDark YES"
+          shoot invite "-startTab invite"
+          shoot calendar "-startTab calendar -snapshotWidth 1512"
+          shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
+          shoot update "-demoUpdateReady YES"
+          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
+          source .github/demo-token.sh
+          offline() {
+            "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
+            PID=$!
+            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            sleep 1
+            kill $PID 2>/dev/null || true
+          }
+          offline before-offline ""
+          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
+          ! curl -s http://localhost:8787/auth/info
+          offline offline "-startTab offline"
+          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
+          offline back-online ""
+          node .github/check-offline.mjs "$TOKEN"
+          grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
+          grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
+          ls -la shots
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          done
+      - name: Finish the app to download
+        run: |
+          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
+          grep -E "error:|BUILD" release.log || true
+          grep -q "BUILD SUCCEEDED" release.log
+          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
+          ls -la Tern-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tern-mac
+          path: Tern-mac.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
