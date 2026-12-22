@@ -38,9 +38,10 @@ struct ReviewView: View {
             .overlay {
                 if model.waitingEmails.isEmpty && model.drafts.isEmpty && model.scheduled.isEmpty && model.agentActions.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
+                        // The empty list under it can still be pulled down.
+                        .allowsHitTesting(false)
                 }
             }
-            .refreshable { await model.loadReview() }
             .task { await model.loadReview() }
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)

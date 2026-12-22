@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// The one screen of the app. One glass slider along the bottom holds everything you move between:
-/// Review, the inbox and its splits, and your other sections. Pull the list down for search. Settings
+/// Review, the inbox and its splits, and your other sections. Pull the list down to search. Settings
 /// sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
     @State private var reviewing = false
     @State private var searching = false
+    /// The list is pulled down far enough that letting go opens search.
+    @State private var pulled = false
     @State private var query = ""
     @State private var showSettings = false
     @State private var showCalendar = false
@@ -21,7 +23,14 @@ struct MailView: View {
                     ReviewView()
                 } else {
                     ThreadList(threads: model.threads, swipeable: true, picking: picking)
-                        .refreshable { await model.syncAndReload() }
+                }
+            }
+            .pullToSearch(ready: $pulled, enabled: !picking.on) {
+                searching = true
+                // A pull is also how you'd ask for new mail, so it's there when the search is done.
+                Task {
+                    await model.syncAndReload()
+                    await model.loadReview()
                 }
             }
             .opacity(searching ? 0 : 1)
@@ -30,8 +39,8 @@ struct MailView: View {
                 // Over the list, which keeps its place for when the search is done.
                 if searching { SearchResults(query: query) }
             }
-            // In the title's drawer: it goes away as the list scrolls, and a pull down brings it back.
-            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail")
+            // In the title's drawer: it goes away as the list scrolls, and comes back at the top.
+            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: pulled ? "Release to search" : "Search mail")
             .navigationTitle(picking.on ? picking.title : reviewing ? "Review" : model.mailboxTitle)
             .toolbarTitleMenu {
                 if picking.on {
@@ -240,6 +249,8 @@ struct ThreadList: View {
                 LoadProblem(problem: problem) { Task { await model.refreshAll() } }
             } else if threads.isEmpty && !model.loading {
                 ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(model.mailboxTitle) right now."))
+                    // The empty list under it can still be pulled down.
+                    .allowsHitTesting(false)
             } else if threads.isEmpty {
                 LoadingIndicator()
             }
