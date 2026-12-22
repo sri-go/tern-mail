@@ -170,6 +170,10 @@ private struct PullToSearch: ViewModifier {
                 if now == .idle { fromTop = false }
                 show(past)
             }
+            // Turned to another page in the middle of a pull.
+            .onDisappear {
+                if touched || fromTop { show(0) }
+            }
             .sensoryFeedback(.impact(weight: .light), trigger: pull.ready) { $1 }
             // VoiceOver has no bar to find, and can't pull.
             .accessibilityAction(named: "Search") { search() }

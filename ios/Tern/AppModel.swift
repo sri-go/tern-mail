@@ -315,9 +315,9 @@ final class AppModel {
     }
 
     /// Opens one of the inbox's tabs, from another mailbox too.
-    func select(split id: String) async {
+    func select(split id: String, skimming: Bool = false) async {
         guard id != activeSplit || !splitsOn else { return }
-        await open {
+        await open(skimming: skimming) {
             split = id
             mailbox = "inbox"
         }
@@ -325,7 +325,7 @@ final class AppModel {
 
     /// Moves to another list, showing it as last seen while the fresh one loads. The whole list
     /// swaps in one step: rows sliding from one list's mail into another's reads as noise.
-    private func open(_ move: () -> Void) async {
+    private func open(skimming: Bool, _ move: () -> Void) async {
         move()
         let box = listMailbox
         // One that was empty may have mail by now, so it says it's loading rather than that there's none.
@@ -333,6 +333,10 @@ final class AppModel {
         opening = cached == nil ? box : nil
         noteLoad(ok: true)
         setThreads(shown(cached ?? [], in: box), animation: nil)
+        if skimming {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard listMailbox == box else { return }
+        }
         await reloadThreads(animated: cached != nil)
         if opening == box { opening = nil }
     }
@@ -355,9 +359,9 @@ final class AppModel {
         await refreshAll()
     }
 
-    func select(mailbox id: String) async {
+    func select(mailbox id: String, skimming: Bool = false) async {
         guard id != mailbox else { return }
-        await open {
+        await open(skimming: skimming) {
             // Back to the inbox: not to a split that has emptied since.
             if id == "inbox", splits.first(where: { $0.id == split })?.count == 0 { split = "" }
             mailbox = id
