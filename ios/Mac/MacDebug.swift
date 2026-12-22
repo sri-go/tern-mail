@@ -30,6 +30,13 @@ func macSnapshotIfAsked() async {
 /// with some of everything in it, and `-startTab calendar` the calendar with an event picked.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+        var v = event.window?.contentView?.superview?.hitTest(event.locationInWindow)
+        var chain: [String] = []
+        while let x = v, chain.count < 14 { chain.append("\(type(of: x)) \(x.convert(x.bounds, to: nil))"); v = x.superview }
+        NSLog("TERNDBG click %@ type %d chain %@", "\(event.locationInWindow)", Int(event.type.rawValue), chain.joined(separator: "\n   < "))
+        return event
+    }
     guard let screen = debugStartScreen() else { return }
     if screen == "conversation" { ui.selectedThread = "demo-project" }
     if screen == "compose" { debugCompose(model) { ui.compose = $0 } }

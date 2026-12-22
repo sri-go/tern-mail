@@ -30,13 +30,6 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
-      - name: Start building the app to download (Release, Apple silicon and Intel)
-        # Runs alongside the screenshots, which mostly wait for the app to load.
-        run: |
-          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
-          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -79,49 +72,25 @@ jobs:
           snap() { sleep 2; screencapture -x "shots/click-$1.png"; }
           key() { osascript -e "tell application \"System Events\" to $1" || true; sleep 0.6; }
           security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO
+          ios/build/Debug/Tern.app/Contents/MacOS/Tern -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO 2> tern.log &
           sleep 14
           osascript -e 'tell application "System Events" to tell process "Tern"' -e 'set frontmost to true' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {1200, 700}' -e 'end tell' || true
           ./pointer 200 255; snap 00-start
           key 'keystroke "c"'; key 'keystroke "ana"'; snap 01-to
           key 'key code 36'; key 'key code 48'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'; snap 02-typed
           ./pointer 200 315; snap 03-clicked-email
-          ./pointer 200 150; sleep 1; key 'keystroke " again"'; snap 04-back
-          ./pointer 200 225; sleep 1; key 'keystroke "j"'; snap 05-j
-          ./pointer 200 150; sleep 1; key 'key code 36 using command down'; snap 06-sent
-          key 'keystroke "z"'; snap 07-undo
-          key 'key code 53'; snap 08-esc
-          key 'keystroke "c"'; sleep 1; ./pointer 200 315; snap 09-empty-gone
-          key 'keystroke "r"'; sleep 1; key 'keystroke "Sure"'; snap 10-reply
-          osascript -e 'tell application "System Events" to tell process "Tern"' -e 'repeat with b in (entire contents of window 1)' -e 'try' -e 'if role of b is "AXButton" and (description of b is "Open in full" or title of b is "Open in full") then' -e 'click b' -e 'exit repeat' -e 'end if' -e 'end try' -e 'end repeat' -e 'end tell' || true
-          snap 11-reply-full
-          key 'keystroke "1" using command down'; snap 12-review
-          key 'keystroke "n" using command down'; key 'keystroke "leo"'; snap 13-new-in-review
-          key 'keystroke "7" using command down'; snap 14-calendar
-          key 'keystroke "2" using command down'; snap 15-inbox
+          ./pointer 200 150; snap 04a-back
+          ./pointer 150 135; snap 04b-back
+          ./pointer 33 135; snap 04c-back
+          key 'keystroke " again"'; snap 04d-typed
           pkill -x Tern || true; sleep 1
-          shoot forward "-startTab forward"
-          shoot compose "-startTab compose"
-          shoot compose-dark "-startTab compose -snapshotDark YES"
-          shoot review "-startTab review"
-          shoot undo "-startTab undo"
+          grep -A16 TERNDBG tern.log || true
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
-      - name: Finish the app to download
-        run: |
-          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
-          grep -E "error:|BUILD" release.log || true
-          grep -q "BUILD SUCCEEDED" release.log
-          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
-          ls -la Tern-mac.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tern-mac
-          path: Tern-mac.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
