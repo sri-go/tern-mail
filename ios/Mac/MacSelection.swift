@@ -141,20 +141,12 @@ extension MacUI {
 
     // ---------- acting on them ----------
 
-    /// Done for all that are in the inbox; if none are, back to the inbox with them.
-    func done(_ threads: [ThreadSummary], model: AppModel) {
-        let inbox = threads.filter(\.inInbox)
-        act({ _ in inbox.isEmpty ? .unarchive : .archive }, on: inbox.isEmpty ? threads : inbox, model: model)
-    }
+    func done(_ threads: [ThreadSummary], model: AppModel) { act(threads.doneChange, model: model) }
+    func toggleStar(_ threads: [ThreadSummary], model: AppModel) { act(threads.starChange, model: model) }
+    func toggleRead(_ threads: [ThreadSummary], model: AppModel) { act(threads.readChange, model: model) }
 
-    func toggleStar(_ threads: [ThreadSummary], model: AppModel) {
-        let plain = threads.filter { !$0.starred }
-        act({ _ in plain.isEmpty ? .unstar : .star }, on: plain.isEmpty ? threads : plain, model: model)
-    }
-
-    func toggleRead(_ threads: [ThreadSummary], model: AppModel) {
-        let unread = threads.filter(\.unread)
-        act({ _ in unread.isEmpty ? .unread : .read }, on: unread.isEmpty ? threads : unread, model: model)
+    private func act(_ change: ThreadChange, model: AppModel) {
+        act({ _ in change.action }, on: change.threads, model: model)
     }
 }
 
