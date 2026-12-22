@@ -140,7 +140,8 @@ describe("GET /api/calendar", () => {
     expect(reply.status).toBe("connected");
     const dinner = reply.events.find((e) => e.title === "Dinner with Maya")!;
     expect(new Date(dinner.start!).toISOString()).toBe("2026-12-25T00:30:00.000Z"); // Thursday 7:30 PM in New York
-    expect(reply.events.find((e) => e.startDate)).toMatchObject({ startDate: "2026-12-26", endDate: "2026-12-27" });
+    expect(reply.events.find((e) => e.title === "Farmers' market")).toMatchObject({ startDate: "2026-12-26", endDate: "2026-12-27" });
+    expect(reply.events.find((e) => e.title === "Stay at Harbor Hotel")).toMatchObject({ startDate: "2026-12-22", endDate: "2026-12-25" });
   });
 
   it("refuses a range that isn't one, or is too long", async () => {

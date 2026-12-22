@@ -384,6 +384,11 @@ final class AppModel {
         if calendar.ready { await refreshCalendar() }
     }
 
+    /// Loads the month on show beside the week, once it's leafed to.
+    func fillCalendarMonth() async {
+        await guarded { try await calendar.fillMonth(api) }
+    }
+
     /// Keeps the week on screen current for as long as it's showing.
     func followCalendar() async {
         while !Task.isCancelled, signedIn {

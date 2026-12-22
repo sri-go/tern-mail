@@ -121,7 +121,13 @@ nonisolated struct CalendarEvent: Codable, Identifiable, Hashable {
 
     /// "2:00 – 3:00 PM", for rows that sit under their day.
     var time: String {
-        isBanner ? "All day" : (from..<to).formatted(.interval.hour().minute())
+        guard isBanner else { return (from..<to).formatted(.interval.hour().minute()) }
+        return lastDay > Calendar.current.startOfDay(for: from) ? "Until \(lastDay.formatted(.dateTime.weekday(.abbreviated)))" : "All day"
+    }
+
+    /// The last day any of it falls on, as that day's midnight.
+    var lastDay: Date {
+        Calendar.current.startOfDay(for: to > from ? to.addingTimeInterval(-1) : from)
     }
 }
 
@@ -172,6 +178,44 @@ nonisolated struct PlacedEvent: Identifiable {
     }
 }
 
+/// An all-day event's place above a week: one bar across the days it lasts, on the first row with room.
+nonisolated struct PlacedBanner: Identifiable {
+    let event: CalendarEvent
+    /// Days into the week, both included.
+    let first: Int
+    let last: Int
+    let row: Int
+    /// Whether it began before this week, or goes on after it.
+    let fromBefore: Bool
+    let goesOn: Bool
+
+    var id: String { event.id }
+
+    static func place(_ events: [CalendarEvent], on days: [Date]) -> [PlacedBanner] {
+        let spans = events.compactMap { event -> (event: CalendarEvent, first: Int, last: Int)? in
+            guard let first = days.firstIndex(where: event.isOn), let last = days.lastIndex(where: event.isOn) else { return nil }
+            return (event, first, last)
+        }
+        /// The last day taken in each row.
+        var taken: [Int] = []
+        return spans.sorted { $0.first != $1.first ? $0.first < $1.first : $0.last > $1.last }.map { span in
+            let row = taken.firstIndex { $0 < span.first } ?? taken.count
+            if row == taken.count { taken.append(span.last) } else { taken[row] = span.last }
+            return PlacedBanner(
+                event: span.event, first: span.first, last: span.last, row: row,
+                fromBefore: span.event.from < days[span.first], goesOn: span.event.lastDay > days[span.last]
+            )
+        }
+    }
+}
+
+/// A day and what's on it, for the list beside the week.
+nonisolated struct DayAgenda: Identifiable {
+    let day: Date
+    let events: [CalendarEvent]
+    var id: Date { day }
+}
+
 @Observable
 final class CalendarStore {
     enum Status: Equatable {
@@ -194,18 +238,31 @@ final class CalendarStore {
     /// Why the last refresh failed, until one works.
     private(set) var problem: String?
     /// The day picked. The week around it is the one on screen.
-    var day = Calendar.current.startOfDay(for: .now)
+    private(set) var day = Calendar.current.startOfDay(for: .now)
+    /// The first of the month on show beside the week. It follows the day picked, and can be leafed
+    /// through on its own.
+    private(set) var month = CalendarStore.month(of: .now)
     /// The event picked, by id.
     var selected: String?
     /// Each week's events by when the week starts, kept while the app is open so going back is instant.
     private var weeks: [Date: [CalendarEvent]] = [:]
+    /// The month being loaded, so it's asked for once.
+    @ObservationIgnored private var filling: Date?
     /// Counts sign-outs, so an answer to the last account's request is dropped.
     @ObservationIgnored private var generation = 0
 
     var week: Date { Self.week(of: day) }
     var days: [Date] { Self.days(of: week) }
 
+    static func month(of day: Date) -> Date { Calendar.current.dateInterval(of: .month, for: day)?.start ?? day }
+    /// The six weeks that hold the month on show, by when each starts.
+    var monthWeeks: [Date] {
+        let first = Self.week(of: month)
+        return (0..<6).compactMap { Calendar.current.date(byAdding: .day, value: 7 * $0, to: first) }
+    }
+
     static func week(of day: Date) -> Date { Calendar.current.dateInterval(of: .weekOfYear, for: day)?.start ?? day }
+    /// Seven days from the one given.
     static func days(of week: Date) -> [Date] {
         (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: week) }
     }
@@ -216,16 +273,33 @@ final class CalendarStore {
         (weeks[Self.week(of: day)] ?? []).filter { $0.isOn(day) }
     }
 
+    /// Whether to mark the day in the month.
+    func isBusy(_ day: Date) -> Bool { events(on: day).contains { !$0.declined } }
+
+    /// The day picked and the days after it that have something, a week ahead.
+    var comingUp: [DayAgenda] { agenda(for: Self.days(of: day)) }
+    /// The same for the week on screen, from its first day.
+    var weekAgenda: [DayAgenda] { agenda(for: days) }
+
+    /// Days with nothing are left out, but for the one picked. A stay of several days is listed
+    /// once, on the first of them.
+    private func agenda(for days: [Date]) -> [DayAgenda] {
+        days.compactMap { next in
+            let events = events(on: next).filter { next == days.first || $0.from >= next }
+            return events.isEmpty && next != day ? nil : DayAgenda(day: next, events: events)
+        }
+    }
+
     var selectedEvent: CalendarEvent? {
         selected.flatMap { id in weeks[week]?.first { $0.id == id } }
     }
 
-    /// "December 20 – 26", with the year when it isn't this one.
-    var weekTitle: String {
-        guard let last = days.last, last > week else { return "" }
-        let style = Date.IntervalFormatStyle().month(.wide).day()
-        let thisYear = Calendar.current.isDate(last, equalTo: .now, toGranularity: .year)
-        return (week..<last).formatted(thisYear ? style : style.year())
+    /// "December", or "Dec – Jan" for a week that's in both, and the year.
+    var monthTitle: (month: String, year: String) {
+        let last = days.last ?? week
+        let year = last.formatted(.dateTime.year())
+        if Calendar.current.isDate(week, equalTo: last, toGranularity: .month) { return (week.formatted(.dateTime.month(.wide)), year) }
+        return ("\(week.formatted(.dateTime.month(.abbreviated))) – \(last.formatted(.dateTime.month(.abbreviated)))", year)
     }
 
     /// Which way the last move between weeks went, for the side the new one comes in from.
@@ -234,14 +308,29 @@ final class CalendarStore {
     func pick(_ date: Date) {
         movedBack = date < day
         day = Calendar.current.startOfDay(for: date)
+        month = Self.month(of: day)
         selected = nil
+    }
+
+    func leaf(months count: Int) {
+        month = Calendar.current.date(byAdding: .month, value: count, to: month) ?? month
     }
 
     func move(weeks count: Int) {
         pick(Calendar.current.date(byAdding: .day, value: 7 * count, to: day) ?? day)
     }
 
-    /// Loads the week on screen, then the ones either side if they aren't here yet.
+    /// Loads the month on show, if any week of it isn't here yet.
+    func fillMonth(_ api: API) async throws {
+        let wanted = monthWeeks
+        guard status == .connected, filling != month, wanted.contains(where: { weeks[$0] == nil }), let first = wanted.first else { return }
+        filling = month
+        defer { filling = nil }
+        try await load(first, weeks: wanted.count, api)
+    }
+
+    /// Loads the week on screen, then the month around it and the weeks either side if they aren't
+    /// here yet.
     func refresh(_ api: API) async throws {
         let week = self.week
         do {
@@ -254,21 +343,27 @@ final class CalendarStore {
             throw error
         }
         guard status == .connected else { return }
+        try? await fillMonth(api)
         for step in [7, -7] {
             guard !Task.isCancelled, let near = Calendar.current.date(byAdding: .day, value: step, to: week), weeks[near] == nil else { continue }
             try? await load(near, api)
         }
     }
 
-    private func load(_ start: Date, _ api: API) async throws {
+    private func load(_ start: Date, weeks count: Int = 1, _ api: API) async throws {
         let asked = generation
-        let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86_400)
+        let end = Calendar.current.date(byAdding: .day, value: 7 * count, to: start) ?? start.addingTimeInterval(Double(7 * count) * 86_400)
         let reply = try await api.calendar(from: start, to: end)
         guard asked == generation else { return }
         switch reply.status {
         case "connected":
             if status != .connected { status = .connected }
-            if weeks[start] != reply.events { weeks[start] = reply.events }
+            for i in 0..<count {
+                guard let week = Calendar.current.date(byAdding: .day, value: 7 * i, to: start) else { continue }
+                let days = Self.days(of: week)
+                let events = count == 1 ? reply.events : reply.events.filter { event in days.contains(where: event.isOn) }
+                if weeks[week] != events { weeks[week] = events }
+            }
             if start == week { unavailable = reply.unavailable }
             canAnswer = reply.canAnswer ?? false
         case "api_off":
