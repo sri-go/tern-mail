@@ -88,6 +88,8 @@ struct MacDraftForm: View {
     let onEscape: (() -> Void)?
     /// Whether it opens ready to type: in To, or in the text when it already says who it's to.
     var takesFocus = false
+    /// Whether it takes all the height there is, as in a window of its own, rather than as much as the text needs.
+    var fills = false
     /// Said beside Send.
     var note: String?
     let discarded: () -> Void
@@ -103,7 +105,7 @@ struct MacDraftForm: View {
             RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty)
                 .padding(.bottom, 18)
                 .zIndex(1)
-            RoomyText(roomy: 250, spacing: 14) {
+            RoomyText(roomy: fills ? .infinity : 250, spacing: 14) {
                 RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: onEscape, hugs: true)
                     .overlay(alignment: .topLeading) {
                         if writer.fields.body.isEmpty {
@@ -237,7 +239,7 @@ private struct RoomyText: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let heights = heights(proposal, subviews)
         let used = heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1))
-        return CGSize(width: proposal.width ?? 0, height: max(used, min(roomy, proposal.height ?? roomy)))
+        return CGSize(width: proposal.width ?? 0, height: max(used, min(roomy, proposal.height ?? used)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -301,7 +303,7 @@ struct MacComposeWindow: View {
 
     var body: some View {
         if let writer = ui.windows.first(where: { $0.id == writerId }) {
-            MacDraftForm(writer: writer, onEscape: { close(writer) }, takesFocus: true, discarded: { ui.finishWriting(writer) },
+            MacDraftForm(writer: writer, onEscape: { close(writer) }, takesFocus: true, fills: true, discarded: { ui.finishWriting(writer) },
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
                 .padding(.horizontal, 24)
                 .padding(.top, 14)
