@@ -192,10 +192,6 @@ final class MacUI {
         Task.immediate { await model.perform(action, on: t) }
     }
 
-    func done(_ t: ThreadSummary, model: AppModel) {
-        act(t.inInbox ? .archive : .unarchive, on: t, model: model)
-    }
-
     func toggleStar(_ t: ThreadSummary, model: AppModel) {
         act(t.starred ? .unstar : .star, on: t, model: model)
     }

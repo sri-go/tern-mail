@@ -238,7 +238,7 @@ struct MacCommandPalette: View {
         if let t = thread {
             list += [
                 MacCommand(id: "done", group: "This thread", title: t.inInbox ? "Done" : "Move to Inbox", shortcut: "E", icon: t.inInbox ? "checkmark" : "tray.and.arrow.down", keywords: ["archive", "mark done"]) {
-                    ui.done(t, model: model)
+                    ui.done(ui.targets(t, model: model), model: model)
                 },
                 MacCommand(id: "star", group: "This thread", title: t.starred ? "Unstar" : "Star", shortcut: "S", icon: t.starred ? "star.slash" : "star") {
                     ui.toggleStar(t, model: model)

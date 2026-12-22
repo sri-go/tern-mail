@@ -48,7 +48,8 @@ private struct DoneButton: View {
         let thread = ui.openSummary(model: model)
         let away = thread?.inInbox == false
         Button {
-            if let thread { ui.done(thread, model: model) }
+            // A folded stack goes as a whole, as with E, or its row would stay in the list.
+            if let thread { ui.done(ui.targets(thread, model: model), model: model) }
         } label: {
             Label(away ? "Move to Inbox" : "Done", systemImage: away ? "tray.and.arrow.down" : "checkmark")
         }
