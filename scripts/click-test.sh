@@ -8,32 +8,60 @@ mark() { echo "== $1" | tee -a worker-$N.log; }
 key() { osascript -e "tell application \"System Events\" to $1" || true; sleep 0.8; }
 focus() { osascript -e 'tell application "System Events" to tell process "Tern" to get role of (value of attribute "AXFocusedUIElement")' 2>&1 | sed "s/^/   focus: /" | tee -a worker-$N.log; }
 snap() { sleep 1; screencapture -x "shots/$N-$1.png"; }
-button() { osascript -e 'tell application "System Events" to tell process "Tern"' -e 'set out to ""' -e 'repeat with b in (entire contents of toolbar 1 of window 1)' -e 'try' -e 'set out to out & (role of b) & "|" & (description of b) & "|" & (help of b) & linefeed' -e "if (help of b) contains \"$1\" then" -e 'set {x, y} to position of b' -e 'set {w, h} to size of b' -e 'return "AT " & (round (x + w / 2)) & " " & (round (y + h / 2))' -e 'end if' -e 'end try' -e 'end repeat' -e 'return out' -e 'end tell' > at.txt 2>&1; cat at.txt; if grep -q ^AT at.txt; then ./pointer $(sed 's/AT //' at.txt); fi; sleep 1; }
-security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-open -n "$APP" --args -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO
-sleep 14
-osascript -e 'tell application "System Events" to tell process "Tern"' -e 'set frontmost to true' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {1200, 700}' -e 'end tell' || true
-sleep 1; snap 00-start; focus
-mark "j to the HTML invoice, click in it, E: expect archive demo-invoice"
-key 'keystroke "j"'; sleep 1; ./pointer 700 330; sleep 1; focus; snap 01-clicked; key 'keystroke "e"'; focus; snap 02-e
-mark "down arrow, click in CI, E: expect archive demo-ci"
-key 'key code 125'; sleep 1; ./pointer 700 330; sleep 1; focus; key 'keystroke "e"'; focus; snap 03-e
-mark "click in the stack, Done button: expect archive demo-newsletter and demo-flight"
-./pointer 700 330; sleep 1; focus; snap 04-stack; button "Mark done"; focus; snap 05-done
-mark "click in the conversation, j then k, then r and type: expect no archive"
-./pointer 700 400; sleep 1; focus; key 'keystroke "j"'; snap 06-j; key 'keystroke "k"'; ./pointer 700 400; sleep 1; key 'keystroke "r"'; sleep 1; key 'keystroke "see me"'; focus; snap 07-reply; key 'key code 53'; focus
-mark "copy still works: select a word in HTML mail and copy"
-./pointer 700 400 2; sleep 1; echo none | pbcopy; key 'keystroke "a" using command down'; key 'keystroke "c" using command down'; pbpaste | head -5; echo; snap 08-copy
-mark "plain-text dinner: click its text, E: expect archive demo-dinner"
-./pointer 200 235; sleep 1; snap 09-top; ./pointer 470 268; sleep 1; focus; snap 10-plain; key 'keystroke "e"'; focus; snap 11-e
-mark "C after a click in an email: expect the composer, then type cc in it"
-./pointer 200 235; sleep 1; ./pointer 700 300; sleep 1; focus; key 'keystroke "c"'; sleep 1; focus; key 'keystroke "cc"'; snap 12-c-email
-mark "C from the list, Review, and the calendar after clicking its side"
-./pointer 200 310; sleep 1; key 'keystroke "c"'; sleep 1; focus; snap 13-c-list
-./pointer 200 310; sleep 1; key 'keystroke "1" using command down'; ./pointer 200 180; sleep 1; focus; key 'keystroke "c"'; sleep 1; focus; snap 14-c-review
-key 'keystroke "7" using command down'; sleep 1; ./pointer 200 600; focus; key 'keystroke "c"'; sleep 1; focus; snap 15-c-calendar
-key 'keystroke "2" using command down'; sleep 1; ./pointer 200 310; sleep 1
-mark "typing e in search: expect no archive"
-key 'keystroke "f" using command down'; focus; key 'keystroke "eee"'; snap 16-search
-pkill -x Tern || true; kill $WP; sleep 2
-echo "######## $N"; grep -E "^==|focus|POST.*(act|undo)|/actions" worker-$N.log
+DB() { ls .wrangler/state/v3/d1/miniflare-D1DatabaseObject/*.sqlite | grep -v metadata | head -1; }
+LAST=0
+db() { sleep 0.7; sqlite3 -readonly "$(DB)" "select '   db: '||id||' '||kind||' '||coalesce(thread_id,'')||' '||(undone_at is not null) from actions where id>$LAST order by id desc limit 6"; LAST=$(sqlite3 -readonly "$(DB)" "select coalesce(max(id),0) from actions"); }
+undone() { sleep 1; sqlite3 -readonly "$(DB)" "select '   undone: '||kind||' '||thread_id from actions where undone_at is not null order by undone_at desc limit 1"; }
+sheets() { osascript -e 'tell application "System Events" to tell process "Tern" to get "   sheets: " & (count of sheets of window 1) & " title: " & (name of window 1)' 2>&1; }
+start() {
+  pkill -x Tern || true; sleep 1
+  security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+  open -n "$APP" --args -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO "$@"
+  sleep 14
+  osascript -e 'tell application "System Events" to tell process "Tern"' -e 'set frontmost to true' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {1200, 700}' -e 'end tell' >/dev/null || true
+  sleep 1
+}
+esc() { key 'key code 53'; }
+start
+mark "stack: Done button, expect 2 archives, then Z"
+./pointer 200 474; sleep 1; ./pointer 520 262; db >/dev/null; focus; snap stack; ./pointer 473 58; db; snap stack-done
+key 'keystroke "z"'; undone
+if [ "$N" = old ]; then
+  mark "Z in Review after Done"
+  ./pointer 200 223; sleep 1; key 'keystroke "e"'; key 'keystroke "1" using command down'; key 'keystroke "z"'; undone; snap review-z
+else
+  mark "stack: Star button (expect 2), then S (expect 2), Return opens it, Esc folds it"
+  ./pointer 200 474; sleep 1; ./pointer 507 58; db; ./pointer 520 262; key 'keystroke "s"'; db
+  ./pointer 520 262; key 'key code 36'; snap stack-open; ./pointer 520 262; esc; snap stack-folded
+  for from in list html plain; do
+    row=223; at="520 262"; if [ $from = plain ]; then row=139; at="479 233"; fi
+    pick() { ./pointer 200 $row; sleep 0.8; if [ $from != list ]; then ./pointer $at; sleep 0.5; fi; }
+    echo "######## from $from"; pick; focus; snap $from-start; db >/dev/null
+    for k in s s u u; do pick; key "keystroke \"$k\""; echo "-- $k"; db; done
+    pick; key 'keystroke "h"'; echo "-- h"; sheets; esc
+    for k in r a; do pick; key "keystroke \"$k\""; echo "-- $k"; focus; snap $from-$k; esc; done
+    pick; key 'key code 36'; echo "-- return"; focus; esc
+    pick; key 'keystroke "f"'; sleep 1; echo "-- f"; focus; snap $from-f; esc
+    pick; key 'keystroke "x"'; echo "-- x"; focus; snap $from-x; esc
+    pick; key 'keystroke "J"'; echo "-- J"; snap $from-shift-j; key 'keystroke "K"'; esc
+    pick; key 'keystroke "j"'; snap $from-j; pick; key 'key code 125'; snap $from-down
+    ./pointer $at; key 'keystroke "k"'; snap $from-k; pick; key 'keystroke "j"'; ./pointer $at; key 'key code 126'; snap $from-up
+    db >/dev/null; pick; key 'keystroke "e"'; echo "-- e"; db; key 'keystroke "z"'; echo "-- z"; undone
+  done
+  from=html; row=223; at="520 262"
+  echo "######## modifiers, from inside an email"
+  for k in 1 2 3 4 5 6 7; do key 'keystroke "2" using command down'; pick; key "keystroke \"$k\" using command down"; echo "-- cmd $k"; sheets; done
+  key 'keystroke "2" using command down'
+  pick; key 'keystroke "k" using command down'; focus; key 'keystroke "go to"'; snap cmd-k; esc; echo "-- after cmd k"; focus
+  pick; key 'keystroke "b" using command down'; snap cmd-b; key 'keystroke "b" using command down'
+  pick; key 'keystroke "n" using command down'; echo "-- cmd n"; focus; esc
+  pick; key 'keystroke "n" using {command down, shift down}'; snap cmd-shift-n
+  ./pointer 200 223; key 'keystroke "a" using command down'; snap cmd-a; esc; esc
+  mark "Z in Review after Done, C in the reply box types"
+  db >/dev/null; pick; key 'keystroke "e"'; db; key 'keystroke "1" using command down'; key 'keystroke "z"'; undone; snap review-z
+  key 'keystroke "2" using command down'; pick; key 'keystroke "r"'; sleep 1; key 'keystroke "cezt"'; snap reply-types; db
+  mark "calendar, after a click in the event's details"
+  start -startTab calendar
+  snap cal-0; ./pointer 60 619; focus; key 'key code 124'; snap cal-right; ./pointer 60 619; key 'keystroke "t"'; snap cal-t
+fi
+pkill -x Tern || true; kill $WP; sleep 1

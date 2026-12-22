@@ -47,7 +47,7 @@ jobs:
           npm ci
           cp .dev.vars.example .dev.vars
           # HTML mail, but for the first and third, and a stack of two.
-          perl -0pi -e 's/bodyHtml: ""/bodyHtml: ["demo-dinner", "demo-recruiter"].includes(t.id) ? "" : `<p>\$\{m.body\}<\/p><p>More text here.<\/p><p>And more.<\/p>`/; s/trips\@skyway.example/news\@fastweb.example/' src/worker/demo.ts
+          perl -0pi -e 's/bodyHtml: ""/bodyHtml: ["demo-dinner", "demo-recruiter"].includes(t.id) ? "" : `<p>\$\{m.body\}<\/p><p>More text here.<\/p><p>And more.<\/p>`/; s/trips\@skyway.example/news\@fastweb.example/; s/ago: 9 \* H/ago: 7 * H/' src/worker/demo.ts
           git diff --stat; git diff src/worker/demo.ts
           cat > pointer.swift <<'SWIFT'
           import CoreGraphics
@@ -69,7 +69,7 @@ jobs:
           swiftc pointer.swift -o pointer
           bash scripts/click-test.sh old old/Tern.app || true
           bash scripts/click-test.sh new new/Tern.app || true
-          for f in shots/*.png; do sips -s format jpeg -s formatOptions 45 -Z 1100 "$f" --out "${f%.png}.jpg" >/dev/null; done
+          for f in shots/*.png; do sips -s format jpeg -s formatOptions 45 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null; done
           for f in shots/*.jpg; do echo "SHOT-BEGIN $(basename "${f%.jpg}")"; base64 -i "$f" | tr -d '\n'; echo; echo "SHOT-END"; done
       - uses: actions/upload-artifact@v4
         if: always()
