@@ -201,6 +201,8 @@ Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every m
 
 Anyone can download a release, so releases are signed with a certificate of their own, named "Tern for Mac". An Apple Development certificate would put your name and email in every download, and `scripts/release-mac.sh` refuses to publish an app signed with one. macOS warns that the app isn't notarized if you download it in a browser. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
 
+That certificate isn't from Apple, so macOS lets only the exact build that saved a keychain item read it, and would ask for your keychain password after every update. A small program inside the app, `ios/MacKeychain/tern-keychain`, saves and reads your sign-in instead. It answers only to an app with the release signature. The built file is in the repository because every release has to carry the same one: don't rebuild it unless you have to (`scripts/build-mac-keychain.sh`), as that signs everyone out.
+
 One-time setup for the workflow. Run these yourself, so the secrets never pass through anyone else:
 
 1. Make the Sparkle key once: `ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account tern-mail` (after any Mac build). It keeps the private key in your login keychain; put a copy in 1Password, because losing it means no more updates for installed copies.
