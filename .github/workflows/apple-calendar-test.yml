@@ -1,0 +1,42 @@
+name: Apple Calendar test (temporary)
+on:
+  push:
+    branches: [claude/project-thread-w70ixc]
+    paths: [".github/workflows/apple-calendar-test.yml"]
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$XC"
+          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > build.log 2>&1 || { grep error: build.log | sort -u; exit 1; }
+          npm ci >/dev/null 2>&1; cp .dev.vars.example .dev.vars; npx wrangler d1 migrations apply tern --local >/dev/null
+          nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
+          codesign --force --sign - ios/build/Debug/Tern.app
+      - name: Test
+        run: |
+          mkdir -p shots; APP="$PWD/ios/build/Debug/Tern.app"
+          go() { security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+            open -n -F "$APP" --stdout "$PWD/$1.txt" --stderr "$PWD/$1.err" --args -serverURL http://localhost:8787 -demoSignIn YES $2; }
+          stop() { pkill -x Tern || true; sleep 2; }
+          go ask "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"; sleep 14
+          screencapture -x shots/1-prompt.png
+          osascript -e 'tell application "System Events" to get {name, role description} of every UI element of window 1 of process "UserNotificationCenter"' || true
+          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' || \
+          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click last button of window 1' || true
+          sleep 14; screencapture -x shots/2-answered.png; cat ask.txt; tail -5 ask.err; stop
+          go again "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"; sleep 14; screencapture -x shots/3-again.png; cat again.txt; stop
+          go choose "-startTab calendars -appleCalendar YES"; sleep 14; screencapture -x shots/4-choose.png; stop
+          tccutil reset Calendar dev.tern.mail.mac || true
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,client_type,auth_value from access where service like '%Calendar%'" || true
+          go off "-startTab calendars -appleCalendar YES"; sleep 14; screencapture -x shots/5-notasked.png; stop
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          done
