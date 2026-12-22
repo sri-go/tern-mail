@@ -16,8 +16,6 @@ struct MailView: View {
     @State private var path: [ThreadSummary] = []
     @State private var picking = Picking()
     @State private var turn = PageTurn()
-    @State private var turning = false
-    @State private var settle: Task<Void, Never>?
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -43,19 +41,10 @@ struct MailView: View {
                     }
                 }
                 // A list of its own for each, so the one you leave keeps its mail as it slides away.
-                .modifier(Turning(on: turning, title: page == SectionBar.review ? "Review" : model.mailboxTitle))
                 .id(page)
-                // The large title sits just above the page it came with, so the next one slides in
-                // under that page, or it would cover the title until it settled.
-                .zIndex(-Double(turn.count))
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(SlidePage(turn: turn, width: width)))
             }
             .animation(Motion.page, value: page)
-            .overlay(alignment: .topLeading) {
-                if turning, Turning.fix == "title" {
-                    Text(model.mailboxTitle).font(.largeTitle.bold()).padding(.leading, 16).offset(y: -104).allowsHitTesting(false)
-                }
-            }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .opacity(searching ? 0 : 1)
             .accessibilityHidden(searching)
@@ -174,12 +163,6 @@ struct MailView: View {
     private func open(_ id: String, skimming: Bool) {
         guard id != page else { return }
         turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review])
-        turning = true
-        settle?.cancel()
-        settle = Task {
-            try? await Task.sleep(for: .milliseconds(500))
-            if !Task.isCancelled { turning = false }
-        }
         reviewing = id == SectionBar.review
         // At once, so the page and its mail change together.
         if !reviewing { Task.immediate { await model.open(place: id, skimming: skimming) } }
@@ -256,7 +239,6 @@ struct ThreadList: View {
         .onChange(of: model.listMailbox) { picking.stop() }
         .onDisappear { picking.stop() }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
         // Rows fade out behind the glass, so its words stay readable.
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // Fetch the top of the list ahead of time, so opening a thread shows it at once.

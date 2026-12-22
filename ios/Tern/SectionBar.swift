@@ -261,11 +261,8 @@ private struct Row {
 /// out learns the direction as well as the one coming in.
 final class PageTurn {
     private(set) var forward = true
-    /// How many pages have been turned.
-    private(set) var count = 0
 
     func go(from old: String, to new: String, in order: [String]) {
-        count += 1
         // One that isn't on the bar, from the title's menu, comes after the rest.
         forward = (order.firstIndex(of: new) ?? order.count) >= (order.firstIndex(of: old) ?? order.count)
     }
@@ -287,21 +284,4 @@ struct SlidePage: Transition {
         case .didDisappear: turn.forward ? -1 : 1
         }
     }
-}
-
-struct Turning: ViewModifier {
-    let on: Bool
-    let title: String
-    static var fix: String { (try? String(contentsOfFile: "/tmp/variant", encoding: .utf8)) ?? "" }
-    func body(content: Content) -> some View {
-        let fix = Self.fix
-        content
-            .scrollEdgeEffectHidden(on && (fix == "edge" || fix == "both"), for: .top)
-            .clipShape(Below(open: !(on && (fix == "clip" || fix == "both"))))
-    }
-}
-
-struct Below: Shape {
-    let open: Bool
-    nonisolated func path(in rect: CGRect) -> Path { Path(open ? rect.insetBy(dx: 0, dy: -400) : rect) }
 }
