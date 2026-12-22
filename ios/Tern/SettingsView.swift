@@ -43,6 +43,7 @@ struct SettingsView: View {
                             Text("Archive the noise")
                             Text("Newsletters, notifications and promos leave the inbox. Starred mail stays.")
                         }
+                        SorterModelPicker()
                         if let problem = sorter.lastError {
                             Text(problem)
                                 .font(.footnote)
@@ -159,10 +160,6 @@ struct SettingsView: View {
 
     private func sorterFooter(_ sorter: SorterStatus) -> String {
         let what = "Tern labels new mail: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. Every change shows in Review, where you can undo it."
-        switch sorter.claude {
-        case "demo": return what + " In the demo, simple word rules stand in for Claude."
-        case "connected": return what + " Gmail's tabs settle what they can, and Claude sorts the rest."
-        default: return what + " For now only Gmail's tabs are used, because the server has no Claude key."
-        }
+        return what + " " + sorter.modelNote
     }
 }

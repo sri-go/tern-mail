@@ -67,14 +67,11 @@ jobs:
           osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '$PID') to true' || true
           sleep 1
           ./keys cmd-, ; sleep 2; snap 1-opened
-          ./keys cmd-f u n d o; sleep 1; snap 2-typed
-          ./keys return; sleep 0.6; snap 3-found
-          sleep 3; snap 4-faded
-          ./keys esc s e n t; sleep 0.5; ./keys down return; sleep 0.6; snap 5-second-match
-          ./keys cmd-w; sleep 1; ./keys cmd-, ; sleep 1.5; snap 6-reopened
-          ./keys down; sleep 1; snap 7-arrow
-          ./keys cmd-f t o k e n return; sleep 0.6; snap 8-token
-          ./keys cmd-w; sleep 1; ./keys cmd-f d i n; sleep 1; snap 9-main-search
+          ./keys cmd-f s o r t; sleep 0.5; snap 2-typed; ./keys down return; sleep 0.6; snap 3-sort-with
+          ./keys cmd-w; sleep 1; ./keys cmd-, ; sleep 1.5; snap 4-reopened
+          ./keys cmd-f s i g n return; sleep 0.6; snap 5-sign
+          ./keys down return; sleep 0.6; snap 6-sign-out
+          ./keys esc; sleep 0.5; ./keys cmd-k; sleep 1; snap 7-palette
           kill $PID
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null

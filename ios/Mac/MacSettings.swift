@@ -8,6 +8,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     case server = "Server"
     case signOut = "Sign out"
     case sorting = "Sort new mail"
+    case sortWith = "Sort with"
     case noise = "Archive the noise"
     case splits = "Splits"
     case signature = "Signature"
@@ -21,7 +22,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     var page: MacSettingsView.Page {
         switch self {
         case .account, .server, .signOut: .account
-        case .sorting, .noise, .splits: .inbox
+        case .sorting, .sortWith, .noise, .splits: .inbox
         case .signature, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
         }
@@ -33,7 +34,8 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .account: "email gmail sync refresh signed in"
         case .server: "url address worker"
         case .signOut: "log out logout"
-        case .sorting: "sorter sorting labels ai claude needs reply travel receipts newsletters notifications promos"
+        case .sorting: "sorter sorting labels ai needs reply travel receipts newsletters notifications promos"
+        case .sortWith: "ai model claude anthropic openai gpt sorter sorting"
         case .noise: "newsletters notifications promos skip inbox"
         case .splits: "tabs split inbox labels"
         case .signature: "name footer sign off formatting"
@@ -351,11 +353,17 @@ private struct InboxPage: View {
 
     var body: some View {
         SettingsCard {
-            SettingsRow(.sorting, sorting, problem: model.sorter?.lastError) {
+            SettingsRow(.sorting, "Labels it Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. Every change shows in Review, with Undo.", problem: model.sorter?.lastError) {
                 Toggle("Sort new mail", isOn: Binding(
                     get: { model.sorter?.enabled ?? false },
                     set: { value in Task { await model.setSorter(enabled: value) } }
                 ))
+            }
+            if let sorter = model.sorter, sorter.model != nil, sorter.providers != nil {
+                SettingsRow(.sortWith, sorter.modelNote) {
+                    SorterModelPicker()
+                        .fixedSize()
+                }
             }
             SettingsRow(.noise, "Newsletters, notifications and promos leave the inbox. Starred mail stays.") {
                 Toggle("Archive the noise", isOn: Binding(
@@ -386,15 +394,6 @@ private struct InboxPage: View {
     }
 
     private var splits: [String] { model.splits.filter { !$0.isOther }.map(\.name) }
-
-    private var sorting: String {
-        let text = "Labels it Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. Every change shows in Review, with Undo."
-        switch model.sorter?.claude {
-        case "demo": return text + " In the demo, simple word rules stand in for Claude."
-        case "missing": return text + " Only Gmail's tabs are used until the server has an ANTHROPIC_API_KEY secret."
-        default: return text
-        }
-    }
 }
 
 private struct WritingPage: View {
