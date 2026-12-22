@@ -115,11 +115,10 @@ jobs:
           key 'key code 124'; ./ax $TEXT; sleep 1; ./ax 697 460; sleep 1; key 'keystroke " plain"'; snap 06-then-plain
           key 'keystroke "a" using command down'; key 'keystroke "x" using command down'; key 'keystroke "v" using command down'; snap 07-cut-pasted
           key 'keystroke "z" using command down'; key 'keystroke "z" using command down'; snap 08-two-undos
+          key 'key code 124'
           key 'keystroke "p" using {command down, shift down}'; snap 09-popped-out
-          ./ax 200 282; sleep 1; key 'keystroke "j"'; snap 10-reading-beside
-          ./ax 200 115; sleep 1; key 'keystroke " again"'; snap 11-window-typed
-          ./ax 200 282; sleep 1; key 'keystroke "c"'; key 'keystroke "leo"'; snap 12-second-message
-          ./ax 998 168; snap 13-moved-back
+          key 'keystroke " again"'; snap 10-still-georgia
+          ./ax 998 168; sleep 1; key 'keystroke " here"'; snap 11-moved-back
           key 'keystroke "p" using {command down, shift down}'; sleep 1; key 'key code 36 using command down'; snap 14-sent-from-window
           key 'keystroke "z"'; sleep 1; snap 15-undone
           npx wrangler d1 execute tern --local --command "SELECT id, status, subject, body, marks FROM drafts ORDER BY id DESC LIMIT 4" 2>&1 | tail -60
