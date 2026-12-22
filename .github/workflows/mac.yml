@@ -30,6 +30,13 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Start building the app to download (Release, Apple silicon and Intel)
+        # Runs alongside the screenshots, which mostly wait for the app to load.
+        run: |
+          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
+          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -56,79 +63,57 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot compose "-startTab compose -formatBarShown YES"
-          shoot popout "-startTab popout"
+          shoot inbox ""
+          shoot invoice "-startTab invoice"
+          shoot forward "-startTab forward"
+          shoot compose "-startTab compose"
+          # After the forward, so its saved draft is there.
+          shoot review "-startTab review"
+          shoot scheduled "-startTab scheduled"
+          shoot undo "-startTab undo"
+          shoot inbox-dark "-snapshotDark YES"
+          shoot conversation "-startTab conversation"
+          shoot conversation-dark "-startTab conversation -snapshotDark YES"
+          shoot invite "-startTab invite"
+          shoot calendar "-startTab calendar -snapshotWidth 1512"
+          shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
+          shoot update "-demoUpdateReady YES"
+          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
+          source .github/demo-token.sh
+          offline() {
+            "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
+            PID=$!
+            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            sleep 1
+            kill $PID 2>/dev/null || true
+          }
+          offline before-offline ""
+          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
+          ! curl -s http://localhost:8787/auth/info
+          offline offline "-startTab offline"
+          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
+          offline back-online ""
+          node .github/check-offline.mjs "$TOKEN"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
+          grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
           ls -la shots
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
-      - name: TEMPORARY click test
+      - name: Finish the app to download
         run: |
-          cat > ax.swift <<'SWIFT'
-          import AppKit
-          import ApplicationServices
-          // ax "Label" [n]: clicks the nth thing in Tern with that label. ax x y: clicks a point.
-          let a = CommandLine.arguments
-          func post(_ e: CGEvent?) { e?.post(tap: .cghidEventTap); usleep(60_000) }
-          func click(_ p: CGPoint) {
-              for i in stride(from: 40.0, through: 0, by: -8) {
-                  post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: p.x + i, y: p.y), mouseButton: .left))
-              }
-              post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left))
-              post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left))
-          }
-          if a.count == 3, let x = Double(a[1]), let y = Double(a[2]) { click(CGPoint(x: x, y: y)); exit(0) }
-          func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
-          var found: [(CGPoint, String)] = []
-          func walk(_ e: AXUIElement, _ depth: Int) {
-              guard depth < 60 else { return }
-              let names = ["AXDescription", "AXTitle", "AXValue"].compactMap { get(e, $0) as? String }
-              if names.contains(a[1]), let p = get(e, "AXPosition"), let s = get(e, "AXSize") {
-                  var o = CGPoint.zero, z = CGSize.zero
-                  AXValueGetValue(p as! AXValue, .cgPoint, &o); AXValueGetValue(s as! AXValue, .cgSize, &z)
-                  found.append((CGPoint(x: o.x + z.width / 2, y: o.y + z.height / 2), get(e, "AXRole") as? String ?? ""))
-              }
-              for c in get(e, "AXChildren") as? [AXUIElement] ?? [] { walk(c, depth + 1) }
-          }
-          let app = NSWorkspace.shared.runningApplications.first { $0.localizedName == "Tern" }!
-          for w in get(AXUIElementCreateApplication(app.processIdentifier), "AXWindows") as? [AXUIElement] ?? [] { walk(w, 0) }
-          let n = a.count > 2 ? Int(a[2])! : 0
-          print("ax", a[1], "found", found)
-          if found.count > n { click(found[n].0) }
-          SWIFT
-          swiftc ax.swift -o ax
-          mkdir -p shots
-          snap() { sleep 1.5; screencapture -x "shots/click-$1.png"; }
-          key() { osascript -e "tell application \"System Events\" to $1" || true; sleep 0.6; }
-          security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          ios/build/Debug/Tern.app/Contents/MacOS/Tern -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO 2> tern.log &
-          sleep 14
-          osascript -e 'tell application "System Events" to tell process "Tern" to set frontmost to true' || true
-          ./ax 200 255; key 'keystroke "c"'; key 'keystroke "ana"'
-          key 'key code 36'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'
-          ./ax 878 560; sleep 1; key 'keystroke "a" using command down'; ./ax 771 538; sleep 1; ./ax 771 460; sleep 1
-          key 'key code 124'; ./ax 771 538; sleep 1; ./ax 707 460; sleep 1; key 'keystroke " plain"'
-          ./ax 798 538; sleep 1; ./ax 766 460; sleep 1; key 'keystroke " marked"'; snap 01-mixed
-          key 'keystroke "a" using command down'; key 'keystroke "x" using command down'; snap 02-cut
-          key 'keystroke "v" using command down'; snap 03-pasted
-          key 'keystroke "v" using command down'; snap 04-pasted-twice
-          key 'keystroke "z" using command down'; snap 05-undo
-          sleep 1; ./ax 555 560; sleep 1; ./ax 555 596; snap 06-send-later
-          key 'key code 53'; sleep 1; ./ax 878 596; ./ax 700 400; key 'keystroke "a" using command down'
-          for i in $(seq 1 45); do echo "Line $i of a long email"; done | pbcopy
-          key 'keystroke "v" using command down'; snap 07-long
-          npx wrangler d1 execute tern --local --command "SELECT id, status, subject, body, marks FROM drafts ORDER BY id DESC LIMIT 1" 2>&1 | tail -30 | cut -c1-600
-          osascript -e 'tell application "System Events" to tell process "Tern" to set value of attribute "AXFullScreen" of window 1 to true' || true
-          sleep 4; snap 08-full-screen
-          key 'keystroke "p" using {command down, shift down}'; sleep 3; snap 09-full-screen-popped
-          pkill -x Tern || true; sleep 1
-          tail -30 tern.log
-          for f in shots/click-*.png; do
-            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
-            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
-          done
+          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
+          grep -E "error:|BUILD" release.log || true
+          grep -q "BUILD SUCCEEDED" release.log
+          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
+          ls -la Tern-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tern-mac
+          path: Tern-mac.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
