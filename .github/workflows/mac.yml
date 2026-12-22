@@ -81,8 +81,8 @@ jobs:
           open -n ios/build/Debug/Tern.app --args -serverURL http://localhost:8787 -demoSignIn YES -startTab invite -SUEnableAutomaticChecks NO
           sleep 14
           ./pointer 521 296; sleep 2; snap 1-yes
-          ./pointer 645 296; sleep 2; snap 2-no
-          osascript -e 'tell application "System Events" to tell process "Tern" to keystroke "z" using command down' || true; sleep 2; snap 3-undo
+          ./pointer 665 296; sleep 2; snap 2-no
+          ./pointer 143 665; sleep 3; snap 3-undo
           pkill -x Tern || true; sleep 1
           shoot invite "-startTab invite"
           shoot calendar "-startTab calendar -snapshotDark YES"
