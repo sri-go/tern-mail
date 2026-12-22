@@ -55,9 +55,7 @@ extension MailLabel {
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
     @Namespace private var underline
-    #if os(macOS)
     @State private var slide = TabSlide()
-    #endif
 
     var body: some View {
         let tabs = model.visibleSplits
@@ -72,9 +70,7 @@ struct SplitTabBar: View {
                     }
                     .padding(.horizontal, 16)
                 }
-                #if os(macOS)
                 .modifier(DragToSlide(slide: slide))
-                #endif
                 .onChange(of: model.activeSplit) {
                     withAnimation(Motion.quick) { proxy.scrollTo(model.activeSplit, anchor: .center) }
                 }
@@ -89,10 +85,8 @@ struct SplitTabBar: View {
 
     private func tabButton(_ tab: SplitTab, on: Bool) -> some View {
         Button {
-            #if os(macOS)
             // Letting go after dragging the row isn't a click on the tab under the pointer.
             guard !slide.dragging else { return }
-            #endif
             Task { await model.select(split: tab.id) }
         } label: {
             HStack(spacing: 4) {
@@ -128,9 +122,7 @@ struct SplitTabBar: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
-#endif
 
-#if os(macOS)
 /// Where the row of tabs is. Held by reference, so sliding it doesn't redraw the tabs.
 final class TabSlide {
     var offset: CGFloat = 0
