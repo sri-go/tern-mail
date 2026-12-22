@@ -127,6 +127,8 @@ Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern fil
 
 The sorter files into Gmail labels, so the same labels show in Gmail. **Needs reply** comes off when you answer, from Tern or from any other mail app; forwarding the email to someone else doesn't count. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
 
+Labels that Superhuman made (`[Superhuman]`, everything under it, and `[SH - AutoArchived]`) stay in Gmail but don't show in Tern. A split that uses one still holds its mail. The list is `isHiddenLabel` in `src/worker/db.ts`.
+
 To see how a model does before trusting it, store a list of model ids and message ids as the D1 setting `sorter_trial` (see `src/worker/trial.ts`). The schedule asks each model about those emails and writes down the answers, without changing any mail.
 
 To add another company or model, add it to the list in `src/worker/ai.ts`; the apps show whatever the Worker lists.
