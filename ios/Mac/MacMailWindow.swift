@@ -187,7 +187,7 @@ struct MacSidebar: View {
             if !ui.sortedLabels.isEmpty {
                 Section("Sorted") {
                     ForEach(ui.sortedLabels) { label in
-                        Label(label.name, systemImage: icon(for: label.name))
+                        Label(label.name, systemImage: MailLabel.icon(for: label.name))
                             .badge(count("label:\(label.id)"))
                             .tag("label:\(label.id)")
                     }
@@ -200,18 +200,6 @@ struct MacSidebar: View {
     private func count(_ id: String) -> Int {
         guard id == "inbox" || id.hasPrefix("label:") else { return 0 }
         return model.sections.first { $0.id == id }?.count ?? 0
-    }
-
-    private func icon(for name: String) -> String {
-        switch name {
-        case "Needs reply": "arrowshape.turn.up.left"
-        case "Travel": "airplane"
-        case "Receipts": "receipt"
-        case "Newsletters": "newspaper"
-        case "Notifications": "bell"
-        case "Promos": "tag"
-        default: "tag"
-        }
     }
 }
 

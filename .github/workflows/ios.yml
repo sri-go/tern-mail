@@ -71,7 +71,7 @@ jobs:
           }
           xcrun simctl ui "$UDID" appearance light
           shoot inbox ""
-          # With a split inbox: its splits share the bottom bar with the other sections.
+          # With a split inbox: the bar holds one split or section, and its button lists them all.
           source .github/demo-token.sh
           splits() {
             curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
@@ -81,6 +81,7 @@ jobs:
           shoot splits ""
           shoot split-open "-startPlace split:starred"
           shoot split-mailbox "-startPlace starred"
+          shoot sections "-startTab sections"
           splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"
