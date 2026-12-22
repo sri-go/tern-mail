@@ -344,7 +344,7 @@ struct MacWritingRow: View {
     private func status(_ writer: DraftWriter) -> Text {
         if writer.sending { return Text("Sending…").foregroundStyle(.secondary) }
         if let error = writer.error { return Text(error).foregroundStyle(.red) }
-        let recipients = Recipients.line(to: writer.fields.to, cc: writer.fields.cc, bcc: writer.fields.bcc)
+        let recipients = Recipients.line(to: Addresses.trimmed(writer.fields.to), cc: Addresses.trimmed(writer.fields.cc), bcc: Addresses.trimmed(writer.fields.bcc))
         return Text(recipients ?? "No recipients yet").foregroundStyle(.secondary)
     }
 }
