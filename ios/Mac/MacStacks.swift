@@ -90,8 +90,7 @@ extension MacUI {
         } else if !leaving.isEmpty {
             picked.subtract(ids)
         }
-        let text = threads.first.map { action($0).doneText } ?? "Done"
-        let bar = model.showPending("\(text) · \(threads.count) emails")
+        let bar = model.showPending(threads.first.map { action($0).doneText(for: threads.count) } ?? "Done")
         Task.immediate { await model.perform(action, on: threads, bar: bar) }
     }
 }

@@ -44,6 +44,27 @@ nonisolated enum ThreadAction: Codable, Equatable {
         case .snooze(let until): "Snoozed until \(until.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
         }
     }
+
+    func doneText(for count: Int) -> String { count > 1 ? "\(doneText) · \(count) emails" : doneText }
+}
+
+/// One change for several emails, and which of them it's for.
+nonisolated struct ThreadChange {
+    let action: ThreadAction
+    let threads: [ThreadSummary]
+}
+
+nonisolated extension [ThreadSummary] {
+    /// Done for all that are in the inbox; if none are, back to the inbox with them.
+    var doneChange: ThreadChange { change(.archive, for: \.inInbox, else: .unarchive) }
+    var starChange: ThreadChange { change(.star, for: { !$0.starred }, else: .unstar) }
+    var readChange: ThreadChange { change(.read, for: \.unread, else: .unread) }
+
+    /// The change for those that need it, or its opposite for all when none do.
+    private func change(_ action: ThreadAction, for needsIt: (ThreadSummary) -> Bool, else opposite: ThreadAction) -> ThreadChange {
+        let some = filter(needsIt)
+        return some.isEmpty && !isEmpty ? ThreadChange(action: opposite, threads: self) : ThreadChange(action: action, threads: some)
+    }
 }
 
 /// Talks to Tern's server: the same API the web app uses, signed in with a bearer token.
