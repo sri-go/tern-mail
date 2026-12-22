@@ -66,6 +66,7 @@ struct TernMacApp: App {
             MacSettingsView()
                 .environment(model)
         }
+        .windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -73,6 +74,7 @@ struct MacRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Group {
@@ -81,6 +83,7 @@ struct MacRootView: View {
                     .task {
                         await model.refreshAll()
                         await model.loadReview()
+                        if debugStartScreen() == "settings" { openSettings() }
                         debugOpenThread(model, ui)
                         debugSendLater(model, ui)
                         await debugWorkOffline(model)

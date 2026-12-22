@@ -68,6 +68,11 @@ jobs:
           shoot forward "-startTab forward"
           shoot compose "-startTab compose -formatBarShown YES"
           shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
+          # After compose, so its signature is there.
+          shoot settings-writing "-startTab settings -settingsPage writing"
+          shoot settings-account "-startTab settings -settingsPage account"
+          shoot settings-inbox "-startTab settings -settingsPage inbox"
+          shoot settings-agents "-startTab settings -settingsPage agents -snapshotDark YES"
           shoot popout "-startTab popout -snapshotWidth 1512"
           # After the forward, so its saved draft is there.
           shoot review "-startTab review"
