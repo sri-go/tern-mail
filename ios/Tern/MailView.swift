@@ -1,16 +1,14 @@
 import SwiftUI
 
 /// The one screen of the app. One glass slider along the bottom holds everything you move between:
-/// Review, the inbox and its splits, and your other sections. Pull the list down to search. Settings
-/// sits at the top, out of the way.
+/// Review, the inbox and its splits, and your other sections. Search has no bar of its own: pull
+/// the list down for it. Settings sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
     @State private var reviewing = false
     @State private var searching = false
-    /// The list is pulled down far enough that letting go opens search.
-    @State private var pulled = false
-    @State private var query = ""
+    @State private var pull = SearchPull()
     @State private var showSettings = false
     @State private var showCalendar = false
     @State private var path: [ThreadSummary] = []
@@ -25,7 +23,7 @@ struct MailView: View {
                     ThreadList(threads: model.threads, swipeable: true, picking: picking)
                 }
             }
-            .pullToSearch(ready: $pulled, enabled: !picking.on) {
+            .pullToSearch(pull, enabled: !picking.on && !searching) {
                 searching = true
                 // A pull is also how you'd ask for new mail, so it's there when the search is done.
                 Task {
@@ -33,14 +31,6 @@ struct MailView: View {
                     await model.loadReview()
                 }
             }
-            .opacity(searching ? 0 : 1)
-            .accessibilityHidden(searching)
-            .overlay {
-                // Over the list, which keeps its place for when the search is done.
-                if searching { SearchResults(query: query) }
-            }
-            // In the title's drawer: it goes away as the list scrolls, and comes back at the top.
-            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: pulled ? "Release to search" : "Search mail")
             .navigationTitle(picking.on ? picking.title : reviewing ? "Review" : model.mailboxTitle)
             .toolbarTitleMenu {
                 if picking.on {
@@ -98,13 +88,11 @@ struct MailView: View {
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                if !searching {
-                    Group {
-                        if picking.on { PickBar(picking: picking) } else { SectionBar(reviewing: $reviewing) }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                Group {
+                    if picking.on { PickBar(picking: picking) } else { SectionBar(reviewing: $reviewing) }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
             }
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)
@@ -116,6 +104,17 @@ struct MailView: View {
                 CalendarScreen()
             }
         }
+        .overlay(alignment: .top) { PulledBar(pull: pull) }
+        .opacity(searching ? 0 : 1)
+        .accessibilityHidden(searching)
+        .overlay {
+            // Over everything, so the list keeps its place for when the search is done.
+            if searching {
+                SearchScreen { searching = false }
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.fade, value: searching)
         .onChange(of: searching) { if searching { picking.stop() } }
         .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
