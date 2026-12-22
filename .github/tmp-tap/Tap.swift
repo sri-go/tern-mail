@@ -32,15 +32,13 @@ final class Tap: XCTestCase {
         back(); XCTAssertFalse(app.keyboards.firstMatch.exists)
         pull(0.35, 0.40); sleep(1); state("04-small-pull"); XCTAssertFalse(app.keyboards.firstMatch.exists)
         for speed in [500, 1000, 1400, 1800, 1800, 1800, 2200, 2500, 2500, 2500, 3000, 4000, 4000] as [CGFloat] {
-            sleep(3)
-            NSLog("PULLLOG test speed \(speed)")
+
             pull(0.35, 0.65, speed: speed, hold: 0); sleep(1)
             print("TAP quick \(speed): \(app.keyboards.firstMatch.exists)"); back()
         }
         for n in 0..<3 {
             pull(0.70, 0.35); sleep(1); state("06-scrolled-\(n)")
             pull(0.40, 0.52); sleep(1); state("07-a-bit-back-\(n)"); XCTAssertFalse(app.keyboards.firstMatch.exists)
-            NSLog("PULLLOG test past top")
             pull(0.30, 0.75); sleep(1); state("08-pull-past-top-\(n)"); XCTAssert(app.keyboards.firstMatch.exists, "past the top"); back()
         }
         // A flick that throws the list to its top only shows the field.
