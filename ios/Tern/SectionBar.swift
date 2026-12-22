@@ -288,3 +288,20 @@ struct SlidePage: Transition {
         }
     }
 }
+
+struct Turning: ViewModifier {
+    let on: Bool
+    let title: String
+    static var fix: String { (try? String(contentsOfFile: "/tmp/variant", encoding: .utf8)) ?? "" }
+    func body(content: Content) -> some View {
+        let fix = Self.fix
+        content
+            .scrollEdgeEffectHidden(on && (fix == "edge" || fix == "both"), for: .top)
+            .clipShape(Below(open: !(on && (fix == "clip" || fix == "both"))))
+    }
+}
+
+struct Below: Shape {
+    let open: Bool
+    nonisolated func path(in rect: CGRect) -> Path { Path(open ? rect.insetBy(dx: 0, dy: -400) : rect) }
+}

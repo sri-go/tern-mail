@@ -20,11 +20,11 @@ while let s = out.copyNextSampleBuffer() {
     var diff = 0; if !last.isEmpty { for i in stride(from: 0, to: data.count, by: 4) where abs(Int(data[i]) - Int(last[i])) > 24 { diff += 1 } } else { diff = 9999 }
     if diff > 60 { last = data; kept.append((CMSampleBufferGetPresentationTimeStamp(s).seconds, c.makeImage()!)) }
 }
-print("TAP film kept \(kept.count): " + kept.map { String(format: "%.2f", $0.0) }.joined(separator: " "))
+print("TAP \(CommandLine.arguments[2]) kept \(kept.count): " + kept.map { String(format: "%.2f", $0.0) }.joined(separator: " "))
 for (n, start) in stride(from: 0, to: min(kept.count, 72), by: 24).enumerated() {
     let part = kept[start..<min(start + 24, kept.count)]
     let c = CGContext(data: nil, width: 8 * (w + 6), height: 3 * (h + 6), bitsPerComponent: 8, bytesPerRow: 0, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     for (i, f) in part.enumerated() { c.draw(f.1, in: CGRect(x: (i % 8) * (w + 6), y: (2 - i / 8) * (h + 6), width: w, height: h)) }
-    let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "shots/film-\(n).png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "shots/\(CommandLine.arguments[2])-\(n).png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
     CGImageDestinationAddImage(d, c.makeImage()!, nil); CGImageDestinationFinalize(d)
 }

@@ -78,9 +78,6 @@ jobs:
               -H 'content-type: application/json' -d "{\"splits\":$1}"
           }
           splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
-          xcrun simctl ui "$UDID" appearance dark
-          shoot sections-dark "-startTab sections"
-          xcrun simctl ui "$UDID" appearance light
           mkdir -p /tmp/taps /tmp/req
           brew install xcodegen >/dev/null
           (cd .github/tmp-tap && xcodegen >/dev/null)
@@ -90,7 +87,7 @@ jobs:
           sleep 50
           set +x
           (while true; do for r in /tmp/req/t*; do [ -e "$r" ] || continue; rm "$r"; sleep 3; xcrun simctl io "$UDID" screenshot "/tmp/taps/$(basename $r).png" 2>/dev/null; done
-            if [ -e /tmp/req/film ]; then rm /tmp/req/film; xcrun simctl io "$UDID" recordVideo --codec h264 --force /tmp/film.mov 2>/dev/null & FILM=$!; fi
+            if [ -e /tmp/req/film ]; then V=$(cat /tmp/req/film); rm /tmp/req/film; xcrun simctl io "$UDID" recordVideo --codec h264 --force /tmp/film-$V.mov 2>/dev/null & FILM=$!; fi
             if [ -e /tmp/req/film-end ]; then rm /tmp/req/film-end; kill -INT $FILM; fi; sleep 0.2; done) &
           LOOP=$!
           xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" | tee /tmp/tap.log || true
@@ -98,7 +95,7 @@ jobs:
           kill $LOOP || true
           cp /tmp/taps/*.png shots/ || true
           swiftc -O .github/tmp-tap/film.swift -o /tmp/filmer 2>&1 | grep error: || true
-          /tmp/filmer /tmp/film.mov || true
+          for v in none clip edge both title; do /tmp/filmer /tmp/film-$v.mov film-$v || true; done
           set -x
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 1240 "$f" --out "${f%.png}.jpg" >/dev/null

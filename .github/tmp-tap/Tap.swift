@@ -26,17 +26,12 @@ final class Tap: XCTestCase {
         app.activate()
         XCTAssert(app.buttons["Select"].waitForExistence(timeout: 90))
         sleep(3); state("t01-start"); print("TAP bar \(bar.frame)")
-        // For the film: two taps, then a fast slide across everything.
-        FileManager.default.createFile(atPath: "/tmp/req/film", contents: nil); sleep(3)
-        at(0.5).tap(); sleep(1); at(0.5, 0.5).tap(); sleep(3)
-        at(0.5).tap(); sleep(1); at(0.08, 0.5).tap(); sleep(3)
-        slide(0.5, 0.9, hold: 0.2, speed: 600); sleep(3); state("t17-end")
-        FileManager.default.createFile(atPath: "/tmp/req/film-end", contents: nil); sleep(4)
-        at(0.5).tap(); sleep(1); at(0.08, 0.5).tap(); sleep(3); state("t18-back-to-inbox")
-        finger(0.5, 0.35, 0.5, 0.65, hold: 1); sleep(2); state("t13-pulled"); XCTAssert(app.keyboards.firstMatch.exists, "pull opens search")
-        for name in ["Cancel", "close", "Close"] where app.keyboards.firstMatch.exists && app.buttons[name].exists { app.buttons[name].firstMatch.tap(); sleep(1) }
-        app.collectionViews.firstMatch.cells.element(boundBy: 1).tap(); sleep(3); state("t14-email")
-        app.navigationBars.buttons.firstMatch.tap(); sleep(2); state("t15-back")
-        app.buttons["Select"].firstMatch.tap(); sleep(1); state("t16-select"); app.buttons["Cancel"].firstMatch.tap(); sleep(1)
+        for fix in ["none", "clip", "edge", "both", "title"] {
+            try? fix.write(toFile: "/tmp/variant", atomically: true, encoding: .utf8)
+            FileManager.default.createFile(atPath: "/tmp/req/film", contents: Data(fix.utf8)); sleep(3)
+            at(0.5).tap(); sleep(1); at(0.5, 0.5).tap(); sleep(2); at(0.08, 0.5).tap(); sleep(2)
+            FileManager.default.createFile(atPath: "/tmp/req/film-end", contents: nil); sleep(3)
+            state("end-\(fix)")
+        }
     }
 }
