@@ -35,9 +35,11 @@ export interface Attachment {
 export interface Mark {
   start: number;
   end: number;
-  style: "bold" | "italic" | "underline" | "strike" | "link";
+  style: "bold" | "italic" | "underline" | "strike" | "link" | "font" | "size" | "color" | "highlight";
   /** Where a link goes. */
   href?: string;
+  /** Which font, size, color or highlight: a name from the lists in `src/worker/richtext.ts`. */
+  value?: string;
 }
 
 /** Plain text with its formatting kept beside it. */

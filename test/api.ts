@@ -13,8 +13,8 @@ export async function challengeFor(verifier: string) {
   return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Signs in the way the Mac and iPhone apps do, and returns a JSON caller that sends their headers. */
-export async function signedInApp(env = demoEnv()) {
+/** Signs in the way the Mac and iPhone apps do, and returns a JSON caller that sends their headers. `marks` is "1" for an app from before fonts and colors. */
+export async function signedInApp(env = demoEnv(), marks = "2") {
   const verifier = "the-app-keeps-this-secret-to-itself-0123456789abcdef";
   const login = await request(env, `/auth/login?app=${await challengeFor(verifier)}`, { redirect: "manual" });
   const code = new URL(login.headers.get("location")!).searchParams.get("code")!;
@@ -23,7 +23,7 @@ export async function signedInApp(env = demoEnv()) {
   const call = async <T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> => {
     const r = await request(env, path, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-      headers: { authorization: `Bearer ${token}`, "x-tern": "1", "content-type": "application/json" },
+      headers: { authorization: `Bearer ${token}`, "x-tern": "1", "x-tern-marks": marks, "content-type": "application/json" },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
     if (!r.ok) throw new Error(`${path} returned ${r.status}: ${await r.text()}`);

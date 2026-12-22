@@ -1,5 +1,5 @@
-import { Hono } from "hono";
-import type { AccountStatus, Attachment, Mailbox, SendResult, ThreadDetail } from "../shared/types";
+import { type Context, Hono } from "hono";
+import type { AccountStatus, Attachment, Mailbox, Mark, RichText, SendResult, ThreadDetail } from "../shared/types";
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
 import type { Db } from "./db";
@@ -12,6 +12,7 @@ import { listContacts } from "./contacts";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
+import { isNewStyle } from "./richtext";
 import { searchMail } from "./search";
 import { handleRpc } from "./mcp";
 import { isCalendarFile } from "./mime";
@@ -237,19 +238,30 @@ app.post("/api/actions/:id/undo", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Whether the app reads fonts, sizes and colors. Ones from before them fail on a style they don't know. */
+const knowsLooks = (c: Context) => c.req.header("x-tern-marks") === "2";
+
+/** A draft or signature with only the marks this app can read. */
+const forApp = <T extends { marks: Mark[] }>(c: Context, it: T): T => (knowsLooks(c) ? it : { ...it, marks: it.marks.filter((m) => !isNewStyle(m)) });
+
+/** An older app's marks, plus the ones it wasn't shown, as long as the words they sit on are the same. */
+const withHidden = (marks: unknown, text: string, before: RichText): unknown =>
+  Array.isArray(marks) && text === before.text ? [...marks, ...before.marks.filter(isNewStyle)] : marks;
+
 app.get("/api/drafts", async (c) => {
   const status = c.req.query("status");
-  return c.json(await mailbox.listDrafts(db(c.env), mailbox.isDraftList(status) ? status : "pending"));
+  const drafts = await mailbox.listDrafts(db(c.env), mailbox.isDraftList(status) ? status : "pending");
+  return c.json(drafts.map((d) => forApp(c, d)));
 });
 
 app.post("/api/drafts", async (c) => {
   const body = await c.req.json<mailbox.DraftInput>();
-  return c.json(await mailbox.createDraft(human(c.env), body));
+  return c.json(forApp(c, await mailbox.createDraft(human(c.env), body)));
 });
 
 app.get("/api/drafts/:id", async (c) => {
   const draft = await mailbox.getDraft(db(c.env), Number(c.req.param("id")));
-  return draft ? c.json(draft) : c.json({ error: "Not found" }, 404);
+  return draft ? c.json(forApp(c, draft)) : c.json({ error: "Not found" }, 404);
 });
 
 // A file goes up in pieces: its name and size first, then each piece as base64 text.
@@ -269,7 +281,12 @@ app.delete("/api/drafts/:id/attachments/:file", async (c) => {
 
 app.patch("/api/drafts/:id", async (c) => {
   const body = await c.req.json<Parameters<typeof mailbox.updateDraft>[2]>();
-  return c.json(await mailbox.updateDraft(human(c.env), Number(c.req.param("id")), body));
+  const id = Number(c.req.param("id"));
+  if (!knowsLooks(c) && body.marks !== undefined) {
+    const draft = await mailbox.getDraft(db(c.env), id);
+    if (draft) body.marks = withHidden(body.marks, body.body ?? draft.body, { text: draft.body, marks: draft.marks });
+  }
+  return c.json(forApp(c, await mailbox.updateDraft(human(c.env), id, body)));
 });
 
 /** The most a message's files can add up to and still be sent in the seconds left after a hold. */
@@ -305,7 +322,7 @@ app.post("/api/drafts/:id/send", async (c) => {
   return c.json(result);
 });
 
-app.post("/api/drafts/:id/cancel-send", async (c) => c.json(await mailbox.cancelSend(human(c.env), Number(c.req.param("id")))));
+app.post("/api/drafts/:id/cancel-send", async (c) => c.json(forApp(c, await mailbox.cancelSend(human(c.env), Number(c.req.param("id"))))));
 
 app.post("/api/drafts/:id/discard", async (c) => {
   await mailbox.discardDraft(human(c.env), Number(c.req.param("id")));
@@ -345,13 +362,14 @@ app.post("/api/read-status", async (c) => {
 
 app.get("/api/contacts", async (c) => c.json(await listContacts(db(c.env))));
 
-app.get("/api/signature", async (c) => c.json(await getSignature(db(c.env))));
+app.get("/api/signature", async (c) => c.json(forApp(c, await getSignature(db(c.env)))));
 
 app.put("/api/signature", async (c) => {
   const body = await c.req.json<{ text?: unknown; marks?: unknown }>().catch(() => ({}) as { text?: unknown; marks?: unknown });
   if (typeof body.text !== "string") return c.json({ error: "A signature needs its text." }, 400);
   if (body.text.length > MAX_SIGNATURE_LENGTH) return c.json({ error: "That signature is too long." }, 400);
-  return c.json(await setSignature(db(c.env), { text: body.text, marks: body.marks }));
+  const marks = knowsLooks(c) ? body.marks : withHidden(body.marks, body.text.trimEnd(), await getSignature(db(c.env)));
+  return c.json(forApp(c, await setSignature(db(c.env), { text: body.text, marks })));
 });
 
 app.get("/api/undo-send", async (c) => c.json({ seconds: await undoSendSeconds(db(c.env)), choices: UNDO_SEND_CHOICES }));
