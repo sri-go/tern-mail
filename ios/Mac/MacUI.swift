@@ -26,6 +26,8 @@ final class MacUI {
     /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
     var replyFocus = 0
     var listFocus = 0
+    /// Bumped by ⌘F to put the cursor in the search field.
+    var searchFocus = 0
     /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
     var steps = 0
     var selectedDraft: Int?
