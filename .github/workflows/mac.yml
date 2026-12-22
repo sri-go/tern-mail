@@ -30,13 +30,6 @@ jobs:
           xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
             -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
-      - name: Start building the app to download (Release, Apple silicon and Intel)
-        # Runs alongside the screenshots, which mostly wait for the app to load.
-        run: |
-          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
-          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
       - name: Start this branch's Worker in demo mode, for the screenshots
         run: |
           npm ci
@@ -63,23 +56,8 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot inbox ""
-          shoot invoice "-startTab invoice"
-          shoot forward "-startTab forward"
           shoot compose "-startTab compose -formatBarShown YES"
-          shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
           shoot popout "-startTab popout"
-          # After the forward, so its saved draft is there.
-          shoot review "-startTab review"
-          shoot scheduled "-startTab scheduled"
-          shoot undo "-startTab undo"
-          shoot inbox-dark "-snapshotDark YES"
-          shoot conversation "-startTab conversation"
-          shoot conversation-dark "-startTab conversation -snapshotDark YES"
-          shoot invite "-startTab invite"
-          shoot calendar "-startTab calendar -snapshotDark YES"
-          shoot update "-demoUpdateReady YES"
-          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           ls -la shots
           for f in shots/*.png; do
@@ -125,33 +103,34 @@ jobs:
           snap() { sleep 1.5; screencapture -x "shots/click-$1.png"; }
           key() { osascript -e "tell application \"System Events\" to $1" || true; sleep 0.6; }
           security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-          ios/build/Debug/Tern.app/Contents/MacOS/Tern -serverURL http://localhost:8787 -demoSignIn YES -SUEnableAutomaticChecks NO 2> tern.log &
+          ios/build/Debug/Tern.app/Contents/MacOS/Tern -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO 2> tern.log &
           sleep 14
-          osascript -e 'tell application "System Events" to tell process "Tern"' -e 'set frontmost to true' -e 'set position of window 1 to {0, 30}' -e 'set size of window 1 to {1200, 730}' -e 'end tell' || true
+          osascript -e 'tell application "System Events" to tell process "Tern" to set frontmost to true' || true
+          AA="878 560"; TEXT="761 538"
           ./ax 200 255; key 'keystroke "c"'; key 'keystroke "ana"'; snap 01-to
           key 'key code 36'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'; snap 02-typed
-          ./ax "Format controls"; sleep 1; key 'keystroke "a" using command down'; ./ax "Text color"; snap 03-palette
-          ./ax "Red"; sleep 1; ./ax "Size"; snap 04-size-menu
-          key 'keystroke "l"'; key 'key code 36'; ./ax "Font"; sleep 1; key 'keystroke "g"'; key 'key code 36'; snap 05-red-large-georgia
-          key 'key code 124'; ./ax "Text color"; sleep 1; ./ax "Default"; sleep 1; key 'keystroke " plain"'; snap 06-then-plain
+          ./ax $AA; sleep 1; key 'keystroke "a" using command down'; ./ax $TEXT; snap 03-palette
+          ./ax 761 460; sleep 1; ./ax 574 538; snap 04-size-menu
+          key 'keystroke "l"'; key 'key code 36'; ./ax 497 538; sleep 1; key 'keystroke "g"'; key 'key code 36'; snap 05-red-large-georgia
+          key 'key code 124'; ./ax $TEXT; sleep 1; ./ax 697 460; sleep 1; key 'keystroke " plain"'; snap 06-then-plain
           key 'keystroke "a" using command down'; key 'keystroke "x" using command down'; key 'keystroke "v" using command down'; snap 07-cut-pasted
           key 'keystroke "z" using command down'; key 'keystroke "z" using command down'; snap 08-two-undos
           key 'keystroke "p" using {command down, shift down}'; snap 09-popped-out
-          ./ax 200 330; sleep 1; key 'keystroke "j"'; snap 10-reading-beside
-          ./ax "Lunch"; sleep 1; key 'keystroke " again"'; snap 11-window-typed
-          ./ax 200 330; sleep 1; key 'keystroke "c"'; key 'keystroke "leo"'; snap 12-second-message
-          ./ax "Move to the main window"; snap 13-moved-back
+          ./ax 200 282; sleep 1; key 'keystroke "j"'; snap 10-reading-beside
+          ./ax 200 115; sleep 1; key 'keystroke " again"'; snap 11-window-typed
+          ./ax 200 282; sleep 1; key 'keystroke "c"'; key 'keystroke "leo"'; snap 12-second-message
+          ./ax 998 168; snap 13-moved-back
           key 'keystroke "p" using {command down, shift down}'; sleep 1; key 'key code 36 using command down'; snap 14-sent-from-window
           key 'keystroke "z"'; sleep 1; snap 15-undone
-          npx wrangler d1 execute tern --local --command "SELECT id, status, subject, body, marks FROM drafts ORDER BY id DESC LIMIT 4" | tail -60
+          npx wrangler d1 execute tern --local --command "SELECT id, status, subject, body, marks FROM drafts ORDER BY id DESC LIMIT 4" 2>&1 | tail -60
           key 'keystroke "p" using {command down, shift down}'; sleep 1; key 'keystroke "w" using command down'; snap 16-window-closed
           key 'keystroke "1" using command down'; snap 17-review
-          key 'keystroke "2" using command down'; sleep 1; key 'keystroke "c"'; ./ax "Add Cc and Bcc"; key 'keystroke "leo@x.example"'; snap 18-cc-bcc
+          key 'keystroke "2" using command down'; sleep 1; key 'keystroke "n" using command down'; sleep 1; ./ax 955 193; key 'keystroke "leo@x.example"'; snap 18-cc-bcc
           key 'key code 48'; key 'key code 48'; key 'key code 48'
           for i in $(seq 1 45); do echo "Line $i of a long email"; done | pbcopy
           key 'keystroke "v" using command down'; snap 19-long
-          ./ax "Discard"; snap 20-discard-asks
-          key 'key code 53'; sleep 1; key 'key code 53'; sleep 1; key 'keystroke "r"'; sleep 1; key 'keystroke "Sure"'; ./ax "Format"; snap 21-inline-format
+          ./ax 955 652; snap 20-discard-asks
+          key 'key code 53'; sleep 1; key 'key code 53'; sleep 1; key 'keystroke "r"'; sleep 1; key 'keystroke "Sure"'; snap 21-inline
           key 'key code 53'; key 'keystroke "f" using {command down, control down}'; sleep 3; key 'keystroke "n" using command down'; sleep 1; key 'keystroke "p" using {command down, shift down}'; sleep 2; snap 22-full-screen
           pkill -x Tern || true; sleep 1
           tail -30 tern.log
@@ -159,17 +138,6 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
-      - name: Finish the app to download
-        run: |
-          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
-          grep -E "error:|BUILD" release.log || true
-          grep -q "BUILD SUCCEEDED" release.log
-          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
-          ls -la Tern-mac.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tern-mac
-          path: Tern-mac.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with:
