@@ -15,7 +15,13 @@ final class Tap: XCTestCase {
     func pull(_ from: CGFloat, _ to: CGFloat, speed: CGFloat = 500, hold: TimeInterval = 0.5) {
         let a = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
         let b = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to))
-        a.press(forDuration: 0.02, thenDragTo: b, withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
+        for n in 0..<4 {
+            a.press(forDuration: 0.02, thenDragTo: b, withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
+            // The machine stalled before the finger moved, so iOS took it for a hold.
+            guard app.buttons["Mark Read"].exists || app.buttons["Mark Unread"].exists else { return }
+            print("TAP stalled into a menu, try \(n)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); sleep(3)
+        }
     }
     /// A screenshot while the finger is still down.
     func heldPull(_ from: CGFloat, _ to: CGFloat, _ name: String, after: Double = 2.5) {
