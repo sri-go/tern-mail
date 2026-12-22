@@ -323,12 +323,15 @@ export async function listLabels(db: Db): Promise<Label[]> {
   return results.map((r) => ({ id: String(r.id), name: String(r.name), type: r.type === "system" ? "system" : "user" }));
 }
 
+/** Superhuman's labels that aren't inside its [Superhuman] folder. */
+const SUPERHUMAN_LABELS = new Set(["[Superhuman]", "[SH - AutoArchived]", "[News]", "Respond", "Waiting"]);
+
 /**
  * Labels another mail app keeps for itself. They stay in Gmail and on the mail, and a split that
  * uses one still does, but Tern doesn't show them: Superhuman's, which the person asked to hide.
  */
 export function isHiddenLabel(name: string): boolean {
-  return name === "[Superhuman]" || name.startsWith("[Superhuman]/") || name === "[SH - AutoArchived]";
+  return SUPERHUMAN_LABELS.has(name) || name.startsWith("[Superhuman]/");
 }
 
 /** The labels to show or offer. For looking a label up, use `listLabels`, which has them all. */
