@@ -251,7 +251,7 @@ final class MacUI {
             writer = open
         } else if let saved = model.savedReply(in: threadId) {
             // It keeps the recipients it was saved with.
-            inlineReply = DraftWriter(ComposeContext(saved), model: model)
+            inlineReply = DraftWriter(saved, model: model)
             inlineReplyAll = !saved.cc.isEmpty
             replyFocus += 1
             return

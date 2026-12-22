@@ -215,6 +215,7 @@ private struct MacThreadPane: View {
             if let summary, summary.unread {
                 Task { await model.perform(.read, on: summary, quiet: true) }
             }
+            if detail == nil { detail = await model.keptDetail(threadId) }
             do {
                 let fresh = try await model.detail(threadId)
                 if detail == nil {
@@ -441,6 +442,7 @@ struct MacInlineReply: View {
                 .frame(minHeight: 110, maxHeight: 360)
                 .disabled(writer.sending)
             SignaturePreview(writer: writer)
+            KeptHereNote(writer: writer)
             DraftFiles(writer: writer)
             if let error = writer.error {
                 Text(error)

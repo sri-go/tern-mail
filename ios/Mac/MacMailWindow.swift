@@ -17,6 +17,7 @@ struct MacMailWindow: View {
                 if ui.sidebar == "review" {
                     // An email being written is already among your drafts here.
                     MacReviewList()
+                        .safeAreaInset(edge: .top, spacing: 0) { OfflineNote().background(.background) }
                 } else if ui.sidebar == "calendar" {
                     MacCalendarSide()
                         .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
@@ -24,6 +25,7 @@ struct MacMailWindow: View {
                     MacThreadList(threads: ui.visible(model))
                         .safeAreaInset(edge: .top, spacing: 0) {
                             VStack(spacing: 0) {
+                                OfflineNote().background(.background)
                                 if ui.searchResults == nil { SplitTabBar() }
                                 MacWritingRow()
                             }
@@ -58,7 +60,7 @@ struct MacMailWindow: View {
                 }
             }
         }
-        .onChange(of: model.reopened?.draftId) {
+        .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
             ui.compose = DraftWriter(taken, model: model)
@@ -83,7 +85,10 @@ struct MacMailWindow: View {
     }
 
     private func loadLabels() async {
-        if let labels = try? await model.api.labels() { ui.labels = labels }
+        if ui.labels.isEmpty { ui.labels = model.labels }
+        guard let labels = try? await model.api.labels() else { return }
+        ui.labels = labels
+        model.keep(labels: labels)
     }
 }
 

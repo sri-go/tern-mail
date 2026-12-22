@@ -17,10 +17,16 @@ struct MailView: View {
             Group {
                 if reviewing {
                     ReviewView()
+                        .safeAreaBar(edge: .top) { OfflineNote() }
                 } else {
                     ThreadList(threads: model.threads, swipeable: true)
                         .refreshable { await model.syncAndReload() }
-                        .safeAreaBar(edge: .top) { SplitBar() }
+                        .safeAreaBar(edge: .top) {
+                            VStack(spacing: 0) {
+                                OfflineNote()
+                                SplitBar()
+                            }
+                        }
                 }
             }
             .opacity(searching ? 0 : 1)
@@ -88,7 +94,7 @@ struct MailView: View {
                 CalendarScreen()
             }
         }
-        .onChange(of: model.reopened?.draftId) {
+        .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
             compose = DraftWriter(taken, model: model)

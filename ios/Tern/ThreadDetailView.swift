@@ -103,7 +103,7 @@ struct ThreadDetailView: View {
     }
 
     private func load() async {
-        if detail == nil { detail = model.cachedDetail(thread.id) }
+        if detail == nil { detail = await model.keptDetail(thread.id) }
         if thread.unread { Task { await model.perform(.read, on: thread, quiet: true) } }
         do {
             let fresh = try await model.detail(thread.id)
@@ -121,7 +121,7 @@ struct ThreadDetailView: View {
     private func startReply(all: Bool) {
         // Carry on with a reply you'd started here.
         if let saved = model.savedReply(in: thread.id) {
-            compose = DraftWriter(ComposeContext(saved), model: model)
+            compose = DraftWriter(saved, model: model)
             return
         }
         let writer = DraftWriter(ComposeContext(threadId: thread.id), model: model)

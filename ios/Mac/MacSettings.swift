@@ -9,6 +9,7 @@ struct MacSettingsView: View {
     @State private var editingSplits = false
     @State private var signature = RichTextControl()
     @State private var confirmRotate = false
+    @State private var confirmSignOut = false
 
     var body: some View {
         Form {
@@ -25,7 +26,14 @@ struct MacSettingsView: View {
                 }
                 HStack {
                     Button("Sync Now") { Task { await model.syncAndReload() } }
-                    Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                    Button("Sign Out", role: .destructive) {
+                        if model.waiting.isEmpty { Task { await model.signOut() } } else { confirmSignOut = true }
+                    }
+                    .confirmationDialog("Sign out of Tern?", isPresented: $confirmSignOut) {
+                        Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                    } message: {
+                        Text(model.signOutWarning)
+                    }
                 }
                 .disabled(!model.signedIn)
             }

@@ -1,16 +1,20 @@
 import Foundation
 
-struct APIError: LocalizedError {
+nonisolated struct APIError: LocalizedError {
     let message: String
     let status: Int
     var errorDescription: String? { message }
+
+    /// Nobody answered, so what was asked can wait for a connection.
+    static let unreachable = APIError(message: "Can't reach Tern's server. Check your connection.", status: -1)
+    var unreachable: Bool { status == -1 }
 }
 
 private nonisolated struct ErrorBody: Decodable { let error: String? }
 /// For replies whose content the app doesn't need, such as {"ok": true}.
 nonisolated struct Empty: Decodable {}
 
-enum ThreadAction {
+nonisolated enum ThreadAction: Codable, Equatable {
     case archive, unarchive, read, unread, star, unstar, unsnooze
     case snooze(Date)
 
@@ -81,7 +85,7 @@ struct API {
             req.setValue("text/plain", forHTTPHeaderField: "content-type")
             req.httpBody = Data(text.utf8)
         }
-        let (data, response) = try await Self.session.data(for: req)
+        let (data, response) = try await Self.fetch(req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? "The server said no (\(status))."
@@ -90,21 +94,41 @@ struct API {
         return data
     }
 
+    private static func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            let answer = try await session.data(for: request)
+            Connection.shared.note(answered: true)
+            return answer
+        } catch let error as URLError where error.meansOffline {
+            Connection.shared.note(answered: false)
+            throw APIError.unreachable
+        }
+    }
+
     private static func path(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
     }
 
     /// An email image, fetched through the server so the sender never sees this device's address.
+    /// Without a connection, it's the copy from when you last opened the email.
     func image(_ remote: String) async throws -> (data: Data, type: String) {
         guard var comps = URLComponents(string: base + "/api/img") else { throw APIError(message: "Bad server address.", status: 0) }
         comps.queryItems = [URLQueryItem(name: "u", value: remote)]
         guard let url = comps.url else { throw APIError(message: "Bad image address.", status: 0) }
         var req = URLRequest(url: url)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
-        let (data, response) = try await Self.session.data(for: req)
-        let http = response as? HTTPURLResponse
-        guard http?.statusCode == 200 else { throw APIError(message: "Image unavailable.", status: http?.statusCode ?? 0) }
-        return (data, http?.value(forHTTPHeaderField: "content-type") ?? "application/octet-stream")
+        let store = OfflineStore.shared
+        do {
+            let (data, response) = try await Self.fetch(req)
+            let http = response as? HTTPURLResponse
+            guard http?.statusCode == 200 else { throw APIError(message: "Image unavailable.", status: http?.statusCode ?? 0) }
+            let type = http?.value(forHTTPHeaderField: "content-type") ?? "application/octet-stream"
+            Task { await store.keepImage(data, type: type, from: remote) }
+            return (data, type)
+        } catch let error as APIError where error.unreachable {
+            guard let kept = await store.image(from: remote) else { throw error }
+            return kept
+        }
     }
 
     // ---------- sign-in ----------
@@ -143,8 +167,10 @@ struct API {
     }
 
     /// `localOnly` searches the server's copy without asking Gmail, for results while typing.
-    func threads(mailbox: String, query: String? = nil, localOnly: Bool = false) async throws -> [ThreadSummary] {
-        var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]
+    /// `before` asks for the page of mail older than that time.
+    func threads(mailbox: String, query: String? = nil, localOnly: Bool = false, limit: Int = 100, before: Double? = nil) async throws -> [ThreadSummary] {
+        var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: String(limit))]
+        if let before { items.append(URLQueryItem(name: "before", value: String(Int(before)))) }
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
         if localOnly { items.append(URLQueryItem(name: "local", value: "1")) }
         return try await call("/api/threads", query: items)
