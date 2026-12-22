@@ -137,6 +137,7 @@ struct MacSettingsView: View {
         .onDisappear {
             text = ""
             jump = nil
+            lit = nil
         }
         #if DEBUG
         // For screenshots: `-settingsSearch undo` searches and goes to the first match.
