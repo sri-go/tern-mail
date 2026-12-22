@@ -503,6 +503,13 @@ final class AppModel {
         await perform({ _ in action }, on: [thread], bar: bar)
     }
 
+    /// Makes one change to several threads, with one bar to undo them all.
+    func perform(_ change: ThreadChange) async {
+        guard !change.threads.isEmpty else { return }
+        let bar = showPending(change.action.doneText(for: change.threads.count))
+        await perform({ _ in change.action }, on: change.threads, bar: bar)
+    }
+
     /// How many changes go to the server at once. Kept low: Gmail limits how fast one account can change.
     private static let batch = 4
 

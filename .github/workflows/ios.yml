@@ -84,6 +84,7 @@ jobs:
           splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"
+          shoot select "-startTab select"
           shoot search "-startTab search"
           shoot compose "-startTab compose"
           shoot calendar "-startTab calendar"

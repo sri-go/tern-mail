@@ -12,6 +12,7 @@ struct MailView: View {
     @State private var showSettings = false
     @State private var showCalendar = false
     @State private var path: [ThreadSummary] = []
+    @State private var picking = Picking()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -19,7 +20,7 @@ struct MailView: View {
                 if reviewing {
                     ReviewView()
                 } else {
-                    ThreadList(threads: model.threads, swipeable: true)
+                    ThreadList(threads: model.threads, swipeable: true, picking: picking)
                         .refreshable { await model.syncAndReload() }
                 }
             }
@@ -31,9 +32,11 @@ struct MailView: View {
             }
             // In the title's drawer: it goes away as the list scrolls, and a pull down brings it back.
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail")
-            .navigationTitle(reviewing ? "Review" : model.mailboxTitle)
+            .navigationTitle(picking.on ? picking.title : reviewing ? "Review" : model.mailboxTitle)
             .toolbarTitleMenu {
-                if model.splits.isEmpty {
+                if picking.on {
+                    // Nothing: another list would let go of what's selected.
+                } else if model.splits.isEmpty {
                     placeButtons(model.inboxPlaces + model.otherPlaces)
                 } else {
                     // Apart, since a split and a mailbox can share a name.
@@ -45,36 +48,53 @@ struct MailView: View {
                 ThreadDetailView(thread: thread)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
+                if picking.on {
+                    PickToolbar(picking: picking, threads: model.threads)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("Settings")
                     }
-                    .accessibilityLabel("Settings")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showCalendar = true
-                    } label: {
-                        Image(systemName: "calendar")
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showCalendar = true
+                        } label: {
+                            Image(systemName: "calendar")
+                        }
+                        .accessibilityLabel("Calendar")
                     }
-                    .accessibilityLabel("Calendar")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        compose = DraftWriter(ComposeContext(), model: model)
-                    } label: {
-                        Image(systemName: "square.and.pencil")
+                    if !reviewing {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                picking.start()
+                            } label: {
+                                Image(systemName: "checkmark.circle")
+                            }
+                            .accessibilityLabel("Select")
+                            .disabled(model.threads.isEmpty)
+                        }
                     }
-                    .accessibilityLabel("New message")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            compose = DraftWriter(ComposeContext(), model: model)
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                        }
+                        .accessibilityLabel("New message")
+                    }
                 }
             }
             .safeAreaBar(edge: .bottom) {
                 if !searching {
-                    SectionBar(reviewing: $reviewing)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                    Group {
+                        if picking.on { PickBar(picking: picking) } else { SectionBar(reviewing: $reviewing) }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
                 }
             }
             .sheet(item: $compose) { writer in
@@ -87,6 +107,7 @@ struct MailView: View {
                 CalendarScreen()
             }
         }
+        .onChange(of: searching) { if searching { picking.stop() } }
         .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
@@ -99,6 +120,9 @@ struct MailView: View {
             case "search": searching = true
             case "compose": debugCompose(model) { compose = $0 }
             case "calendar": showCalendar = true
+            case "select":
+                while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+                picking.start(with: Set(model.threads.prefix(3).map(\.id)))
             case "invite":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 path = model.threads.filter { $0.id == "demo-recruiter" }
@@ -153,15 +177,18 @@ struct ThreadList: View {
     @Environment(AppModel.self) private var model
     let threads: [ThreadSummary]
     var swipeable: Bool
+    let picking: Picking
     @State private var snoozing: ThreadSummary?
 
     var body: some View {
-        List {
+        List(selection: picking.selection) {
             OfflineRow()
+                .selectionDisabled()
             ForEach(threads) { thread in
                 NavigationLink(value: thread) {
                     ThreadRow(thread: thread)
                 }
+                .contextMenu { if !picking.on { menu(thread) } }
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if swipeable {
                         // As a destructive button the row carries on off the edge with the swipe,
@@ -198,6 +225,11 @@ struct ThreadList: View {
                 }
             }
         }
+        .environment(\.editMode, picking.mode)
+        .onChange(of: threads.map(\.id)) { picking.keep(in: threads) }
+        // Another list now, so nothing selected in the last one carries over.
+        .onChange(of: model.listMailbox) { picking.stop() }
+        .onDisappear { picking.stop() }
         .listStyle(.plain)
         // Rows fade out behind the glass, so its words stay readable.
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
@@ -222,6 +254,27 @@ struct ThreadList: View {
                 }
             }
         }
+    }
+
+    /// Holding a row: Select, which starts with it, and what the swipes do.
+    @ViewBuilder
+    private func menu(_ thread: ThreadSummary) -> some View {
+        Button("Select", systemImage: "checkmark.circle") { picking.start(with: [thread.id]) }
+        Divider()
+        Button(thread.inInbox ? "Done" : "Move to Inbox", systemImage: thread.inInbox ? "checkmark" : "tray.and.arrow.down") {
+            act(thread.inInbox ? .archive : .unarchive, on: thread)
+        }
+        Button(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star") {
+            act(thread.starred ? .unstar : .star, on: thread)
+        }
+        Button("Snooze", systemImage: "clock") { snoozing = thread }
+        Button(thread.unread ? "Mark Read" : "Mark Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge") {
+            act(thread.unread ? .read : .unread, on: thread)
+        }
+    }
+
+    private func act(_ action: ThreadAction, on thread: ThreadSummary) {
+        Task.immediate { await model.perform(action, on: thread) }
     }
 
     private func leaves(_ thread: ThreadSummary) -> Bool {

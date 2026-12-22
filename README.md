@@ -12,7 +12,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **For agents:** an MCP server at `/mcp` with tools to list, search and read threads, archive, label, star, snooze, mark read, draft replies and new emails, read the action log and undo. There is no send tool.
 - **Review queue:** every draft from the agent, with its reason, editable before you send. Below it, everything the agent did, each with Undo.
 - **Mac:** three panes and single-key shortcuts. See [The Mac app](#the-mac-app).
-- **iPhone:** swipe actions on each thread and Apple's glass controls. See [The iPhone app](#the-iphone-app).
+- **iPhone:** swipe actions on each thread, selecting several at once, and Apple's glass controls. See [The iPhone app](#the-iphone-app).
 - **Attachments:** open or save the files in an email, and attach your own (up to 20 MB an email). Files on a draft wait in D1 and are deleted once it's sent or discarded; files you receive stay in Gmail until you open them.
 - **Writing:** bold, italic, underline, strikethrough, links and lists (type `- ` to start one). On the Mac also fonts, sizes, text colors and highlights, which the iPhone shows and keeps. To, Cc and Bcc finish addresses from the people in your mail, those you write to most first.
 - **Signature:** set it once in Settings on either app. It goes below everything you send, agents' drafts too, and you can leave it off an email as you write it.
@@ -153,7 +153,7 @@ The Worker reads events from Google as you look at them and stores none. Your an
 
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one glass slider along the bottom with Review, the inbox and its splits, and your other sections, search in a field that a pull down on the list brings back, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one glass slider along the bottom with Review, the inbox and its splits, and your other sections, search in a field that a pull down on the list brings back, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
 
 To run it you need a Mac with Xcode 26:
 
