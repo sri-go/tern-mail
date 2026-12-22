@@ -14,8 +14,6 @@ struct SearchScreen: View {
                 .safeAreaBar(edge: .top) { bar }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: ThreadSummary.self) { ThreadDetailView(thread: $0) }
-                // iOS brings the keyboard back with the results if it was up when the email opened.
-                .onChange(of: path) { if !path.isEmpty { typing = false } }
                 .task {
                     // Back from an email, what was found matters more than the keyboard.
                     guard query.isEmpty else { return }
@@ -34,6 +32,8 @@ struct SearchScreen: View {
                 Image(systemName: "magnifyingglass")
                 TextField("Search mail", text: $query)
                     .focused($typing)
+                    // Or iOS brings the keyboard back with the results, over what was found.
+                    .disabled(!path.isEmpty)
                     .submitLabel(.search)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
