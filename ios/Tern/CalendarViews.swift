@@ -169,11 +169,14 @@ private struct AnswerButtons: View {
                     Text("Going?")
                         .foregroundStyle(.secondary)
                     ForEach(InviteAnswer.allCases, id: \.self) { choice in
-                        Toggle(choice.label, isOn: Binding(
-                            get: { event.myResponse == choice.rawValue },
-                            set: { on in if on { answer(choice) } }
-                        ))
-                        .toggleStyle(.button)
+                        if event.myResponse == choice.rawValue, !wholeSeries {
+                            button(choice)
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityAddTraits(.isSelected)
+                        } else {
+                            button(choice)
+                                .buttonStyle(.bordered)
+                        }
                     }
                 }
                 if event.seriesId != nil {
@@ -192,6 +195,10 @@ private struct AnswerButtons: View {
                 ConnectCalendarButton(toAnswer: true)
             }
         }
+    }
+
+    private func button(_ choice: InviteAnswer) -> some View {
+        Button(choice.label) { answer(choice) }
     }
 
     private func answer(_ choice: InviteAnswer) {
