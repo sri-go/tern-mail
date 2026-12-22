@@ -21,8 +21,8 @@ export const CALENDAR_SCOPES = [READ_SCOPE, ANSWER_SCOPE];
 const SCOPES_KEY = "google_scopes";
 
 const DAY = 86_400_000;
-/** The longest stretch one request can ask for: a month's grid of weeks. */
-export const MAX_DAYS = 42;
+/** The longest stretch one request can ask for: a month's six weeks, and the hour when clocks go back. */
+export const MAX_DAYS = 43;
 /** Each calendar is at least one request, and Cloudflare limits how many one run can make. */
 const MAX_CALENDARS = 25;
 /** Google can split even a short list over pages. */
