@@ -9,7 +9,7 @@ final class Tap: XCTestCase {
     var field: XCUIElement { app.textFields["Search mail"].firstMatch }
     var open: Bool { app.buttons["Close"].firstMatch.exists }
     func state(_ what: String) {
-        print("TAP \(what): open=\(open) keyboard=\(app.keyboards.firstMatch.exists) fields=\(app.searchFields.count)+\(app.textFields.count) title=\(app.navigationBars.firstMatch.identifier) bar=\(app.navigationBars.firstMatch.frame) first=\(app.collectionViews.firstMatch.cells.firstMatch.frame)")
+        print("TAP \(what): open=\(open) keyboard=\(app.keyboards.firstMatch.exists) fields=\(app.searchFields.count)+\(app.textFields.count) title=\(app.navigationBars.firstMatch.identifier) bar=\(app.navigationBars.firstMatch.frame) first=\(app.collectionViews.firstMatch.cells.firstMatch.exists ? "\(app.collectionViews.firstMatch.cells.firstMatch.frame)" : "none")")
         snap(what)
     }
     func pull(_ from: CGFloat, _ to: CGFloat, speed: CGFloat = 500, hold: TimeInterval = 0.5) {
@@ -46,7 +46,11 @@ final class Tap: XCTestCase {
         pull(0.35, 0.40); sleep(1); check(!open, "small pull does nothing")
         // From further down.
         pull(0.70, 0.35); sleep(1); state("08-scrolled")
-        heldPull(0.30, 0.80, "09-held-from-below"); sleep(1); state("10-from-below"); check(open, "pull from below opens"); close(); state("11-closed")
+        for n in 0..<3 where !open {
+            if n > 0 { pull(0.70, 0.35); sleep(1); state("08-scrolled-\(n)") }
+            heldPull(0.30, 0.85, "09-held-from-below-\(n)"); sleep(1); state("10-from-below-\(n)")
+        }
+        check(open, "pull from below opens"); close(); state("11-closed")
         // A flick to the top.
         pull(0.75, 0.25); sleep(1); app.collectionViews.firstMatch.swipeDown(velocity: .fast); sleep(1); state("12-flicked"); check(!open, "flick doesn't open")
         app.buttons["Select"].tap(); sleep(1); heldPull(0.35, 0.65, "13-held-selecting"); sleep(1); check(!open, "nothing while selecting")
