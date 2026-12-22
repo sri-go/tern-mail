@@ -18,6 +18,10 @@ struct ComposeContext {
     var files: [DraftAttachment] = []
     /// Files to copy over from the email being forwarded. Nil when Tern couldn't list them.
     var filesToCopy: [MailAttachment]? = []
+    /// Its composer's id, the same each time an email that waits on this device is opened.
+    var id = UUID()
+    /// It has words the server doesn't.
+    var unsaved = false
 }
 
 extension ComposeContext {
@@ -74,7 +78,7 @@ final class DraftWriter: Identifiable {
     /// The size of one piece of a file. Divisible by three, so the pieces' base64 joins up.
     private static let chunkBytes = 1_026_000
 
-    let id = UUID()
+    let id: UUID
     let threadId: String?
     let forwardOf: String?
     private(set) var draftId: Int?
@@ -83,11 +87,14 @@ final class DraftWriter: Identifiable {
     private(set) var uploads: [Upload] = []
     private(set) var sending = false
     var error: String?
+    /// There's no connection, so what you've written is saved on this device for now.
+    private(set) var keptHere = false
     /// Whether an address field is offering people to pick from.
     var completing = false
 
     @ObservationIgnored private let model: AppModel
-    @ObservationIgnored private let filesToCopy: [MailAttachment]?
+    /// The forwarded email's files that aren't on the draft yet. Nil when Tern couldn't list them.
+    @ObservationIgnored private var filesToCopy: [MailAttachment]?
     /// The fields as this composer opened, to tell whether you've added anything.
     @ObservationIgnored private let initial: Fields
     /// The fields as the server has them.
@@ -103,18 +110,20 @@ final class DraftWriter: Identifiable {
     /// The last saves of composers that have closed, by draft.
     private static var closing: [Int: Task<Void, Never>] = [:]
     private var jobs = 0
+    @ObservationIgnored private var copying = false
 
     init(_ context: ComposeContext, model: AppModel) {
         let start = Fields(to: context.to, cc: context.cc, bcc: context.bcc, subject: context.subject, body: context.body,
                            marks: context.marks, signature: context.signature)
         self.model = model
+        id = context.id
         threadId = context.threadId
         forwardOf = context.forwardOf
         draftId = context.draftId
         filesToCopy = context.filesToCopy
-        resumed = context.draftId != nil
+        resumed = context.draftId != nil || context.unsaved
         initial = start
-        saved = start
+        saved = context.unsaved ? Fields() : start
         files = context.files
         fields = start
     }
@@ -160,16 +169,16 @@ final class DraftWriter: Identifiable {
             // Another device may have carried on with it since this list was loaded.
             // A composer that just closed on it may still be saving.
             await Self.closing[draftId]?.value
-            guard let fresh = try? await model.api.draft(draftId), fields == saved else { return }
-            let context = ComposeContext(fresh)
-            let latest = Fields(to: context.to, cc: context.cc, bcc: context.bcc, subject: context.subject, body: context.body,
-                                marks: context.marks, signature: context.signature)
-            saved = latest
-            fields = latest
-            if jobs == 0 { files = fresh.attachments ?? [] }
-        } else if let forwardOf {
-            await copyFiles(from: forwardOf)
+            if let fresh = try? await model.api.draft(draftId), fields == saved {
+                let context = ComposeContext(fresh)
+                let latest = Fields(to: context.to, cc: context.cc, bcc: context.bcc, subject: context.subject, body: context.body,
+                                    marks: context.marks, signature: context.signature)
+                saved = latest
+                fields = latest
+                if jobs == 0 { files = fresh.attachments ?? [] }
+            }
         }
+        await copyFiles()
     }
 
     /// Fills in who a reply goes to, once the server has worked it out.
@@ -192,13 +201,42 @@ final class DraftWriter: Identifiable {
         typingPause?.cancel()
         typingPause = Task {
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, worthKeeping, fields != saved else { return }
-            do {
-                try await save()
-            } catch {
-                if !finished { self.error = "Not saved yet: \(error.localizedDescription)" }
+            while !Task.isCancelled, worthKeeping, fields != saved {
+                do {
+                    return try await save()
+                } catch let error as APIError where error.unreachable {
+                    guard !Task.isCancelled else { return }
+                    keepHere()
+                    try? await Task.sleep(for: .seconds(10))
+                } catch {
+                    if !finished { self.error = "Not saved yet: \(error.localizedDescription)" }
+                    return
+                }
             }
         }
+    }
+
+    /// Saves what you've written on this device, until the server can have it.
+    private func keepHere() {
+        guard !finished else { return }
+        keptHere = true
+        model.writing.insert(id)
+        model.wait(for: waiting())
+    }
+
+    private func waiting(sending: Bool = false, at: Date? = nil) -> WaitingEmail {
+        WaitingEmail(id: id, threadId: threadId, forwardOf: forwardOf, draftId: draftId, to: Addresses.trimmed(fields.to), cc: Addresses.trimmed(fields.cc),
+                     bcc: Addresses.trimmed(fields.bcc), subject: fields.subject, content: fields.content, signature: fields.signature, files: files,
+                     filesToCopy: filesToCopy ?? [], sending: sending, sendAt: at)
+    }
+
+    /// Puts an email that waited for a connection on the server, with its files. Throws if it has to wait longer.
+    func upload() async throws {
+        try await save()
+        await copyFiles()
+        model.filed(id, files: files, left: filesToCopy ?? [])
+        if let error { throw APIError(message: error, status: 400) }
+        if filesToCopy?.isEmpty == false { throw APIError.unreachable }
     }
 
     /// Writes the draft to the server, making it first if need be. One save runs at a time.
@@ -216,6 +254,8 @@ final class DraftWriter: Identifiable {
                 draftId = draft.id
             }
             saved = now
+            keptHere = false
+            model.saved(id, as: draft.id)
             if error?.hasPrefix("Not saved yet") == true { error = nil }
             await model.savedDraft(draft)
         }
@@ -231,6 +271,7 @@ final class DraftWriter: Identifiable {
         guard worthKeeping else {
             // Only a forward gets this far with a draft: the one made to hold its files.
             if draftId != nil || jobs > 0 || saveTask != nil { Task { await discard() } }
+            model.dropWaiting(id)
             return
         }
         let news = !quietly && (!resumed || fields != saved)
@@ -239,9 +280,22 @@ final class DraftWriter: Identifiable {
                 do {
                     if fields != saved || draftId == nil { try await save() }
                     if news { model.show("Draft saved in Review", actionId: nil) }
+                    if filesToCopy?.isEmpty == false {
+                        // The forwarded email's files still wait for a connection.
+                        model.wait(for: waiting())
+                        model.writing.remove(id)
+                    } else {
+                        model.dropWaiting(id)
+                    }
+                    return
+                } catch let error as APIError where error.unreachable {
+                    keepHere()
+                    model.writing.remove(id)
+                    if news { model.show("Draft saved on this device", actionId: nil) }
                     return
                 } catch let error as APIError where (400..<500).contains(error.status) {
                     model.showProblem("Couldn't save your draft: \(error.message)")
+                    model.writing.remove(id)
                     return
                 } catch {
                     if attempt == 0 { model.showProblem("Couldn't save your draft yet. Tern will keep trying while it's open.") }
@@ -256,6 +310,7 @@ final class DraftWriter: Identifiable {
         typingPause?.cancel()
         finished = true
         uploads = []
+        model.dropWaiting(id)
         while let running = saveTask { _ = try? await running.value }
         if let draftId { await model.discardDraft(draftId) }
     }
@@ -270,11 +325,22 @@ final class DraftWriter: Identifiable {
         typingPause?.cancel()
         defer { sending = false }
         do {
+            if Connection.shared.offline { throw APIError.unreachable }
             // Twice at most: what was typed while the first save ran goes in the second.
             try await save()
             if fields != saved { try await save() }
+            // The forwarded email's files, if there was no connection to copy them.
+            await copyFiles()
+            // One that couldn't come along: say so, rather than send the email without it.
+            if error != nil { return false }
+            if filesToCopy?.isEmpty == false { throw APIError.unreachable }
             guard let draftId else { return false }
             try await model.sendDraft(draftId, at: at)
+            finished = true
+            model.dropWaiting(id)
+            return true
+        } catch let error as APIError where error.unreachable {
+            model.queue(waiting(sending: true, at: at))
             finished = true
             return true
         } catch {
@@ -353,23 +419,39 @@ final class DraftWriter: Identifiable {
         return false
     }
 
-    private func copyFiles(from messageId: String) async {
-        guard let filesToCopy else {
+    /// Copies what's left of a forwarded email's files. Those there's no connection for stay for next time.
+    private func copyFiles() async {
+        guard let messageId = forwardOf else { return }
+        guard let files = filesToCopy else {
+            filesToCopy = []
             complain("Tern couldn't check whether that email has files. If it does, they won't be forwarded.")
             return
         }
-        guard !filesToCopy.isEmpty else { return }
+        guard !files.isEmpty, !copying else { return }
+        copying = true
         jobs += 1
-        defer { jobs -= 1 }
-        for file in filesToCopy {
+        defer {
+            jobs -= 1
+            copying = false
+        }
+        for file in files {
             guard !finished else { return }
-            guard fits(file.size, file.filename) else { continue }
+            guard fits(file.size, file.filename) else {
+                filesToCopy?.removeAll { $0.id == file.id }
+                continue
+            }
             do {
                 let data = try await model.api.attachment(messageId, file.partId)
                 if let added = await upload(file.filename, type: file.mimeType, data: data, contentId: file.inline ? file.contentId : nil) {
                     copied.insert(added.id)
+                } else if Connection.shared.offline {
+                    return
                 }
+                filesToCopy?.removeAll { $0.id == file.id }
+            } catch let error as APIError where error.unreachable {
+                return
             } catch {
+                filesToCopy?.removeAll { $0.id == file.id }
                 complain("Couldn't bring \(file.filename) along: \(error.localizedDescription)")
             }
         }
@@ -402,7 +484,8 @@ final class DraftWriter: Identifiable {
             return file
         } catch {
             if let started { try? await model.api.removeAttachment(started.draft, started.file) }
-            if !(error is CancellationError) { complain("Couldn't attach \(name): \(error.localizedDescription)") }
+            // A forwarded email's file is tried again by itself.
+            if !(error is CancellationError), !(copying && Connection.shared.offline) { complain("Couldn't attach \(name): \(error.localizedDescription)") }
             return nil
         }
     }

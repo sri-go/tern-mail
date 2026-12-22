@@ -26,6 +26,8 @@ final class MacUI {
     /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
     var replyFocus = 0
     var listFocus = 0
+    /// Bumped by `startSearch` to put the cursor in the search field.
+    var searchFocus = 0
     /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
     var steps = 0
     var selectedDraft: Int?
@@ -167,6 +169,12 @@ final class MacUI {
         }
     }
 
+    /// ⌘F: puts the cursor in the search field, from a compose window too.
+    func startSearch() {
+        searchFocus += 1
+        if !windows.isEmpty { Self.showMain() }
+    }
+
     /// Leaves the search, and drops one that hasn't answered yet.
     func endSearch() {
         search?.cancel()
@@ -195,14 +203,6 @@ final class MacUI {
         }
         // At once, so the row leaves in the same frame the selection moves on.
         Task.immediate { await model.perform(action, on: t) }
-    }
-
-    func done(_ t: ThreadSummary, model: AppModel) {
-        act(t.inInbox ? .archive : .unarchive, on: t, model: model)
-    }
-
-    func toggleStar(_ t: ThreadSummary, model: AppModel) {
-        act(t.starred ? .unstar : .star, on: t, model: model)
     }
 
     /// Starts a new message in the right pane.
@@ -302,7 +302,7 @@ final class MacUI {
             writer = open
         } else if let saved = model.savedReply(in: threadId) {
             // It keeps the recipients it was saved with.
-            inlineReply = DraftWriter(ComposeContext(saved), model: model)
+            inlineReply = DraftWriter(saved, model: model)
             inlineReplyAll = !saved.cc.isEmpty
             replyFocus += 1
             return
@@ -376,7 +376,8 @@ final class MacUI {
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
-    /// A reply all, F forward, U unread, J and K to move (as the arrows do), C to write, Z to undo. On a folded stack, Return opens it,
+    /// A reply all, F forward, U unread, J and K to move (as the arrows do). C to write and Z to undo work in the whole
+    /// window, so they're in MacPaneKeys. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
     /// extend the selection, and then E, S, H and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
@@ -399,14 +400,6 @@ final class MacUI {
             return .handled
         case "K":
             extendPick(-1, model: model)
-            return .handled
-        case "c":
-            write(model: model)
-            return .handled
-        case "z":
-            // Undoes whatever the undo bar is offering, as long as it's showing.
-            guard model.toast?.canUndo == true else { return .ignored }
-            Task { await model.undoToast() }
             return .handled
         default:
             break

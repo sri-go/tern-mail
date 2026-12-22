@@ -88,7 +88,7 @@ struct MailView: View {
                 CalendarScreen()
             }
         }
-        .onChange(of: model.reopened?.draftId) {
+        .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
             compose = DraftWriter(taken, model: model)
@@ -157,6 +157,7 @@ struct ThreadList: View {
 
     var body: some View {
         List {
+            OfflineRow()
             ForEach(threads) { thread in
                 NavigationLink(value: thread) {
                     ThreadRow(thread: thread)

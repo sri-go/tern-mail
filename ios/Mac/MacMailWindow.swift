@@ -5,6 +5,7 @@ struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @EnvironmentObject private var updater: MacUpdater
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var ui = ui
@@ -17,6 +18,7 @@ struct MacMailWindow: View {
                 if ui.sidebar == "review" {
                     // An email being written is already among your drafts here.
                     MacReviewList()
+                        .safeAreaInset(edge: .top, spacing: 0) { OfflineNote().background(.background) }
                 } else if ui.sidebar == "calendar" {
                     MacCalendarSide()
                         .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
@@ -24,6 +26,7 @@ struct MacMailWindow: View {
                     MacThreadList(threads: ui.visible(model))
                         .safeAreaInset(edge: .top, spacing: 0) {
                             VStack(spacing: 0) {
+                                OfflineNote().background(.background)
                                 if ui.searchResults == nil { SplitTabBar() }
                                 MacWritingRow()
                             }
@@ -36,6 +39,8 @@ struct MacMailWindow: View {
             MacDetail()
         }
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
+        .searchFocused($searchFocused)
+        .onChange(of: ui.searchFocus) { searchFocused = true }
         .onSubmit(of: .search) { ui.runSearch(model: model) }
         .onChange(of: ui.query) {
             if ui.query.isEmpty { ui.endSearch() }
@@ -58,20 +63,15 @@ struct MacMailWindow: View {
                 }
             }
         }
-        .onChange(of: model.reopened?.draftId) {
+        .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
             ui.compose = DraftWriter(taken, model: model)
         }
-        .confirmationDialog(
-            "Snooze until",
-            isPresented: Binding(get: { ui.snoozing != nil }, set: { if !$0 { ui.snoozing = nil } }),
-            presenting: ui.snoozing
-        ) { thread in
-            ForEach(Snooze.options()) { option in
-                Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
-            }
+        .sheet(item: $ui.snoozing) { thread in
+            MacSnoozeSheet { date in ui.act({ _ in .snooze(date) }, on: ui.targets(thread, model: model), model: model) }
         }
+        .background { MacPaneKeys() }
         .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay(alignment: .bottomLeading) { MacToast() }
         .overlay {
@@ -83,7 +83,53 @@ struct MacMailWindow: View {
     }
 
     private func loadLabels() async {
-        if let labels = try? await model.api.labels() { ui.labels = labels }
+        if ui.labels.isEmpty { ui.labels = model.labels }
+        guard let labels = try? await model.api.labels() else { return }
+        ui.labels = labels
+        model.keep(labels: labels)
+    }
+}
+
+/// When to bring an email back. A sheet, since a Mac dialog holds only four buttons: with every time
+/// in it there's no Cancel, and Esc does nothing.
+private struct MacSnoozeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let snooze: (Date) -> Void
+
+    var body: some View {
+        let options = Snooze.options()
+        VStack(spacing: 8) {
+            Text("Snooze until")
+                .font(.headline)
+                .padding(.bottom, 6)
+            ForEach(options) { option in
+                // Return takes the first.
+                if option.id == options.first?.id {
+                    button(option)
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    button(option)
+                }
+            }
+            Button(role: .cancel) { dismiss() } label: {
+                Text("Cancel").frame(maxWidth: .infinity)
+            }
+            .keyboardShortcut(.cancelAction)
+            .padding(.top, 6)
+        }
+        .controlSize(.large)
+        .padding(20)
+        .frame(width: 240)
+    }
+
+    private func button(_ option: SnoozeOption) -> some View {
+        Button {
+            dismiss()
+            snooze(option.date)
+        } label: {
+            Text(option.label).frame(maxWidth: .infinity)
+        }
     }
 }
 
@@ -257,11 +303,18 @@ struct MacThreadList: View {
         // Give the keys back to the list when ⌘K closes.
         .onChange(of: ui.paletteOpen) { if !ui.paletteOpen { focused = true } }
         .onChange(of: ui.listFocus) { focused = true }
+        // And when the email you'd clicked into gives way to the next, or to several selected ones.
+        .onChange(of: ui.selectedThread) { takeKeysBack() }
+        .onChange(of: ui.picking) { takeKeysBack() }
         // Moving by key can land on a row that's out of view.
         .onChange(of: ui.steps) {
             if let row = ui.focusedMessage ?? ui.selectedThread { scroller.scrollTo(row) }
         }
         }
+    }
+
+    private func takeKeysBack() {
+        if !ui.writing, MacPaneKeys.reading(in: NSApp.keyWindow) { focused = true }
     }
 
     /// A click on a stack, which the list doesn't see: the first selects it and the next opens it,

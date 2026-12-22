@@ -287,6 +287,8 @@ interface DemoEvent {
   meet?: string;
   with?: { name: string; email: string }[];
   mine?: CalendarGuest["response"];
+  /** For an all-day event, how many more days it runs. */
+  nights?: number;
   home?: boolean;
 }
 
@@ -304,6 +306,7 @@ const week: DemoEvent[] = [
   { days: [5], title: "Winter concert", from: 10, to: 11, location: "Riverside School gym", home: true },
   { days: [5], title: "Vendor demo", from: 10.5, to: 11.5, with: [ANA], mine: "declined" },
   { days: [6], title: "Farmers' market", home: true },
+  { days: [2], title: "Stay at Harbor Hotel", nights: 2, home: true },
 ];
 
 /** The same made-up week, every week. `from` is midnight where the person is, which sets the days. */
@@ -324,7 +327,7 @@ export function demoCalendar(from: number, to: number, answers: Record<string, C
         start: timed ? day + e.from! * H : null,
         end: timed ? day + e.to! * H : null,
         startDate: timed ? null : date(0),
-        endDate: timed ? null : date(1),
+        endDate: timed ? null : date(1 + (e.nights ?? 0)),
         location: e.location ?? "",
         description: e.description ?? "",
         meetUrl: e.meet ? `https://meet.example/${e.meet}` : null,

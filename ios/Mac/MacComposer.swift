@@ -128,6 +128,7 @@ struct MacDraftForm: View {
                     .onTapGesture { control.focus() }
             }
             VStack(alignment: .leading, spacing: 12) {
+                KeptHereNote(writer: writer)
                 if writer.forwardOf != nil {
                     Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
                         .font(.caption)

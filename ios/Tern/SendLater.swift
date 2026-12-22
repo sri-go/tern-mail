@@ -28,7 +28,18 @@ enum SendLater {
 extension AppModel {
     /// Sends a saved draft, now or at `at`. Now means after the Undo Send seconds: the bar offers
     /// Undo for that long. Every Send button, in a composer or on a draft's card, ends up here.
+    /// Without a connection the draft waits on this device and goes out when there is one.
     func sendDraft(_ id: Int, at: Date? = nil) async throws {
+        do {
+            if Connection.shared.offline { throw APIError.unreachable }
+            try await deliverDraft(id, at: at)
+        } catch let error as APIError where error.unreachable {
+            guard let draft = drafts.first(where: { $0.id == id }) else { throw error }
+            queue(WaitingEmail(sending: draft, at: at))
+        }
+    }
+
+    func deliverDraft(_ id: Int, at: Date?) async throws {
         let result = try await api.sendDraft(id, at: at)
         withAnimation(Motion.move) { drafts.removeAll { $0.id == id } }
         if let seconds = result.undoSeconds {

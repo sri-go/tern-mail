@@ -7,6 +7,11 @@ struct MacReviewList: View {
 
     var body: some View {
         List(selection: Binding(get: { ui.writing ? ui.compose?.draftId : ui.selectedDraft }, set: { ui.review($0) })) {
+            if !model.waitingEmails.isEmpty {
+                Section("Waiting for a connection") {
+                    ForEach(model.waitingEmails) { WaitingEmailRow(email: $0) }
+                }
+            }
             Section("Waiting for you") {
                 if model.agentDrafts.isEmpty {
                     Text("No drafts waiting.")

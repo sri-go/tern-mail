@@ -2,13 +2,24 @@ import AppKit
 
 /// For screenshots on the build machine; does nothing in Release builds. Launch with
 /// `-snapshotTo /path/shot.png` and the app draws its window into that file, then quits.
-/// It draws the window itself, so it needs no screen-recording permission.
+/// It draws the window itself, so it needs no screen-recording permission. `-snapshotWidth 1512`
+/// first makes the window that wide, even past the edge of the build machine's small screen, with
+/// the middle column at its narrowest.
 func macSnapshotIfAsked() async {
     #if DEBUG
     guard let path = UserDefaults.standard.string(forKey: "snapshotTo") else { return }
     if UserDefaults.standard.bool(forKey: "snapshotDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
     NSApp.activate()
-    try? await Task.sleep(for: .seconds(15))
+    let width = UserDefaults.standard.double(forKey: "snapshotWidth")
+    if width > 0 {
+        try? await Task.sleep(for: .seconds(6))
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) {
+            window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: width, height: window.frame.height)), display: true)
+            try? await Task.sleep(for: .seconds(1))
+            if let split = splitView(in: window.contentView), split.arrangedSubviews.count > 2 { split.setPosition(320, ofDividerAt: 1) }
+        }
+    }
+    try? await Task.sleep(for: .seconds(width > 0 ? 8 : 15))
     guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
           let view = window.contentView?.superview ?? window.contentView,
           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
@@ -24,14 +35,23 @@ func macSnapshotIfAsked() async {
     #endif
 }
 
+#if DEBUG
+private func splitView(in view: NSView?) -> NSSplitView? {
+    guard let view else { return nil }
+    if let split = view as? NSSplitView { return split }
+    return view.subviews.lazy.compactMap { splitView(in: $0) }.first
+}
+#endif
+
 /// For the same screenshots: `-startTab invoice` opens the demo email that has a file, and
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
 /// `-startTab conversation` opens the one with several emails, `-startTab compose` a new message
-/// with some of everything in it, `-startTab popout` the same in a window of its own, and `-startTab calendar` the calendar with an event picked.
+/// with some of everything in it, `-startTab popout` the same in a window of its own,
+/// `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
-    if screen == "conversation" { ui.selectedThread = "demo-project" }
+    if screen == "conversation" || screen == "offline" { ui.selectedThread = "demo-project" }
     if screen == "invite" { ui.selectedThread = "demo-recruiter" }
     if screen == "compose" { debugCompose(model) { ui.compose = $0 } }
     if screen == "popout" {
@@ -40,7 +60,8 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
             ui.popOut($0)
         }
     }
-    if screen == "calendar" {
+    if screen == "event" {
+        ui.sidebar = "calendar"
         Task {
             while !model.calendar.ready { try? await Task.sleep(for: .milliseconds(200)) }
             model.calendar.selected = model.calendar.days.flatMap { model.calendar.events(on: $0) }.first { $0.title.contains("roadmap") }?.id

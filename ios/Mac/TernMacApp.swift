@@ -40,6 +40,9 @@ struct TernMacApp: App {
                 Button("Get New Mail") { Task { await model.syncAndReload() } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(!model.signedIn)
+                Button("Search Mail") { ui.startSearch() }
+                    .keyboardShortcut("f")
+                    .disabled(!model.signedIn || ui.paletteOpen)
                 Divider()
                 Button("Review") { ui.choose("review", model: model) }
                     .keyboardShortcut("1")
@@ -93,6 +96,7 @@ struct MacRootView: View {
                         await model.loadReview()
                         debugOpenThread(model, ui)
                         debugSendLater(model, ui)
+                        await debugWorkOffline(model)
                     }
                     .task { await model.followChanges() }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }

@@ -28,6 +28,7 @@ struct ComposerView: View {
                 Section {
                     RichTextEditor(content: $writer.fields.content, control: control, minHeight: 220)
                     SignaturePreview(writer: writer)
+                    KeptHereNote(writer: writer)
                 } footer: {
                     if writer.forwardOf != nil { Text("The forwarded email goes below this.") }
                 }
