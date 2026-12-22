@@ -1,9 +1,10 @@
-import type { Label } from "../shared/types";
+import type { CalendarResponse, Label } from "../shared/types";
+import { setAnswer } from "./calendar";
 import type { Db } from "./db";
 import { getMessages, getThreadRow, upsertLabel, upsertThread } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
-import { demoFile } from "./demo";
+import { demoAnswer, demoFile } from "./demo";
 import { GmailClient } from "./gmail";
 import type { OutgoingMail, ParsedMessage } from "./mime";
 import { buildMessage, buildRawMessage, bytesToBase64, parseAddress } from "./mime";
@@ -17,6 +18,8 @@ export interface MailProvider {
   send(mail: OutgoingMail, threadId: string | null): Promise<{ messageId: string; threadId: string }>;
   /** A file from an email, as JSON: { size, data }, with data in base64url. */
   attachment(messageId: string, partId: string): Promise<Response>;
+  /** Answers an invitation on the person's calendar and returns the answer it replaces. */
+  answer(eventId: string, response: CalendarResponse): Promise<CalendarResponse>;
 }
 
 export function providerFor(env: Env, db: Db): MailProvider {
@@ -53,6 +56,10 @@ export class GmailProvider implements MailProvider {
   attachment(messageId: string, partId: string) {
     return this.gmail.attachment(messageId, partId);
   }
+
+  answer(eventId: string, response: CalendarResponse) {
+    return setAnswer(this.gmail, eventId, response);
+  }
 }
 
 export class DemoProvider implements MailProvider {
@@ -73,6 +80,10 @@ export class DemoProvider implements MailProvider {
     const bytes = demoFile(messageId, partId);
     if (!bytes) return Response.json({ error: "The demo doesn't keep the files you send." }, { status: 404 });
     return Response.json({ size: bytes.length, data: bytesToBase64(bytes) });
+  }
+
+  answer(eventId: string, response: CalendarResponse) {
+    return demoAnswer(this.db, eventId, response);
   }
 
   async send(mail: OutgoingMail, threadId: string | null) {

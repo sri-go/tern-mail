@@ -10,9 +10,10 @@ struct MailView: View {
     @State private var showSearch = false
     @State private var showSettings = false
     @State private var showCalendar = false
+    @State private var path: [ThreadSummary] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if reviewing {
                     ReviewView()
@@ -104,6 +105,9 @@ struct MailView: View {
             case "search": showSearch = true
             case "compose": debugCompose(model) { compose = $0 }
             case "calendar": showCalendar = true
+            case "invite":
+                while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+                path = model.threads.filter { $0.id == "demo-recruiter" }
             default: break
             }
             await model.loadReview()

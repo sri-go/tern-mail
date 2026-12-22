@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import type { AccountStatus, Mailbox, SendResult, ThreadDetail } from "../shared/types";
+import type { AccountStatus, Attachment, Mailbox, SendResult, ThreadDetail } from "../shared/types";
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
-import { MAX_DAYS, readCalendar } from "./calendar";
+import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
 import type { Db } from "./db";
 import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
@@ -14,6 +14,7 @@ import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
 import { searchMail } from "./search";
 import { handleRpc } from "./mcp";
+import { isCalendarFile } from "./mime";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
@@ -183,7 +184,20 @@ app.post("/api/threads/:id/actions", async (c) => {
   return c.json({ ...result, thread: await getThreadRow(db(c.env), id) });
 });
 
-// Google Calendar between two times, read live. There is no way to change it from here, and agents have no tool for it.
+// The event an email invites you to, found through the calendar file on the email.
+app.get("/api/messages/:id/invitation", async (c) => {
+  const row = await db(c.env).prepare("SELECT attachments FROM messages WHERE id = ?").bind(c.req.param("id")).first<{ attachments: string | null }>();
+  const file = (JSON.parse(row?.attachments ?? "[]") as Attachment[]).find(isCalendarFile);
+  if (!file) return c.json({ error: "That email has no invitation." }, 404);
+  return c.json(await readInvitation(c.env, db(c.env), await providerFor(c.env, db(c.env)).attachment(c.req.param("id"), file.partId)));
+});
+
+app.post("/api/calendar/answer", async (c) => {
+  const body = await c.req.json<{ event?: string; response?: string; threadId?: string }>();
+  return c.json(await mailbox.answerInvitation(human(c.env), String(body.event ?? ""), String(body.response ?? ""), body.threadId ?? null));
+});
+
+// Google Calendar between two times, read live. Agents have no tool for it.
 app.get("/api/calendar", async (c) => {
   const from = Number(c.req.query("from"));
   const to = Number(c.req.query("to"));

@@ -1,4 +1,5 @@
-import type { ActionKind, ActionRecord, Actor, Draft, DraftAttachment, Label } from "../shared/types";
+import type { ActionKind, ActionRecord, Actor, CalendarResponse, Draft, DraftAttachment, Label } from "../shared/types";
+import { AnswerError } from "./calendar";
 import type { Db } from "./db";
 import {
   applyLabelsLocally,
@@ -43,7 +44,8 @@ export class MailboxError extends Error {
 type UndoSpec =
   | { type: "labels"; add: string[]; remove: string[]; snoozedUntil?: number | null }
   | { type: "discard_draft"; draftId: number }
-  | { type: "cancel_send"; draftId: number };
+  | { type: "cancel_send"; draftId: number }
+  | { type: "answer"; eventId: string; response: CalendarResponse };
 
 const PROTECTED_LABELS = new Set(["TRASH", "SPAM", "SENT", "DRAFT", "CHAT"]);
 
@@ -197,6 +199,8 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     }
   } else if (spec.type === "cancel_send") {
     await cancelSend(ctx, spec.draftId);
+  } else if (spec.type === "answer") {
+    await giveAnswer(ctx, spec.eventId, spec.response);
   } else {
     const draft = await getDraft(ctx.db, spec.draftId);
     if (draft?.status === "pending" && draft.sendAt !== null) throw new MailboxError("That draft is scheduled to send. Cancel the send first.", 409);
@@ -207,6 +211,32 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     if (res.meta.changes) await dropAttachments(ctx.db, spec.draftId);
   }
   await ctx.db.prepare("UPDATE actions SET undone_at = ? WHERE id = ?").bind(Date.now(), actionId).run();
+}
+
+// ---------- invitations ----------
+
+const ANSWERS: CalendarResponse[] = ["accepted", "tentative", "declined"];
+
+/** An answer goes out to the event's organizer, so like sending mail it's only ever the person's to give. */
+async function giveAnswer(ctx: Ctx, eventId: string, response: CalendarResponse): Promise<CalendarResponse> {
+  if (ctx.actor !== "human") throw new MailboxError("Only you can answer invitations.", 403);
+  try {
+    return await ctx.provider.answer(eventId, response);
+  } catch (err) {
+    if (err instanceof AnswerError) throw new MailboxError(err.message, 409);
+    throw err;
+  }
+}
+
+/** Answers an invitation, from its email (`threadId`) or from the calendar. */
+export async function answerInvitation(ctx: Ctx, eventId: string, response: string, threadId: string | null): Promise<ChangeResult> {
+  const answer = ANSWERS.find((a) => a === response);
+  if (!eventId || !answer) throw new MailboxError("Answer yes, maybe or no.");
+  const before = await giveAnswer(ctx, eventId, answer);
+  if (before === answer) return { actionId: null, changed: false };
+  // Agents can read this log but not the calendar, so it doesn't say which event it was.
+  const actionId = await record(ctx, "answer_invitation", threadId, { response: answer }, { type: "answer", eventId, response: before });
+  return { actionId, changed: true };
 }
 
 // ---------- drafts ----------

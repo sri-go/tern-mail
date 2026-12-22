@@ -1,6 +1,6 @@
-import type { Attachment, CalendarEvent, CalendarGuest } from "../shared/types";
+import type { Attachment, CalendarEvent, CalendarGuest, CalendarResponse } from "../shared/types";
 import type { Db } from "./db";
-import { getAccount, upsertLabel, upsertThread } from "./db";
+import { getAccount, getSetting, setSetting, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
 
 // A made-up inbox, so Tern can be tried without a Google account. Every name and address is fictional.
@@ -48,8 +48,13 @@ function invoicePdf(): Uint8Array {
 }
 
 export function demoFile(messageId: string, partId: string): Uint8Array | null {
-  return messageId === "demo-invoice-0" && partId === "1" ? invoicePdf() : null;
+  if (partId !== "1") return null;
+  if (messageId === "demo-invoice-0") return invoicePdf();
+  return messageId === "demo-recruiter-0" ? inviteFile() : null;
 }
+
+/** Its event is `demoInvitation`. */
+const inviteFile = () => new TextEncoder().encode("BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:fernhill@demo.tern\r\nSUMMARY:Fernhill intro call\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
 
 const threads: DemoThread[] = [
   {
@@ -85,7 +90,8 @@ const threads: DemoThread[] = [
       {
         from: { name: "Priya Shah", email: "priya@fernhill.example" },
         ago: 3 * H,
-        body: "Hi,\n\nI lead engineering hiring at Fernhill. We're building scheduling tools for clinics and your background in health tech stood out. Would you be open to a 20-minute call next week?\n\nBest,\nPriya",
+        body: "Hi,\n\nI lead engineering hiring at Fernhill. We're building scheduling tools for clinics and your background in health tech stood out. Would you be open to a short call? I've sent an invitation for Wednesday.\n\nBest,\nPriya",
+        attachments: [{ partId: "1", filename: "invite.ics", mimeType: "application/ics", size: inviteFile().length, contentId: null, inline: false }],
       },
     ],
   },
@@ -301,7 +307,7 @@ const week: DemoEvent[] = [
 ];
 
 /** The same made-up week, every week. `from` is midnight where the person is, which sets the days. */
-export function demoCalendar(from: number, to: number): CalendarEvent[] {
+export function demoCalendar(from: number, to: number, answers: Record<string, CalendarResponse> = {}): CalendarEvent[] {
   const events: CalendarEvent[] = [];
   for (let day = from; day < to; day += 24 * H) {
     // Midday is the same date in UTC as where the person is, nearly everywhere.
@@ -310,9 +316,10 @@ export function demoCalendar(from: number, to: number): CalendarEvent[] {
     week.forEach((e, i) => {
       if (!e.days.includes(noon.getUTCDay())) return;
       const timed = e.from !== undefined && e.to !== undefined;
-      const mine = e.mine ?? "accepted";
+      const id = `demo/${date(0)}-${i}`;
+      const mine = answers[id] ?? e.mine ?? "accepted";
       events.push({
-        id: `demo/${date(0)}-${i}`,
+        id,
         title: e.title,
         start: timed ? day + e.from! * H : null,
         end: timed ? day + e.to! * H : null,
@@ -325,10 +332,33 @@ export function demoCalendar(from: number, to: number): CalendarEvent[] {
         organizer: e.with?.[0]?.name ?? ME.name,
         guests: e.with ? [{ ...ME, response: mine, self: true }, ...e.with.map((p) => ({ ...p, response: "accepted" as const, self: false }))] : [],
         myResponse: e.with ? mine : null,
+        answerable: Boolean(e.with),
+        seriesId: null,
+        repeats: false,
         calendar: e.home ? "Home" : "Work",
         color: e.home ? "#0b8043" : "#3f51b5",
       });
     });
   }
   return events.sort((a, b) => (a.start ?? Date.parse(a.startDate!)) - (b.start ?? Date.parse(b.startDate!)));
+}
+
+const ANSWERS_KEY = "demo_answers";
+
+/** Your answers in the demo, by event, where the real calendar has Google to keep them. */
+export async function demoAnswers(db: Db): Promise<Record<string, CalendarResponse>> {
+  return JSON.parse((await getSetting(db, ANSWERS_KEY)) ?? "{}") as Record<string, CalendarResponse>;
+}
+
+export async function demoAnswer(db: Db, eventId: string, response: CalendarResponse): Promise<CalendarResponse> {
+  const answers = await demoAnswers(db);
+  const mine = week[Number(eventId.split("-").pop())]?.mine ?? "accepted";
+  await setSetting(db, ANSWERS_KEY, JSON.stringify({ ...answers, [eventId]: response }));
+  return answers[eventId] ?? mine;
+}
+
+/** The event the demo's invitation is for: the next Fernhill call, at 11 AM in New York in winter. */
+export function demoInvitation(answers: Record<string, CalendarResponse>): CalendarEvent {
+  const today = new Date().setUTCHours(5, 0, 0, 0);
+  return demoCalendar(today, today + 7 * 24 * H, answers).find((e) => e.title.startsWith("Fernhill"))!;
 }
