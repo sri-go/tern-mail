@@ -119,7 +119,7 @@ private struct SearchResults: View {
 /// How far the list is being pulled down to search, for the bar that shows it.
 @Observable
 final class SearchPull {
-    /// Only while it's a pull from the top, so a flick that bounces there shows no bar.
+    /// Only while a finger pulls it, or lets go of a pull: a flick that bounces off the top shows no bar.
     fileprivate(set) var distance: CGFloat = 0
     /// Letting go now opens search.
     fileprivate(set) var ready = false
@@ -166,7 +166,7 @@ private struct PullToSearch: ViewModifier {
     }
 
     private func show(_ past: CGFloat) {
-        let distance = enabled && fromTop ? max(0, past) : 0
+        let distance = enabled && (touched || fromTop) ? max(0, past) : 0
         if pull.distance != distance { pull.distance = distance }
         let ready = touched && distance > SearchPull.enough
         if pull.ready != ready { pull.ready = ready }

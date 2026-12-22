@@ -111,6 +111,8 @@ struct MailView: View {
             // Over everything, so the list keeps its place for when the search is done.
             if searching {
                 SearchScreen { searching = false }
+                    // VoiceOver stays in it, and off the list below.
+                    .accessibilityAddTraits(.isModal)
                     .transition(.opacity)
             }
         }
