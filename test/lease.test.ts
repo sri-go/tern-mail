@@ -91,7 +91,7 @@ describe("the sorter, twice at once", () => {
     await updateSorterSettings({ DEMO_MODE: "true" } as never, db, { enabled: true });
     const seen: SortInput[] = [];
     const claude: Classifier = {
-      name: "claude",
+      name: "Claude",
       async classify(input) {
         seen.push(input);
         await new Promise((r) => setTimeout(r, 1));

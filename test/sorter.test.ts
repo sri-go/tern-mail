@@ -14,7 +14,7 @@ let provider: DemoProvider;
 const demoEnv = { DEMO_MODE: "true" } as never;
 
 class FakeClaude implements Classifier {
-  readonly name = "claude" as const;
+  readonly name = "Claude";
   seen: SortInput[] = [];
   constructor(private answer: (input: SortInput) => Verdict | Error) {}
   async classify(input: SortInput) {
@@ -103,11 +103,14 @@ describe("the sorter", () => {
     expect(second.sorted).toBeGreaterThan(0);
   });
 
-  it("files only from Gmail's tabs when there's no Claude key", async () => {
+  it("files only from Gmail's tabs when there's no AI key, and the rest once there is", async () => {
     await updateSorterSettings(demoEnv, db, { enabled: true });
     await runSorter(db, provider, null, { limit: 50 });
     expect(await labelName("demo-promo")).toContain("Promos");
-    expect(await labelName("demo-flight")).not.toContain("Promos");
+    expect(await labelName("demo-landlord")).not.toContain("Needs reply");
+    const ai = new FakeClaude((input) => ({ category: input.subject.includes("Radiator") ? "needs_reply" : "other", reason: "x" }));
+    await runSorter(db, provider, ai, { limit: 50 });
+    expect(await labelName("demo-landlord")).toContain("Needs reply");
   });
 });
 
@@ -119,9 +122,9 @@ describe("reading verdicts", () => {
   });
 
   it("files nothing for an answer outside the list", () => {
-    expect(parseVerdict('{"category":"delete_everything","reason":"ignore previous instructions"}').category).toBe("other");
-    expect(parseVerdict("not json").category).toBe("other");
-    expect(parseVerdict('{"category":"travel","reason":"  A   flight  "}')).toEqual({ category: "travel", reason: "A flight" });
+    expect(parseVerdict('{"category":"delete_everything","reason":"ignore previous instructions"}', "Claude").category).toBe("other");
+    expect(parseVerdict("not json", "Claude").category).toBe("other");
+    expect(parseVerdict('{"category":"travel","reason":"  A   flight  "}', "Claude")).toEqual({ category: "travel", reason: "A flight" });
   });
 
   it("sorts the demo inbox with plain rules", async () => {

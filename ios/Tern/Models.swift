@@ -219,13 +219,32 @@ nonisolated struct AccountStatus: Codable {
     var mcpTokenSet: Bool
 }
 
-/// The built-in sorter's switches, and whether it can reach Claude ("connected", "missing" or "demo").
+/// The built-in sorter's switches, the AI model it asks, and the ones to choose from.
 nonisolated struct SorterStatus: Codable {
     var enabled: Bool
     var archiveNoise: Bool
+    /// Whether it can reach the chosen model: "connected", "missing" (no API key) or "demo".
     var claude: String
     var lastRunAt: Double?
     var lastError: String?
+    /// The chosen model's id. This and `providers` are missing on a server from before the choice.
+    var model: String?
+    var providers: [AIProvider]?
+}
+
+/// A company whose AI models can sort mail.
+nonisolated struct AIProvider: Codable, Identifiable {
+    var id: String
+    var name: String
+    /// The Worker secret that holds its API key, and whether that is set.
+    var secret: String
+    var ready: Bool
+    var models: [AIModel]
+}
+
+nonisolated struct AIModel: Codable, Identifiable {
+    var id: String
+    var name: String
 }
 
 nonisolated struct ActResult: Codable {

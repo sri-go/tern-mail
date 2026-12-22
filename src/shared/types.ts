@@ -183,12 +183,21 @@ export interface SendResult {
   threadId?: string;
 }
 
-/** The built-in sorter: whether it runs, and whether it can reach Claude. */
+/** A company whose AI models Tern can use. */
+export type AiProviderId = "claude" | "openai";
+
+/** The built-in sorter: whether it runs, which AI model it asks, and the ones to choose from. */
 export interface SorterStatus {
   enabled: boolean;
   archiveNoise: boolean;
-  /** "demo" sorts the made-up inbox with simple rules; "missing" means only Gmail's tabs are used. */
+  /** "demo" sorts the made-up inbox with simple rules; "missing" means the chosen model has no API key, so only Gmail's tabs are used. */
+  ai: "connected" | "missing" | "demo";
+  /** The same as `ai`, for apps from before the choice of model. */
   claude: "connected" | "missing" | "demo";
+  provider: AiProviderId;
+  model: string;
+  /** `secret` is the Worker secret that holds its API key, and `ready` says whether that is set. */
+  providers: { id: AiProviderId; name: string; secret: string; ready: boolean; models: { id: string; name: string }[] }[];
   lastRunAt: number | null;
   lastError: string | null;
 }

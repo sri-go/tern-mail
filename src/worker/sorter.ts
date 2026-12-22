@@ -1,7 +1,6 @@
-import { BaseAnthropic } from "@anthropic-ai/sdk/client";
-import { APIError, AuthenticationError, PermissionDeniedError, RateLimitError } from "@anthropic-ai/sdk/core/error";
-import { Messages as BetaMessages } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import type { SorterStatus } from "../shared/types";
+import type { AiProviderId, SorterStatus } from "../shared/types";
+import type { AiModel, AiProvider } from "./ai";
+import { AiError, chosenAi, PROVIDERS } from "./ai";
 import type { Db } from "./db";
 import { getMessages, getSetting, getThreadRow, setSetting } from "./db";
 import type { Env } from "./env";
@@ -12,9 +11,9 @@ import type { MailProvider } from "./provider";
 
 /**
  * Tern's built-in sorter. It looks at each new thread in the inbox once and files it:
- * first by the tab Gmail already put it in, which costs nothing, then by asking Claude
- * about the rest. Every change it makes is an agent action with a reason, so it shows in
- * Review and can be undone. It never drafts, sends or deletes anything.
+ * first by the tab Gmail already put it in, which costs nothing, then by asking the AI
+ * model the person picked (ai.ts) about the rest. Every change it makes is an agent action
+ * with a reason, so it shows in Review and can be undone. It never drafts, sends or deletes anything.
  */
 
 export type SortCategory = "needs_reply" | "travel" | "receipts" | "newsletters" | "notifications" | "promos" | "other";
@@ -47,16 +46,21 @@ export interface Verdict {
 }
 
 export interface Classifier {
-  readonly name: "claude" | "demo";
+  /** Who does the sorting, as the person reads it: "Claude", "OpenAI". */
+  readonly name: string;
   classify(input: SortInput): Promise<Verdict>;
 }
 
 /** Gmail's own tabs, where they settle the question. Updates is too broad to trust alone. */
+const GMAIL_TABS: Record<string, Verdict> = {
+  CATEGORY_PROMOTIONS: { category: "promos", reason: "Gmail put this in Promotions" },
+  CATEGORY_SOCIAL: { category: "notifications", reason: "Gmail put this in Social" },
+  CATEGORY_FORUMS: { category: "newsletters", reason: "Gmail put this in Forums" },
+};
+
 export function fromGmailTab(labels: string[]): Verdict | null {
-  if (labels.includes("CATEGORY_PROMOTIONS")) return { category: "promos", reason: "Gmail put this in Promotions" };
-  if (labels.includes("CATEGORY_SOCIAL")) return { category: "notifications", reason: "Gmail put this in Social" };
-  if (labels.includes("CATEGORY_FORUMS")) return { category: "newsletters", reason: "Gmail put this in Forums" };
-  return null;
+  const tab = Object.keys(GMAIL_TABS).find((t) => labels.includes(t));
+  return tab ? GMAIL_TABS[tab]! : null;
 }
 
 function gmailTab(labels: string[]): string | null {
@@ -70,22 +74,39 @@ interface SorterSettings {
   enabled: boolean;
   archiveNoise: boolean;
   since: number;
+  /** The AI the person picked; unset until they do. */
+  provider?: AiProviderId;
+  model?: string;
 }
+
+export class SorterError extends Error {}
 
 export async function getSorterSettings(db: Db): Promise<SorterSettings> {
   const raw = await getSetting(db, "sorter");
   const parsed = raw ? (JSON.parse(raw) as Partial<SorterSettings>) : {};
-  return { enabled: Boolean(parsed.enabled), archiveNoise: Boolean(parsed.archiveNoise), since: Number(parsed.since ?? 0) };
+  return {
+    enabled: Boolean(parsed.enabled),
+    archiveNoise: Boolean(parsed.archiveNoise),
+    since: Number(parsed.since ?? 0),
+    provider: parsed.provider,
+    model: parsed.model,
+  };
 }
 
 export async function updateSorterSettings(
   env: Env,
   db: Db,
-  patch: { enabled?: boolean; archiveNoise?: boolean },
+  patch: { enabled?: boolean; archiveNoise?: boolean; model?: string },
 ): Promise<SorterSettings> {
   const current = await getSorterSettings(db);
   const next = { ...current };
   if (patch.archiveNoise !== undefined) next.archiveNoise = Boolean(patch.archiveNoise);
+  if (patch.model !== undefined) {
+    const provider = PROVIDERS.find((p) => p.models.some((m) => m.id === patch.model));
+    if (!provider) throw new SorterError("Tern doesn't know that model.");
+    next.provider = provider.id;
+    next.model = patch.model;
+  }
   if (patch.enabled !== undefined) {
     if (patch.enabled && !current.enabled) {
       // Turning it on sorts the last week of mail, not the whole history. The demo inbox
@@ -100,10 +121,22 @@ export async function updateSorterSettings(
 
 export async function sorterStatus(env: Env, db: Db): Promise<SorterStatus> {
   const settings = await getSorterSettings(db);
+  const { provider, model, apiKey } = chosenAi(env, settings);
+  const ai = isDemo(env) ? "demo" : apiKey ? "connected" : "missing";
   return {
     enabled: settings.enabled,
     archiveNoise: settings.archiveNoise,
-    claude: isDemo(env) ? "demo" : env.ANTHROPIC_API_KEY ? "connected" : "missing",
+    ai,
+    claude: ai,
+    provider: provider.id,
+    model: model.id,
+    providers: PROVIDERS.map((p) => ({
+      id: p.id,
+      name: p.name,
+      secret: p.secret,
+      ready: Boolean(env[p.secret]),
+      models: p.models.map(({ id, name }) => ({ id, name })),
+    })),
     lastRunAt: Number(await getSetting(db, "sorter_last_run")) || null,
     lastError: (await getSetting(db, "sorter_error")) || null,
   };
@@ -139,22 +172,15 @@ const VERDICT_SCHEMA = {
 /** Very long mail is cut to its start, which is where the sorting signal is, to bound the cost per email. */
 const MAX_TEXT = 20_000;
 
-/**
- * The Anthropic client with only the endpoint the sorter uses. The full client brings every
- * API resource along, which would make the Worker several times larger.
- */
-class SorterClient extends BaseAnthropic {
-  beta = { messages: new BetaMessages(this) };
-}
-
-export class ClaudeClassifier implements Classifier {
-  readonly name = "claude" as const;
-  private client: SorterClient;
+/** Asks an AI model, whichever company makes it. */
+export class AiClassifier implements Classifier {
+  readonly name: string;
   constructor(
-    apiKey: string,
-    private model = "claude-opus-5-5",
+    private provider: AiProvider,
+    private model: AiModel,
+    private apiKey: string,
   ) {
-    this.client = new SorterClient({ apiKey, maxRetries: 1 });
+    this.name = provider.name;
   }
 
   async classify(input: SortInput): Promise<Verdict> {
@@ -165,37 +191,31 @@ export class ClaudeClassifier implements Classifier {
       "",
       input.text.slice(0, MAX_TEXT),
     ].join("\n");
-    const usesDefault = this.model === "claude-opus-5-5";
-    const response = await this.client.beta.messages.create({
+    const answer = await this.provider.ask(this.apiKey, {
       model: this.model,
-      max_tokens: 4000,
-      system: SYSTEM,
-      messages: [{ role: "user", content: `<email>\n${email}\n</email>` }],
-      output_config: { effort: "low", format: { type: "json_schema", schema: VERDICT_SCHEMA } },
-      // Server-side fallback lets another model sort the email if a safety check declines it.
-      ...(usesDefault ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+      instructions: SYSTEM,
+      content: `<email>\n${email}\n</email>`,
+      schema: VERDICT_SCHEMA,
     });
-    if (response.stop_reason === "refusal") return { category: "other", reason: "Claude didn't sort this one" };
-    const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-    return parseVerdict(text);
+    return answer === null ? { category: "other", reason: `${this.name} didn't sort this one` } : parseVerdict(answer, this.name);
   }
 }
 
-/** Reads Claude's answer strictly: an unknown category files nothing. */
-export function parseVerdict(text: string): Verdict {
+/** Reads a model's answer strictly: an unknown category files nothing. */
+export function parseVerdict(text: string, by: string): Verdict {
   try {
     const raw = JSON.parse(text) as { category?: unknown; reason?: unknown };
     const category = CATEGORIES.includes(raw.category as SortCategory) ? (raw.category as SortCategory) : "other";
     const reason = typeof raw.reason === "string" ? raw.reason.replace(/\s+/g, " ").trim().slice(0, 120) : "";
-    return { category, reason: reason || "Sorted by Claude" };
+    return { category, reason: reason || `Sorted by ${by}` };
   } catch {
-    return { category: "other", reason: "Claude's answer couldn't be read" };
+    return { category: "other", reason: `${by}'s answer couldn't be read` };
   }
 }
 
 /** For the made-up demo inbox: simple word rules, so the demo shows sorting without calling anyone. */
 export class DemoClassifier implements Classifier {
-  readonly name = "demo" as const;
+  readonly name = "The demo";
   async classify(input: SortInput): Promise<Verdict> {
     const hay = `${input.from} ${input.subject} ${input.text}`.toLowerCase();
     const rules: [SortCategory, RegExp, string][] = [
@@ -210,10 +230,11 @@ export class DemoClassifier implements Classifier {
   }
 }
 
-export function classifierFor(env: Env): Classifier | null {
+/** Null when the chosen AI has no key, which leaves Gmail's tabs to sort by. */
+export function classifierFor(env: Env, settings: Pick<SorterSettings, "provider" | "model">): Classifier | null {
   if (isDemo(env)) return new DemoClassifier();
-  if (env.ANTHROPIC_API_KEY) return new ClaudeClassifier(env.ANTHROPIC_API_KEY, env.SORTER_MODEL || undefined);
-  return null;
+  const { provider, model, apiKey } = chosenAi(env, settings);
+  return apiKey ? new AiClassifier(provider, model, apiKey) : null;
 }
 
 // ---------- the run ----------
@@ -232,10 +253,12 @@ export async function runSorter(
 ): Promise<SortRun> {
   const settings = await getSorterSettings(db);
   if (!settings.enabled) return { sorted: 0 };
+  // With no AI to ask, only mail that Gmail's tabs settle is taken; the rest waits for a key.
+  const sortable = classifier ? "" : ` AND (${Object.keys(GMAIL_TABS).map((t) => `label_ids LIKE '%"${t}"%'`).join(" OR ")})`;
   const unsorted = () =>
     db
       .prepare(
-        "SELECT id FROM threads WHERE in_inbox = 1 AND sorted_at IS NULL AND last_message_at >= ? ORDER BY last_message_at DESC LIMIT ?",
+        `SELECT id FROM threads WHERE in_inbox = 1 AND sorted_at IS NULL AND last_message_at >= ?${sortable} ORDER BY last_message_at DESC LIMIT ?`,
       )
       .bind(settings.since, Math.min(Math.max(opts.limit ?? 10, 1), 50))
       .all<{ id: string }>();
@@ -243,7 +266,7 @@ export async function runSorter(
   let stoppedBy: string | undefined;
   // Usually there is nothing to sort, so a run only takes its turn when there is.
   if ((await unsorted()).results.length) {
-    // One run sorts at a time: two at once would ask Claude about the same emails and file them twice.
+    // One run sorts at a time: two at once would ask about the same emails and file them twice.
     const ran = await exclusively(db, "sort", async () => {
       if (stoppedBy) return;
       // Read the list again inside the turn: another run may have sorted these meanwhile.
@@ -264,7 +287,7 @@ export async function runSorter(
             });
           } catch (err) {
             // A bad key or a rate limit stops this run; the thread stays unsorted for the next one.
-            stoppedBy = describeError(err);
+            stoppedBy = describeError(err, classifier.name);
             break;
           }
         }
@@ -288,10 +311,11 @@ async function file(db: Db, provider: MailProvider, threadId: string, verdict: V
   if (archiveNoise && NOISE.has(verdict.category) && thread && !thread.starred) await mailbox.archive(ctx, threadId);
 }
 
-function describeError(err: unknown): string {
-  if (err instanceof AuthenticationError) return "Claude didn't accept the API key.";
-  if (err instanceof PermissionDeniedError) return "That API key can't use the sorting model.";
-  if (err instanceof RateLimitError) return "Claude asked Tern to slow down. Sorting picks up again in a few minutes.";
-  if (err instanceof APIError) return `Claude returned an error (${err.status ?? "no status"}).`;
-  return "Tern couldn't reach Claude.";
+function describeError(err: unknown, who: string): string {
+  if (!(err instanceof AiError) || err.status === null) return `Tern couldn't reach ${who}.`;
+  if (err.outOfCredit || err.status === 402) return `${who} says the API account is out of credit or over its spending limit.`;
+  if (err.status === 401) return `${who} didn't accept the API key.`;
+  if (err.status === 403 || err.status === 404) return "That API key can't use the sorting model.";
+  if (err.status === 429) return `${who} asked Tern to slow down. Sorting picks up again in a few minutes.`;
+  return `${who} returned an error (${err.status}).`;
 }

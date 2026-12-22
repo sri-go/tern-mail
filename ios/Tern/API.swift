@@ -323,10 +323,11 @@ struct API {
 
     func sorter() async throws -> SorterStatus { try await call("/api/sorter") }
 
-    func setSorter(enabled: Bool? = nil, archiveNoise: Bool? = nil) async throws -> SorterStatus {
+    func setSorter(enabled: Bool? = nil, archiveNoise: Bool? = nil, model: String? = nil) async throws -> SorterStatus {
         var body: [String: Any] = [:]
         if let enabled { body["enabled"] = enabled }
         if let archiveNoise { body["archiveNoise"] = archiveNoise }
+        if let model { body["model"] = model }
         return try await call("/api/sorter", method: "POST", json: body)
     }
 
