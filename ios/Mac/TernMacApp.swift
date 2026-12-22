@@ -71,10 +71,10 @@ struct TernMacApp: App {
         Window("Settings", id: "settings") {
             MacSettingsView()
                 .environment(model)
+                .windowMinimizeBehavior(.disabled)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
-        .windowMinimizeBehavior(.disabled)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
         .commandsRemoved()
