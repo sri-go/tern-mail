@@ -57,8 +57,8 @@ struct SearchResults: View {
 }
 
 extension View {
-    /// Runs `open` when the list is pulled down well past its top and let go there. `ready` is true
-    /// while letting go would do it, for the search field to say so.
+    /// Runs `open` when the list is pulled down well past its top and let go. `ready` is true while
+    /// letting go would do it, for the search field to say so.
     func pullToSearch(ready: Binding<Bool>, enabled: Bool, open: @escaping () -> Void) -> some View {
         modifier(PullToSearch(ready: ready, enabled: enabled, open: open))
     }
@@ -70,23 +70,39 @@ private struct PullToSearch: ViewModifier {
     let open: () -> Void
     @State private var far = false
     @State private var touched = false
+    /// The finger came down with the list at its top, so this is a pull and not a scroll that ends there.
+    @State private var fromTop = false
 
     func body(content: Content) -> some View {
         content
             // An empty list can be pulled too.
             .scrollBounceBehavior(.always)
-            .onScrollGeometryChange(for: Bool.self) { Self.isFar($0) } action: { far = $1 }
+            .onScrollGeometryChange(for: Bool.self) { Self.past($0) > Self.enough } action: { _, now in
+                far = now
+                // A quick pull lets go early and the list gets there by itself.
+                if now, fromTop, !touched { search() }
+            }
             .onScrollPhaseChange { before, now, context in
+                let past = Self.past(context.geometry)
+                if now == .interacting, before != .interacting { fromTop = past > -1 }
                 touched = now == .interacting
-                // Only where the finger let go: a list that bounces off its top by itself doesn't count.
-                if enabled, before == .interacting, now != .interacting, Self.isFar(context.geometry) { open() }
+                if before == .interacting, !touched, past > Self.enough { search() }
+                if now == .idle { fromTop = false }
             }
             .onChange(of: enabled && touched && far) { ready = $1 }
             .sensoryFeedback(.impact(weight: .light), trigger: ready) { $1 }
     }
 
+    private func search() {
+        fromTop = false
+        if enabled { open() }
+    }
+
     /// The list gives less and less past its top, so this is about twice as far for the finger.
-    private static func isFar(_ area: ScrollGeometry) -> Bool {
-        area.contentOffset.y + area.contentInsets.top < -60
+    private static let enough: CGFloat = 60
+
+    /// How far the list is pulled past its top. Less than zero once it's scrolled.
+    private static func past(_ area: ScrollGeometry) -> CGFloat {
+        -(area.contentOffset.y + area.contentInsets.top)
     }
 }
