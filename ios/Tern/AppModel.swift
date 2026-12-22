@@ -98,6 +98,12 @@ final class AppModel {
     /// Whether the inbox shows as tabs right now.
     var splitsOn: Bool { mailbox == "inbox" && !splits.isEmpty }
     var activeSplit: String { splits.contains { $0.id == split } ? split : splits.first?.id ?? "other" }
+    /// The tabs worth showing: Inbox, and the splits with mail in them. One that empties while you're
+    /// on it stays until you leave, so the list doesn't change under you. Editing uses `splits`, as
+    /// saving replaces them all.
+    var visibleSplits: [SplitTab] {
+        splits.filter { $0.isOther || $0.count > 0 || $0.id == activeSplit }
+    }
     /// What the list asks the server for: the chosen tab inside the inbox, else the mailbox itself.
     var listMailbox: String { splitsOn ? "split:\(activeSplit)" : mailbox }
 
@@ -288,7 +294,11 @@ final class AppModel {
 
     func select(mailbox id: String) async {
         guard id != mailbox else { return }
-        await open { mailbox = id }
+        await open {
+            // Back to the inbox: not to a split that has emptied since.
+            if id == "inbox", splits.first(where: { $0.id == split })?.count == 0 { split = "" }
+            mailbox = id
+        }
     }
 
     /// Results from the server's own copy of the mail, for showing while the person types. Nil if

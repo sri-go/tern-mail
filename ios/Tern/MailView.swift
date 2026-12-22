@@ -131,13 +131,14 @@ struct SectionBar: View {
     }
 }
 
-/// The split inbox's tabs, above the list. Shows nothing when the inbox isn't split.
+/// The split inbox's tabs, above the list. Shows nothing when there's only one list to see.
 struct SplitBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.splitsOn {
-            GlassSlider(title: "Split", items: model.splits.map { tab in
+        let tabs = model.visibleSplits
+        if model.splitsOn, tabs.count > 1 {
+            GlassSlider(title: "Split", items: tabs.map { tab in
                 SliderItem(id: tab.id, name: tab.count > 0 ? "\(tab.name) \(tab.count.formatted())" : tab.name)
             }, chosen: model.activeSplit) { id in
                 Task { await model.select(split: id) }

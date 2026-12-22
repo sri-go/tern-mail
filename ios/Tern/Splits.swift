@@ -51,17 +51,18 @@ extension MailLabel {
 
 #if os(macOS)
 /// The Mac's row of tabs above the inbox list (the phone's is `SplitBar`): plain words, the chosen one with a line under it.
-/// Shows nothing when the inbox isn't split.
+/// Shows nothing when there's only one list to see.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
     @Namespace private var underline
 
     var body: some View {
-        if model.splitsOn {
+        let tabs = model.visibleSplits
+        if model.splitsOn, tabs.count > 1 {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
-                        ForEach(model.splits) { tab in
+                        ForEach(tabs) { tab in
                             tabButton(tab, on: tab.id == model.activeSplit)
                                 .id(tab.id)
                         }
@@ -156,7 +157,7 @@ struct SplitsEditor: View {
                     drafts.append(SplitDraft(name: "", labels: []))
                 }
             } footer: {
-                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. With no splits, the inbox is one list.")
+                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. A split with no mail stays hidden until some arrives. With no splits, the inbox is one list.")
             }
             if let problem {
                 Section {
