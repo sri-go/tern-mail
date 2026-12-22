@@ -82,7 +82,9 @@ private struct PullToSearch: ViewModifier {
                 // A quick pull lets go early and the list gets there by itself.
                 if now, fromTop, !touched { search() }
             }
+            .onScrollGeometryChange(for: Int.self) { Int(Self.past($0)) } action: { NSLog("PULLLOG past \($1)") }
             .onScrollPhaseChange { before, now, context in
+                NSLog("PULLLOG phase \(before)>\(now) past \(Int(Self.past(context.geometry))) velocity \(context.velocity.map { Int($0.dy) } ?? 0) far \(far) fromTop \(fromTop)")
                 let past = Self.past(context.geometry)
                 if now == .interacting, before != .interacting { fromTop = past > -1 }
                 touched = now == .interacting
@@ -95,6 +97,7 @@ private struct PullToSearch: ViewModifier {
 
     private func search() {
         fromTop = false
+        NSLog("PULLLOG search")
         if enabled { open() }
     }
 

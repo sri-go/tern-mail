@@ -20,7 +20,7 @@ jobs:
       matrix:
         runner: [macos-26, xcode-27]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -34,13 +34,13 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
       - name: Build for the simulator
         run: |
           set -o pipefail
           xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+          if [ -n "$UDID" ]; then xcrun simctl boot "$UDID"; fi
       - name: Start this branch's Worker in demo mode, for the screenshots
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -80,12 +80,9 @@ jobs:
           xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tail -3
           xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES
           sleep 60
-          # What the screen shows while the finger is still down.
-          (while true; do xcrun simctl io "$UDID" screenshot --type=jpeg "/tmp/taps/live-$(date +%H%M%S).jpeg" >/dev/null 2>&1; sleep 0.4; done) & LIVE=$!
           xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
-          kill $LIVE || true
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "PULLLOG"' | sed 's/^/TRACE /' | cut -c1-260 || true
           cp /tmp/taps/*.png shots/ || true
-          for f in /tmp/taps/live-*.jpeg; do sips -s format png -Z 700 "$f" --out "shots/$(basename "${f%.jpeg}").png" >/dev/null || true; done
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"

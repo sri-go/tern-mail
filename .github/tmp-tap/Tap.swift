@@ -31,14 +31,18 @@ final class Tap: XCTestCase {
         app.typeText("invoice"); sleep(3); state("03-found")
         back(); XCTAssertFalse(app.keyboards.firstMatch.exists)
         pull(0.35, 0.40); sleep(1); state("04-small-pull"); XCTAssertFalse(app.keyboards.firstMatch.exists)
-        for speed in [1000, 1800, 2500, 4000] as [CGFloat] {
-            pull(0.35, 0.65, speed: speed, hold: 0); sleep(1); state("05-quick-pull-\(Int(speed))")
+        for speed in [500, 1000, 1800, 1800, 2500, 2500, 4000, 4000] as [CGFloat] {
+            NSLog("PULLLOG test speed \(speed)")
+            pull(0.35, 0.65, speed: speed, hold: 0); sleep(1)
+            print("TAP quick \(speed): \(app.keyboards.firstMatch.exists)")
             XCTAssert(app.keyboards.firstMatch.exists, "a quick pull opens search at \(speed)"); back()
         }
-        // Pulled, then thought better of.
-        pull(0.70, 0.35); sleep(1); state("06-scrolled")
-        pull(0.40, 0.52); sleep(1); state("07-a-bit-back"); XCTAssertFalse(app.keyboards.firstMatch.exists)
-        pull(0.30, 0.75); sleep(1); state("08-pull-past-top"); back()
+        for n in 0..<4 {
+            pull(0.70, 0.35); sleep(1); state("06-scrolled-\(n)")
+            pull(0.40, 0.52); sleep(1); state("07-a-bit-back-\(n)"); XCTAssertFalse(app.keyboards.firstMatch.exists)
+            NSLog("PULLLOG test past top")
+            pull(0.30, 0.75); sleep(1); state("08-pull-past-top-\(n)"); XCTAssert(app.keyboards.firstMatch.exists, "past the top"); back()
+        }
         // A flick that throws the list to its top only shows the field.
         pull(0.75, 0.25); pull(0.75, 0.25); sleep(1); state("09-far-down")
         app.collectionViews.firstMatch.swipeDown(velocity: .fast); app.collectionViews.firstMatch.swipeDown(velocity: .slow); sleep(1); state("10-flicked"); back()
@@ -48,7 +52,7 @@ final class Tap: XCTestCase {
         // Review, and a list with nothing in it.
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review'")).firstMatch.tap(); sleep(2); state("12-review")
         pull(0.35, 0.65); sleep(1); state("13-review-pulled"); XCTAssert(app.keyboards.firstMatch.exists, "Review"); back()
-        let snoozed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed'")).firstMatch
+        let snoozed = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Snoozed'")).firstMatch
         for _ in 0..<4 where !(snoozed.exists && snoozed.isHittable) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.925)).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.925)))
             sleep(1)
