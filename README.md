@@ -172,7 +172,7 @@ The apps read these events on the device and never send them to the Worker, so a
 
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a bar that stays hidden until you slide a finger along the bottom edge or tap there, then shows an icon for each section, with the mail turning sideways from one section to the next (the inbox and its splits, your other sections, and Review), search when you pull the list down and let go, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a bar that stays hidden until you slide a finger along the bottom edge or tap there, then shows an icon for each section, with the mail turning sideways from one section to the next (the inbox and its splits, your other sections, and Review), search when you pull the list down and let go (its bar shows only while you pull), settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
 
 To run it you need a Mac with Xcode 26:
 
