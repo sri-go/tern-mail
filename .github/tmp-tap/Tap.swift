@@ -26,15 +26,30 @@ final class Tap: XCTestCase {
         XCTAssert(app.buttons["Select"].waitForExistence(timeout: 90))
         sleep(3)
         state("01-start")
-        pull(0.35, 0.60, hold: 3); usleep(300_000); state("02-pulled-at-top"); sleep(3); state("03-later")
-        back()
-        pull(0.70, 0.35); sleep(1); state("04-scrolled")
-        pull(0.40, 0.50); sleep(1); state("05-small-pull")
-        back()
-        pull(0.35, 0.65); sleep(1); state("06-pull-again")
-        back()
-        pull(0.35, 0.65); sleep(1); state("07-and-again")
-        back()
+        pull(0.35, 0.65, hold: 3); sleep(1); state("02-pull-at-top")
+        XCTAssert(app.keyboards.firstMatch.exists, "a pull at the top opens search")
+        app.typeText("invoice"); sleep(3); state("03-found")
+        back(); XCTAssertFalse(app.keyboards.firstMatch.exists)
+        pull(0.35, 0.40); sleep(1); state("04-small-pull"); XCTAssertFalse(app.keyboards.firstMatch.exists)
+        pull(0.35, 0.65, speed: 2500, hold: 0); sleep(1); state("05-quick-pull")
+        XCTAssert(app.keyboards.firstMatch.exists, "a quick pull opens search"); back()
+        // Pulled, then thought better of.
+        pull(0.70, 0.35); sleep(1); state("06-scrolled")
+        pull(0.40, 0.52); sleep(1); state("07-a-bit-back"); XCTAssertFalse(app.keyboards.firstMatch.exists)
+        pull(0.30, 0.75); sleep(1); state("08-pull-past-top"); back()
+        // A flick that throws the list to its top only shows the field.
+        pull(0.75, 0.25); pull(0.75, 0.25); sleep(1); state("09-far-down")
+        app.collectionViews.firstMatch.swipeDown(velocity: .fast); app.collectionViews.firstMatch.swipeDown(velocity: .slow); sleep(1); state("10-flicked"); back()
+        // Selecting: a pull does nothing.
+        app.buttons["Select"].tap(); sleep(1); pull(0.35, 0.65); sleep(1); state("11-selecting"); XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["Cancel"].tap(); sleep(1)
+        // Review, and a list with nothing in it.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review'")).firstMatch.tap(); sleep(2); state("12-review")
+        pull(0.35, 0.65); sleep(1); state("13-review-pulled"); XCTAssert(app.keyboards.firstMatch.exists, "Review"); back()
+        app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS 'Review'")).firstMatch.tap(); sleep(1); state("14-title-menu")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Snoozed'")).firstMatch.tap(); sleep(2); state("15-empty")
+        pull(0.35, 0.65); sleep(1); state("16-empty-pulled"); XCTAssert(app.keyboards.firstMatch.exists, "empty list"); back()
+        pull(0.50, 0.80); sleep(1); state("17-empty-pulled-on-words"); XCTAssert(app.keyboards.firstMatch.exists, "empty list, on its words"); back()
     }
     func back() {
         for name in ["Cancel", "close", "Close"] where app.keyboards.firstMatch.exists && app.buttons[name].exists {
