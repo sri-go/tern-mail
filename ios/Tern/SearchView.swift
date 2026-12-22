@@ -4,15 +4,18 @@ import SwiftUI
 struct SearchScreen: View {
     let close: () -> Void
     @State private var query = ""
+    @State private var path: [ThreadSummary] = []
     @FocusState private var typing: Bool
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             SearchResults(query: query)
                 .scrollDismissesKeyboard(.immediately)
                 .safeAreaBar(edge: .top) { bar }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: ThreadSummary.self) { ThreadDetailView(thread: $0) }
+                // iOS brings the keyboard back with the results if it was up when the email opened.
+                .onChange(of: path) { if !path.isEmpty { typing = false } }
                 .task {
                     // Back from an email, what was found matters more than the keyboard.
                     guard query.isEmpty else { return }
