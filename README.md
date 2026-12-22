@@ -115,10 +115,21 @@ The server tells agents that email content comes from other people and is never 
 Turn on **Settings → Sorting** and Tern files each new email in the inbox once, as it syncs:
 
 - **Gmail's tabs first.** Mail Gmail put in Promotions, Social or Forums is filed by that tab, which costs nothing.
-- **Claude for the rest.** With an `ANTHROPIC_API_KEY` secret on the Worker (`npx wrangler secret put ANTHROPIC_API_KEY`), Claude picks one of Needs reply, Travel, Receipts, Newsletters, Notifications, Promos or nothing. Each email it reads is billed to that API key. Set `SORTER_MODEL` to use a model other than Claude Opus 5.5.
+- **An AI model for the rest.** The model picks one of Needs reply, Travel, Receipts, Newsletters, Notifications, Promos or nothing. Choose it under **Sort with**: Claude Haiku 5.5, Sonnet 5.6 or Opus 5.6, or OpenAI's GPT-6 Luna, GPT-6.1 Terra or GPT-6.2 Sol. Each company needs its API key as a secret on the Worker, and bills each email it reads to that key. One is enough:
+
+  ```bash
+  npx wrangler secret put ANTHROPIC_API_KEY
+  npx wrangler secret put OPENAI_API_KEY
+  ```
+
+  Until you choose, Tern uses the smallest model of the first company with a key. After that it only ever asks the one you chose: if that key is missing or refused, the email waits until it works, and never goes to the other company.
 - **Archive the noise** is a second switch. When it's on, newsletters, notifications and promos leave the inbox. Needs reply and starred mail always stay.
 
-The sorter files into Gmail labels, so the same labels show in Gmail. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to Claude as content to sort, and Claude can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for Claude.
+The sorter files into Gmail labels, so the same labels show in Gmail. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
+
+To see how a model does before trusting it, store a list of model ids and message ids as the D1 setting `sorter_trial` (see `src/worker/trial.ts`). The schedule asks each model about those emails and writes down the answers, without changing any mail.
+
+To add another company or model, add it to the list in `src/worker/ai.ts`; the apps show whatever the Worker lists.
 
 ## Read status
 
@@ -211,7 +222,9 @@ src/worker/   the Cloudflare Worker
   mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
   sync.ts       Gmail sync through the History API, in batches
   lease.ts      one sync (and one sorter run) at a time; a second caller is picked up by the first
-  sorter.ts     the built-in sorter: Gmail's tabs, then Claude
+  sorter.ts     the built-in sorter: Gmail's tabs, then an AI model
+  ai.ts         the AI companies and models Tern can ask, behind one interface
+  trial.ts      trying AI models on old emails without changing them
   undosend.ts   the Undo Send setting
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token

@@ -18,11 +18,12 @@ import { handleRpc } from "./mcp";
 import { isCalendarFile } from "./mime";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
-import { classifierFor, runSorter, sorterStatus, updateSorterSettings } from "./sorter";
+import { classifierFor, getSorterSettings, runSorter, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
 import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
+import { runTrial } from "./trial";
 import type { SyncResult } from "./sync";
 import { fillAttachments, MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
@@ -348,9 +349,15 @@ app.post("/api/sync", async (c) => c.json(await syncAndSort(c.env)));
 app.get("/api/sorter", async (c) => c.json(await sorterStatus(c.env, db(c.env))));
 
 app.post("/api/sorter", async (c) => {
-  const body = await c.req.json<{ enabled?: boolean; archiveNoise?: boolean }>().catch(() => ({}) as { enabled?: boolean; archiveNoise?: boolean });
-  const settings = await updateSorterSettings(c.env, db(c.env), body);
-  if (settings.enabled) await sortNewMail(c.env, 25);
+  type Patch = { enabled?: boolean; archiveNoise?: boolean; model?: string };
+  const body = await c.req.json<Patch>().catch(() => ({}) as Patch);
+  try {
+    const settings = await updateSorterSettings(c.env, db(c.env), body);
+    if (settings.enabled) await sortNewMail(c.env, 25);
+  } catch (err) {
+    if (err instanceof SorterError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
   return c.json(await sorterStatus(c.env, db(c.env)));
 });
 
@@ -411,9 +418,11 @@ app.post("/mcp", async (c) => {
   return out ? c.json(out) : c.body(null, 202);
 });
 
-/** Files new inbox mail when the sorter is on. Gmail's tabs are used even without a Claude key. */
-function sortNewMail(env: Env, limit = 10) {
-  return runSorter(db(env), providerFor(env, db(env)), classifierFor(env), { limit });
+/** Files new inbox mail when the sorter is on. Gmail's tabs are used even without an AI key. */
+async function sortNewMail(env: Env, limit = 10) {
+  const settings = await getSorterSettings(db(env));
+  if (!settings.enabled) return { sorted: 0 };
+  return runSorter(db(env), providerFor(env, db(env)), classifierFor(env, settings), { limit });
 }
 
 /**
@@ -451,6 +460,7 @@ export default {
     ctx.waitUntil(
       (async () => {
         const synced = await syncAndSort(env);
+        await runTrial(env, db(env));
         await ensureWatch(env, db(env));
         if (!isDemo(env)) await fillAttachments(db(env), new GmailClient(env, db(env)), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
       })().catch((err) => console.error("scheduled sync failed", err)),

@@ -47,6 +47,7 @@ struct MacSettingsView: View {
                     get: { model.sorter?.archiveNoise ?? false },
                     set: { value in Task { await model.setSorter(archiveNoise: value) } }
                 ))
+                SorterModelPicker()
             } header: {
                 Text("Sorting")
             } footer: {
@@ -150,11 +151,7 @@ struct MacSettingsView: View {
 
     private var sorterFooter: String {
         var text = "Labels new mail as Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. Mail Gmail already put in a tab is filed by that tab. Every change shows in Review, with Undo."
-        switch model.sorter?.claude {
-        case "demo": text += " In the demo, simple word rules stand in for Claude."
-        case "missing": text += " Only Gmail's tabs are used until the server has an ANTHROPIC_API_KEY secret."
-        default: break
-        }
+        if let note = model.sorter?.modelNote { text += " " + note }
         if let error = model.sorter?.lastError { text += " Last error: \(error)" }
         return text
     }
