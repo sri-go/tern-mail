@@ -147,6 +147,7 @@ struct MacStackHeader: View {
     var body: some View {
         Button {
             withAnimation(Motion.move) { _ = ui.openStacks.remove(threads[0].id) }
+            ui.leaveWriting()
             ui.selectedThread = threads[0].id
             ui.focusedMessage = nil
         } label: {
@@ -196,7 +197,7 @@ struct MacConversationRows: View {
         if let detail {
             let newest = detail.messages.last?.id
             ForEach(detail.messages.reversed()) { message in
-                let here = ui.selectedThread == thread.id && (ui.focusedMessage ?? newest) == message.id
+                let here = !ui.writing && ui.selectedThread == thread.id && (ui.focusedMessage ?? newest) == message.id
                 // Selecting takes the whole conversation: that's what an action changes.
                 let picked = ui.picking ? ui.picked.contains(thread.id) : here
                 MacConversationMessageRow(message: message, picked: picked)
@@ -204,6 +205,7 @@ struct MacConversationRows: View {
                         let keys = MacUI.clickModifiers
                         if keys.contains(.shift) { return ui.extendPick(to: thread.id, model: model) }
                         if keys.contains(.command) { return ui.addPick(thread.id, model: model) }
+                        ui.leaveWriting()
                         ui.picked = []
                         ui.selectedThread = thread.id
                         ui.focusedMessage = message.id

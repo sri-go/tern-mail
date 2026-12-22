@@ -16,7 +16,7 @@ struct MacHoverSidebar: View {
     private static let edge: CGFloat = 14
 
     private var available: Bool {
-        windowActive && ui.columns != .all && !ui.paletteOpen && ui.compose == nil && ui.snoozing == nil
+        windowActive && ui.columns != .all && !ui.paletteOpen && ui.snoozing == nil
     }
 
     var body: some View {

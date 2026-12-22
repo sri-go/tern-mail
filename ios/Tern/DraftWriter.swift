@@ -100,6 +100,8 @@ final class DraftWriter: Identifiable {
     @ObservationIgnored private var finished = false
     @ObservationIgnored private var typingPause: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Error>?
+    /// The last saves of composers that have closed, by draft.
+    private static var closing: [Int: Task<Void, Never>] = [:]
     private var jobs = 0
 
     init(_ context: ComposeContext, model: AppModel) {
@@ -137,7 +139,9 @@ final class DraftWriter: Identifiable {
     private static func blank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Whether you've put anything in worth saving. A reply opened and left alone isn't a draft.
-    private var worthKeeping: Bool {
+    var worthKeeping: Bool {
+        // A file you're adding counts before it's up; a forward's own files don't.
+        if busy, forwardOf == nil { return true }
         // Nobody but you puts people in Bcc.
         if resumed || !Self.blank(fields.body) || !Self.blank(fields.bcc) || files.contains(where: { !copied.contains($0.id) }) { return true }
         // A reply fills in its own recipients and subject, so those alone don't count.
@@ -154,6 +158,8 @@ final class DraftWriter: Identifiable {
         Task { await model.loadWritingHelp() }
         if let draftId {
             // Another device may have carried on with it since this list was loaded.
+            // A composer that just closed on it may still be saving.
+            await Self.closing[draftId]?.value
             guard let fresh = try? await model.api.draft(draftId), fields == saved else { return }
             let context = ComposeContext(fresh)
             let latest = Fields(to: context.to, cc: context.cc, bcc: context.bcc, subject: context.subject, body: context.body,
@@ -219,16 +225,16 @@ final class DraftWriter: Identifiable {
 
     /// Called when the composer goes away. Keeps what you wrote as a draft, trying again for a
     /// while if the server can't be reached, or clears up a draft with nothing in it.
-    func close() {
+    func close(quietly: Bool = false) {
         typingPause?.cancel()
         guard !finished, !sending else { return }
-        guard worthKeeping || (uploads.count > 0 && forwardOf == nil) else {
+        guard worthKeeping else {
             // Only a forward gets this far with a draft: the one made to hold its files.
             if draftId != nil || jobs > 0 || saveTask != nil { Task { await discard() } }
             return
         }
-        let news = !resumed || fields != saved
-        Task {
+        let news = !quietly && (!resumed || fields != saved)
+        let last = Task {
             for attempt in 0..<60 {
                 do {
                     if fields != saved || draftId == nil { try await save() }
@@ -243,6 +249,7 @@ final class DraftWriter: Identifiable {
                 }
             }
         }
+        if let draftId { Self.closing[draftId] = last }
     }
 
     func discard() async {

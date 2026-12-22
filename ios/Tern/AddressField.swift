@@ -97,6 +97,12 @@ struct AddressField<Trailing: View>: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(label)
                 .focused($focused)
+                .task {
+                    guard startsFocused else { return }
+                    // Dropped if it comes while the field is still appearing.
+                    try? await Task.sleep(for: .milliseconds(60))
+                    focused = true
+                }
                 .onSubmit { accept(matches) }
                 .onKeyPress(.downArrow) { move(1, matches) }
                 .onKeyPress(.upArrow) { move(-1, matches) }
@@ -115,7 +121,7 @@ struct AddressField<Trailing: View>: View {
         }
         .onChange(of: text) { choice = 0 }
         .onChange(of: matches.isEmpty) { writer.completing = !self.matches.isEmpty }
-        // Esc puts the choices away before it closes the window.
+        // Esc puts the choices away before it closes the composer.
         .onChange(of: writer.completing) { if !writer.completing, !self.matches.isEmpty { dismissed = text } }
         #else
         HStack(spacing: 8) {
@@ -226,7 +232,7 @@ struct ContactLabel: View {
 /// To, Cc, Bcc and Subject. Bcc stays out of the way until you ask for it or it has someone in it.
 struct RecipientFields: View {
     @Bindable var writer: DraftWriter
-    /// On the phone, whether the cursor starts in To.
+    /// Whether the cursor starts in To.
     var startsInTo = false
     @State private var addingBcc = false
 
@@ -237,7 +243,7 @@ struct RecipientFields: View {
             // Each line's choices drop down over the lines after it.
             GridRow {
                 name("To").gridColumnAlignment(.trailing)
-                AddressField(label: "To", text: $writer.fields.to, writer: writer).zIndex(3)
+                AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo).zIndex(3)
             }
             GridRow {
                 name("Cc")

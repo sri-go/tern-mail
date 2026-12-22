@@ -26,7 +26,7 @@ struct TernMacApp: App {
                 .keyboardShortcut("b")
                 Button("Command Palette…") { ui.paletteOpen.toggle() }
                     .keyboardShortcut("k")
-                    .disabled(!model.signedIn || ui.compose != nil)
+                    .disabled(!model.signedIn || ui.writing)
             }
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater, ui: ui)
@@ -88,6 +88,7 @@ struct MacRootView: View {
             }
         }
         .animation(Motion.move, value: model.signedIn)
+        .onChange(of: model.signedIn) { if !model.signedIn { ui.compose = nil } }
         .task { await debugDemoSignIn(model) }
         .task { await macSnapshotIfAsked() }
     }
