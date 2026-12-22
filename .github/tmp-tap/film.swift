@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 // Every frame of the film that differs from the one before, small, in sheets of 24.
