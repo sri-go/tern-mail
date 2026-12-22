@@ -372,7 +372,7 @@ struct MacCalendarPane: View {
                     .frame(height: 1)
                     .padding(.leading, Self.gutter)
                     .overlay(alignment: .leading) {
-                        gutterLabel(now.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))
+                        gutterLabel(now.clock)
                             .fontWeight(.semibold)
                             .foregroundStyle(.red)
                     }
@@ -478,7 +478,7 @@ private struct MacEventBlock: View {
                         .padding(.vertical, 4)
                         .padding(.leading, 4)
                 }
-                .background(event.tint.opacity(event.unanswered ? 0 : picked ? 0.45 : 0.22))
+                .background(event.tint.opacity(event.unanswered ? 0 : picked ? 0.5 : scheme == .dark ? 0.32 : 0.22))
                 .opacity(event.declined || over ? 0.5 : 1)
                 // Behind the tint, so the hour lines and any event under it don't show through.
                 .background(Color(nsColor: .controlBackgroundColor))
@@ -506,8 +506,10 @@ private struct MacEventBlock: View {
             VStack(alignment: .leading, spacing: 1) {
                 title.lineLimit(lines - 1)
                 ViewThatFits(in: .horizontal) {
-                    Text("\(clock(event.from)) – \(clock(event.to))")
-                    Text(clock(event.from))
+                    Text("\(event.from.clock) – \(event.to.clock)")
+                    Text(event.from.clock)
+                    // Too narrow for even that, beside another event.
+                    Color.clear.frame(width: 0, height: 0)
                 }
                 .lineLimit(1)
                 .opacity(0.75)
@@ -519,7 +521,7 @@ private struct MacEventBlock: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 5) {
                     title
-                    Text(clock(event.from)).opacity(0.75)
+                    Text(event.from.clock).opacity(0.75)
                 }
                 title
             }
@@ -527,8 +529,15 @@ private struct MacEventBlock: View {
         }
     }
 
-    /// Without AM or PM, which the hours beside the week already say.
-    private func clock(_ date: Date) -> String {
-        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+}
+
+private extension Date {
+    /// "2:30", without AM or PM, which the hours beside the week already say. Leaving those out of
+    /// the system's own format gives "02:30".
+    var clock: String {
+        guard [.oneToTwelve, .zeroToEleven].contains(Locale.current.hourCycle) else { return formatted(.dateTime.hour().minute()) }
+        let time = Calendar.current.dateComponents([.hour, .minute], from: self)
+        let hour = (time.hour ?? 0) % 12
+        return "\(hour == 0 ? 12 : hour):\(String(format: "%02d", time.minute ?? 0))"
     }
 }
