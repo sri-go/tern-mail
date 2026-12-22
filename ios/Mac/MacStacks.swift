@@ -195,6 +195,7 @@ struct MacConversationRows: View {
     var body: some View {
         MacStackHeader(threads: [thread], count: detail?.messages.count ?? thread.messageCount)
             .task(id: thread.id) {
+                if detail == nil { detail = await model.keptDetail(thread.id) }
                 if let fresh = try? await model.detail(thread.id), fresh != detail {
                     detail = fresh
                 }

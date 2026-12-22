@@ -79,7 +79,25 @@ jobs:
           shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
+          source .github/demo-token.sh
+          offline() {
+            "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
+            PID=$!
+            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            sleep 1
+            kill $PID 2>/dev/null || true
+          }
+          offline before-offline ""
+          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
+          ! curl -s http://localhost:8787/auth/info
+          offline offline "-startTab offline"
+          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
+          offline back-online ""
+          node .github/check-offline.mjs "$TOKEN"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
+          grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
           ls -la shots
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null

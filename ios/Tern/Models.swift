@@ -119,6 +119,16 @@ nonisolated struct ThreadDetail: Codable, Identifiable, Hashable {
     var messages: [Message]
 }
 
+nonisolated extension ThreadSummary {
+    /// The row for a thread that was opened from outside any list.
+    init(_ detail: ThreadDetail) {
+        let last = detail.messages.last
+        self.init(id: detail.id, subject: detail.subject, snippet: last?.snippet ?? "", fromName: last?.fromName ?? "", fromEmail: last?.fromEmail ?? "",
+                  participants: [], lastMessageAt: last?.date ?? 0, messageCount: detail.messages.count, labels: detail.labels, unread: detail.unread,
+                  starred: detail.starred, inInbox: detail.inInbox, snoozedUntil: detail.snoozedUntil)
+    }
+}
+
 nonisolated struct MailLabel: Codable, Identifiable, Hashable {
     let id: String
     var name: String

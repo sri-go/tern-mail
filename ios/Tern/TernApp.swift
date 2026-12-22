@@ -21,7 +21,10 @@ struct RootView: View {
             if model.signedIn {
                 MailView()
                     .overlay(alignment: .bottom) { ToastView() }
-                    .task { await model.refreshAll() }
+                    .task {
+                        await model.refreshAll()
+                        await debugWorkOffline(model)
+                    }
                     .task { await model.followChanges() }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
             } else {
