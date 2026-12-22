@@ -2,9 +2,9 @@
 # Builds Tern for Mac (Release, Apple silicon and Intel) and prints the app's path.
 #
 # The build number is the number of commits on HEAD, so each merge to main counts up and
-# Sparkle sees it as newer. Signing with the same certificate each time is what lets the Keychain
-# keep trusting Tern across updates. Releases use the "Tern for Mac" certificate, which names nobody
-# (scripts/make-mac-cert.sh). Without it, a copy for this Mac is signed with your Apple Development
+# Sparkle sees it as newer. Releases are signed with the "Tern for Mac" certificate, which names nobody
+# (scripts/make-mac-cert.sh), and carry ios/MacKeychain/tern-keychain, which keeps the sign-in readable
+# across updates. Without that certificate, a copy for this Mac is signed with your Apple Development
 # certificate, which holds your name and email, so release-mac.sh refuses to publish that one.
 set -eu
 cd "$(dirname "$0")/.."
