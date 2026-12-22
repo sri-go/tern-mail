@@ -50,11 +50,6 @@ jobs:
           # macOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
           codesign --force --sign - ios/build/Debug/Tern.app
-          /usr/libexec/PlistBuddy -c "Print :NSCalendarsFullAccessUsageDescription" ios/build/Debug/Tern.app/Contents/Info.plist
-          sw_vers; csrutil status
-          TCC="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-          sqlite3 "$TCC" ".schema access" "select service,client,client_type,auth_value from access where service like '%Calendar%'" || true
-          sqlite3 "$TCC" "insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', 'dev.tern.mail.mac', 0, 2, 4, 1, 'UNUSED', 0)" || true
           curl -s http://localhost:8787/auth/info
           mkdir -p shots
           shoot() {
@@ -87,9 +82,7 @@ jobs:
           shoot invite "-startTab invite"
           shoot calendar "-startTab calendar -snapshotWidth 1512"
           shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
-          shoot apple-calendar "-startTab calendar -snapshotWidth 1512 -fillAppleCalendar YES -appleCalendar YES"
-          shoot calendars "-startTab calendars -appleCalendar YES"
-          shoot settings-calendar "-startTab settings -settingsSearch apple"
+          shoot calendars "-startTab calendars"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.

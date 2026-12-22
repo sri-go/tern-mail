@@ -23,19 +23,18 @@ jobs:
         run: |
           mkdir -p shots; APP="$PWD/ios/build/Debug/Tern.app"
           go() { security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-            open -n -F "$APP" --stdout "$PWD/$1.txt" --stderr "$PWD/$1.err" --args -serverURL http://localhost:8787 -demoSignIn YES $2; }
+            open -n -F "$APP" --stdout "$PWD/$1.txt" --stderr "$PWD/$1.err" --args -SUEnableAutomaticChecks NO -SUAutomaticallyUpdate NO -serverURL http://localhost:8787 -demoSignIn YES $2; }
           stop() { pkill -x Tern || true; sleep 2; }
-          go ask "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"; sleep 14
-          screencapture -x shots/1-prompt.png
-          osascript -e 'tell application "System Events" to get {name, role description} of every UI element of window 1 of process "UserNotificationCenter"' || true
-          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' || \
-          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click last button of window 1' || true
-          sleep 14; screencapture -x shots/2-answered.png; cat ask.txt; tail -5 ask.err; stop
-          go again "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"; sleep 14; screencapture -x shots/3-again.png; cat again.txt; stop
-          go choose "-startTab calendars -appleCalendar YES"; sleep 14; screencapture -x shots/4-choose.png; stop
-          tccutil reset Calendar dev.tern.mail.mac || true
-          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,client_type,auth_value from access where service like '%Calendar%'" || true
-          go off "-startTab calendars -appleCalendar YES"; sleep 14; screencapture -x shots/5-notasked.png; stop
+          shot() { screencapture -x "shots/$1.png"; }
+          at() { osascript -e "tell application \"System Events\" to click at {$1, $2}" || true; }
+          answer() { osascript -e "tell application \"System Events\" to tell process \"UserNotificationCenter\" to click button \"$1\" of window 1" || true; }
+          go a "-startTab calendars"; sleep 12; at 973 262; sleep 4; shot 1-turned-on
+          osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button 3 of window 1' || true
+          sleep 3; shot 2-refused; stop
+          tccutil reset Calendar dev.tern.mail.mac
+          go b "-startTab calendars"; sleep 12; shot 3-not-asked; at 973 262; sleep 4; answer "Allow Full Access"; sleep 4; shot 4-allowed; stop
+          go c "-startTab calendars -fillAppleCalendar YES"; sleep 13; cat c.txt; shot 5-choices; at 973 385; sleep 3; shot 6-first-off; stop
+          go d "-startTab calendars"; sleep 12; shot 7-kept; stop
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
