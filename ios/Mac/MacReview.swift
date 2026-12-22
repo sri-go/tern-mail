@@ -103,6 +103,13 @@ struct MacDraftPane: View {
             // Being written already: a second editor would save over it.
             MacComposer(writer: writer)
                 .id(writer.id)
+        } else if let writer = ui.window(draft: ui.selectedDraft) {
+            ContentUnavailableView {
+                Label("Open in its own window", systemImage: "macwindow.on.rectangle")
+            } actions: {
+                Button("Show It") { ui.raise(writer) }
+                Button("Move It Here") { ui.popIn(writer) }
+            }
         } else if let id = ui.selectedDraft, let draft = model.drafts.first(where: { $0.id == id }) {
             MacDraftEditor(draft: draft, model: model)
                 .id(draft.id)
@@ -128,27 +135,16 @@ struct MacDraftEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !draft.reason.isEmpty {
-                Label(draft.reason, systemImage: "sparkles")
-                    .foregroundStyle(.secondary)
-            }
-            SendProblem(draft: draft)
-            MacDraftForm(writer: writer, onEscape: nil)
-            HStack {
-                Button("Discard", role: .destructive) {
-                    Task { await writer.discard() }
+        MacComposePage(title: writer.title) {
+            VStack(alignment: .leading, spacing: 12) {
+                if !draft.reason.isEmpty {
+                    Label(draft.reason, systemImage: "sparkles")
+                        .foregroundStyle(.secondary)
                 }
-                MacAttachButton(writer: writer)
-                Spacer()
-                Text("Nothing is sent until you press Send.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                MacSendButton(writer: writer) {}
+                SendProblem(draft: draft)
+                MacDraftForm(writer: writer, onEscape: nil, note: "Nothing is sent until you press Send.", discarded: {}, sent: {})
             }
-            .disabled(writer.sending)
-        }
-        .padding(24)
+        } buttons: {}
         .macFileDrop(writer)
         .task { await writer.start() }
         .onChange(of: writer.unsaved) { ui.draftEdited = writer.unsaved }
@@ -156,150 +152,5 @@ struct MacDraftEditor: View {
             ui.draftEdited = false
             writer.close()
         }
-    }
-}
-
-/// The parts every full-size composer shares: who it's to, the text, its files and what went wrong.
-struct MacDraftForm: View {
-    @Bindable var writer: DraftWriter
-    let onEscape: (() -> Void)?
-    /// Whether it opens ready to type: in To, or in the text when it already says who it's to.
-    var takesFocus = false
-    @State private var control = RichTextControl()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Above the text, so the choices for an address drop down over it.
-            RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty).zIndex(1)
-            VStack(alignment: .leading, spacing: 8) {
-                RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: onEscape)
-                    .frame(minHeight: 80)
-                SignaturePreview(writer: writer)
-                    .padding(.horizontal, 5)
-                Divider()
-                FormatBar(control: control)
-            }
-            .padding(8)
-            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-            if writer.forwardOf != nil {
-                Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if !writer.files.isEmpty || !writer.uploads.isEmpty {
-                // As tall as its files, up to about four; more scroll, so there's always room to write.
-                ScrollView { DraftFiles(writer: writer) }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 100)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let error = writer.error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-        }
-        .disabled(writer.sending)
-        .task {
-            guard takesFocus, !writer.fields.to.isEmpty else { return }
-            // SwiftUI drops a focus change made while the text is still appearing, so wait a beat.
-            try? await Task.sleep(for: .milliseconds(60))
-            control.focus()
-        }
-    }
-}
-
-/// Send, with Send Later beside it.
-struct MacSendButton: View {
-    let writer: DraftWriter
-    var failed: () -> Void = {}
-    let sent: () -> Void
-
-    var body: some View {
-        SendLaterMenu { send(at: $0) }
-        .menuStyle(.borderlessButton)
-        .disabled(!writer.canSend)
-        Button { send() } label: {
-            BusyLabel(title: "Send", busy: writer.sending)
-        }
-        .buttonStyle(.borderedProminent)
-        .keyboardShortcut(.return, modifiers: .command)
-        .disabled(!writer.canSend)
-        .help("Send (⌘Return)")
-    }
-
-    private func send(at: Date? = nil) {
-        Task { if await writer.send(at: at) { sent() } else { failed() } }
-    }
-}
-
-struct MacAttachButton: View {
-    let writer: DraftWriter
-    @State private var picking = false
-
-    var body: some View {
-        Button { picking = true } label: { Image(systemName: "paperclip") }
-            .buttonStyle(.borderless)
-            .keyboardShortcut("a", modifiers: [.command, .shift])
-            .help("Attach files (⇧⌘A), or drop them here")
-            .accessibilityLabel("Attach files")
-            .fileImporter(isPresented: $picking, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
-                switch result {
-                case .success(let urls): writer.attach(urls)
-                case .failure(let error): writer.error = error.localizedDescription
-                }
-            }
-    }
-}
-
-extension View {
-    /// Attaches files dropped anywhere on a composer.
-    func macFileDrop(_ writer: DraftWriter) -> some View {
-        dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter(\.isFileURL)
-            if !files.isEmpty { writer.attach(files) }
-            return !files.isEmpty
-        }
-    }
-}
-
-/// Writing a new message, a reply or a forward, in the right pane. Closing it keeps what you wrote
-/// as a draft. MacUI closes the writer, since this view also goes away when you only look elsewhere.
-struct MacComposer: View {
-    @Environment(AppModel.self) private var model
-    @Environment(MacUI.self) private var ui
-    let writer: DraftWriter
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(writer.title)
-                .font(.title2.weight(.semibold))
-            MacDraftForm(writer: writer, onEscape: close, takesFocus: true)
-            HStack {
-                Button("Discard", role: .destructive) {
-                    Task {
-                        await writer.discard()
-                        ui.finishWriting(writer)
-                    }
-                }
-                MacAttachButton(writer: writer)
-                Spacer()
-                Button("Close") { close() }
-                    .keyboardShortcut(.cancelAction)
-                    .help("Close and keep the draft (Esc)")
-                MacSendButton(writer: writer, failed: { ui.sendFailed(writer, model: model) }) { ui.finishWriting(writer) }
-            }
-            .disabled(writer.sending)
-        }
-        .padding(24)
-        .background(.background)
-        .macFileDrop(writer)
-        .task { await writer.start() }
-    }
-
-    /// Esc first puts away the people being offered for an address.
-    private func close() {
-        if writer.completing { writer.completing = false } else { ui.finishWriting(writer) }
     }
 }

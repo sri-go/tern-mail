@@ -92,9 +92,12 @@ struct AddressField<Trailing: View>: View {
     var body: some View {
         let matches = matches
         #if os(macOS)
-        HStack(spacing: 8) {
-            TextField("", text: $text, prompt: label == "To" ? Text("name@example.com") : nil)
-                .textFieldStyle(.roundedBorder)
+        HStack(spacing: 12) {
+            Text(label)
+                .onTapGesture { focused = true }
+                .accessibilityHidden(true)
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
                 .accessibilityLabel(label)
                 .focused($focused)
                 .task {
@@ -116,8 +119,9 @@ struct AddressField<Trailing: View>: View {
                 }
             trailing
         }
+        .frame(minHeight: 22)
         .overlay(alignment: .topLeading) {
-            if !matches.isEmpty { dropdown(matches).offset(y: 27) }
+            if !matches.isEmpty { dropdown(matches).font(.body).offset(x: -13, y: 28) }
         }
         .onChange(of: text) { choice = 0 }
         .onChange(of: matches.isEmpty) { writer.completing = !self.matches.isEmpty }
@@ -229,42 +233,51 @@ struct ContactLabel: View {
     }
 }
 
-/// To, Cc, Bcc and Subject. Bcc stays out of the way until you ask for it or it has someone in it.
+/// To, Cc, Bcc and Subject. Bcc stays out of the way until you ask for it or it has someone in it,
+/// and so does Cc on the Mac.
 struct RecipientFields: View {
     @Bindable var writer: DraftWriter
     /// Whether the cursor starts in To.
     var startsInTo = false
+    #if os(macOS)
+    @State private var addingCc = false
+    #endif
     @State private var addingBcc = false
 
     var body: some View {
         let bcc = addingBcc || !writer.fields.bcc.isEmpty
         #if os(macOS)
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+        let cc = addingCc || !writer.fields.cc.isEmpty
+        VStack(alignment: .leading, spacing: 14) {
             // Each line's choices drop down over the lines after it.
-            GridRow {
-                name("To").gridColumnAlignment(.trailing)
-                AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo).zIndex(3)
+            AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo) {
+                if !cc {
+                    Button("Add Cc and Bcc", systemImage: "chevron.down") { (addingCc, addingBcc) = (true, true) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Add Cc and Bcc")
+                }
             }
-            GridRow {
-                name("Cc")
+            .zIndex(3)
+            if cc {
                 AddressField(label: "Cc", text: $writer.fields.cc, writer: writer) {
-                    if !bcc { bccButton }
+                    if !bcc { bccButton.font(.body) }
                 }
                 .zIndex(2)
             }
             if bcc {
-                GridRow {
-                    name("Bcc")
-                    AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer).zIndex(1)
-                }
+                AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer).zIndex(1)
             }
-            GridRow {
-                name("Subject")
-                TextField("", text: $writer.fields.subject)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Subject")
-            }
+            TextField("", text: $writer.fields.subject, prompt: Text("Subject"))
+                .textFieldStyle(.plain)
+                .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
+                .frame(minHeight: 22)
+                .accessibilityLabel("Subject")
         }
+        .font(.system(size: 15))
+        // A line that has shown itself stays while you empty it to type someone else.
+        .onChange(of: writer.fields.cc.isEmpty, initial: true) { if !writer.fields.cc.isEmpty { addingCc = true } }
+        .onChange(of: writer.fields.bcc.isEmpty, initial: true) { if !writer.fields.bcc.isEmpty { addingBcc = true } }
         #else
         AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo)
         AddressField(label: "Cc", text: $writer.fields.cc, writer: writer) {
@@ -274,8 +287,6 @@ struct RecipientFields: View {
         TextField("Subject", text: $writer.fields.subject)
         #endif
     }
-
-    private func name(_ text: String) -> some View { Text(text).foregroundStyle(.secondary) }
 
     private var bccButton: some View {
         Button("Bcc") { addingBcc = true }

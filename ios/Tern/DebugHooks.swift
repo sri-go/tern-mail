@@ -35,17 +35,19 @@ func debugCompose(_ model: AppModel, open: @escaping (DraftWriter) -> Void) {
     #if DEBUG
     Task {
         _ = await model.setSignature(RichText(text: "Sam Rivera\nNorthpeak", marks: [Mark(start: 0, end: 10, style: .bold), Mark(start: 11, end: 20, style: .link, href: "https://northpeak.example")]))
-        let body = "Hi Ana,\n\nTwo things before Friday:\n• Send Leo the new estimates for the mobile work, with the extra week he asked about\n• Book the room\n\nThe plan is here."
-        func mark(_ text: String, _ style: Mark.Style, _ href: String? = nil) -> Mark {
+        let body = "Hi Ana,\n\nTwo things before Friday:\n• Send Leo the new estimates for the mobile work, with the extra week he asked about\n• Book the room\n\nThe plan is here.\n\nSee you there!"
+        func mark(_ text: String, _ style: Mark.Style, _ href: String? = nil, value: String? = nil) -> Mark {
             let range = (body as NSString).range(of: text)
-            return Mark(start: range.location, end: NSMaxRange(range), style: style, href: href)
+            return Mark(start: range.location, end: NSMaxRange(range), style: style, href: href, value: value)
         }
         var context = ComposeContext()
         context.to = "Ana Ruiz <ana@northpeak.example>"
         context.bcc = "Leo Martin <leo@northpeak.example>"
         context.subject = "Before Friday"
         context.body = body
-        context.marks = [mark("before Friday", .bold), mark("new", .italic), mark("here", .link, "https://northpeak.example/plan")]
+        context.marks = [mark("before Friday", .bold), mark("before Friday", .highlight, value: "yellow"),
+                         mark("new estimates", .color, value: "red"), mark("new", .italic), mark("here", .link, "https://northpeak.example/plan"),
+                         mark("See you there!", .font, value: "georgia"), mark("See you there!", .size, value: "large")]
         open(DraftWriter(context, model: model))
     }
     #endif

@@ -34,17 +34,22 @@ final class MacUI {
     var compose: DraftWriter? {
         didSet {
             guard oldValue !== compose else { return }
-            oldValue?.close()
+            // One that moved to a window of its own is still being written there.
+            if let oldValue, !windows.contains(where: { $0 === oldValue }) { oldValue.close() }
             writing = compose != nil
             if writing { picked = [] }
         }
     }
     /// Whether the right pane shows `compose`, rather than the email, draft or week you're on.
     private(set) var writing = false
+    /// The emails being written in windows of their own, beside whatever this window shows.
+    private(set) var windows: [DraftWriter] = []
+    /// Set to have MacRootView open that email's window, or bring it to the front.
+    var raising: UUID?
     /// Whether the draft open in Review has changes that aren't saved yet.
     var draftEdited = false
     /// Relaunching would lose this text, so Relaunch to update waits for it.
-    var hasUnsentText: Bool { writing || compose?.unsaved == true || compose?.sending == true || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
+    var hasUnsentText: Bool { writing || !windows.isEmpty || compose?.unsaved == true || compose?.sending == true || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
@@ -203,11 +208,46 @@ final class MacUI {
     /// Starts a new message in the right pane.
     func write(model: AppModel) {
         compose = DraftWriter(ComposeContext(), model: model)
+        if !windows.isEmpty { Self.showMain() }
     }
 
     /// Goes back to the email being written.
     func resumeWriting() {
         writing = compose != nil
+    }
+
+    /// Moves the email being written to a window of its own, so you can read others beside it.
+    /// MacRootView opens the window.
+    func popOut(_ writer: DraftWriter) {
+        guard compose === writer else { return }
+        writer.completing = false
+        windows.append(writer)
+        compose = nil
+        raise(writer)
+    }
+
+    func raise(_ writer: DraftWriter) { raising = writer.id }
+
+    /// Puts an email from its own window back in the right pane. One being written there is saved as a draft.
+    func popIn(_ writer: DraftWriter) {
+        guard windows.contains(where: { $0 === writer }) else { return }
+        writer.completing = false
+        compose = writer
+        windows.removeAll { $0 === writer }
+        Self.showMain()
+    }
+
+    /// Makes the main window the one you're typing in, when a compose window was.
+    private static func showMain() {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The window with this draft, if it's in one.
+    func window(draft id: Int?) -> DraftWriter? { id.flatMap { id in windows.first { $0.draftId == id } } }
+
+    func closeAllWriting() {
+        compose = nil
+        for writer in windows { finishWriting(writer) }
     }
 
     /// Shows what's behind the email being written, which waits above the list, unless it's still empty.
@@ -217,8 +257,16 @@ final class MacUI {
         if compose?.worthKeeping == false { compose = nil }
     }
 
+    /// Keeps what was being written in a window that has closed. Not if the email only moved back to the main one.
+    func windowClosed(_ writer: DraftWriter) {
+        guard let i = windows.firstIndex(where: { $0 === writer }) else { return }
+        windows.remove(at: i)
+        writer.close()
+    }
+
     /// Puts away an email that was sent, closed or discarded.
     func finishWriting(_ writer: DraftWriter) {
+        if windows.contains(where: { $0 === writer }) { return windowClosed(writer) }
         guard compose === writer else { return }
         // You may have gone on to something else while it sent.
         if writing { listFocus += 1 }
@@ -227,7 +275,7 @@ final class MacUI {
 
     /// Says so when a send fails after you've left the email; on screen, it says so itself.
     func sendFailed(_ writer: DraftWriter, model: AppModel) {
-        guard !(writing && compose === writer) else { return }
+        guard !(writing && compose === writer), !windows.contains(where: { $0 === writer }) else { return }
         if compose !== writer { writer.close(quietly: true) }
         model.showProblem("Couldn't send your email: \(writer.error ?? "try again.")")
     }
@@ -245,6 +293,7 @@ final class MacUI {
         selectedThread = threadId
         // The reply may already be open in full: carry on there, not in a second copy.
         if let compose, compose.threadId == threadId, compose.forwardOf == nil { return resumeWriting() }
+        if let writer = windows.first(where: { $0.threadId == threadId && $0.forwardOf == nil }) { return raise(writer) }
         leaveWriting()
         let writer: DraftWriter
         if let open = inlineReply {

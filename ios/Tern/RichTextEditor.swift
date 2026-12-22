@@ -12,7 +12,7 @@ typealias PlatformColor = UIColor
 typealias PlatformTextView = UITextView
 #endif
 
-/// Where you write an email: a text box that can hold bold, italics, underline, links and lists.
+/// Where you write an email: a text box that can hold bold, italics, links, lists, fonts and colors.
 /// `control` runs it from outside: the format buttons, and putting the cursor in it.
 struct RichTextEditor: View {
     @Binding var content: RichText
@@ -22,9 +22,11 @@ struct RichTextEditor: View {
     var onEscape: (() -> Void)?
     /// On the phone, which gives it room to tap before there's much in it. The Mac uses a frame.
     var minHeight: CGFloat = 0
+    /// On the Mac: only as tall as the text, up to the room there is, and then it scrolls.
+    var hugs = false
 
     var body: some View {
-        RichTextView(content: $content, control: control, onFiles: onFiles, onEscape: onEscape, minHeight: minHeight)
+        RichTextView(content: $content, control: control, onFiles: onFiles, onEscape: onEscape, minHeight: minHeight, hugs: hugs)
             .alert(control.editingLink ? "Edit link" : "Add link", isPresented: $control.asking) {
                 TextField("example.com", text: $control.address)
                     #if os(iOS)
@@ -42,33 +44,55 @@ struct RichTextEditor: View {
 
 /// How the text looks while you write it, and how to read the marks back out of it.
 private enum Styling {
-    static var base: PlatformFont { .preferredFont(forTextStyle: .body) }
     #if os(macOS)
+    static var base: NSFont { .systemFont(ofSize: 14) }
     static let color = NSColor.textColor
+    static let lineSpacing: CGFloat = 3
     #else
+    static var base: UIFont { .preferredFont(forTextStyle: .body) }
     static let color = UIColor.label
+    static let lineSpacing: CGFloat = 0
     #endif
-    static var plain: [NSAttributedString.Key: Any] { [.font: base, .foregroundColor: color] }
+    static var plain: [NSAttributedString.Key: Any] { [.font: base, .foregroundColor: color, .paragraphStyle: paragraph(indent: 0)] }
+
+    /// The styles that are on or off.
+    static let toggles: [Mark.Style] = [.bold, .italic, .underline, .strike, .link]
+    /// The styles with a choice to them. The text carries the choice's name under a key of its own;
+    /// the font and colors it shows in follow from that, in `dress`.
+    static let choices: [Mark.Style] = [.font, .size, .color, .highlight]
+    private static func key(_ style: Mark.Style) -> NSAttributedString.Key { NSAttributedString.Key("Tern.\(style.rawValue)") }
+
+    static func choice(_ style: Mark.Style, _ attributes: [NSAttributedString.Key: Any]) -> String? { attributes[key(style)] as? String }
+
+    private static func paragraph(indent: CGFloat) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.headIndent = indent
+        style.lineSpacing = lineSpacing
+        return style
+    }
 
     /// What the system swaps in for characters the font lacks, such as emoji, is kept under `font`;
     /// the font that was asked for is here.
     private static let askedFont = NSAttributedString.Key("NSOriginalFont")
     /// What text pasted from elsewhere can bring that an email here doesn't keep.
-    private static let unwanted: [NSAttributedString.Key] = [.backgroundColor, .shadow, .kern, .baselineOffset, .strokeWidth, .strokeColor, .attachment]
+    private static let unwanted: [NSAttributedString.Key] = [.shadow, .kern, .baselineOffset, .strokeWidth, .strokeColor, .attachment]
 
-    static func font(bold: Bool, italic: Bool) -> PlatformFont {
-        guard bold || italic else { return base }
-        #if os(macOS)
-        var traits: NSFontDescriptor.SymbolicTraits = []
-        if bold { traits.insert(.bold) }
-        if italic { traits.insert(.italic) }
-        return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(traits), size: 0) ?? base
-        #else
-        var traits: UIFontDescriptor.SymbolicTraits = []
-        if bold { traits.insert(.traitBold) }
-        if italic { traits.insert(.traitItalic) }
-        return base.fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? base
-        #endif
+    private static func font(bold: Bool, italic: Bool, _ attributes: [NSAttributedString.Key: Any]) -> PlatformFont {
+        Looks.font(base, family: choice(.font, attributes), size: choice(.size, attributes), bold: bold, italic: italic)
+    }
+
+    private static func textColor(_ attributes: [NSAttributedString.Key: Any]) -> PlatformColor {
+        Looks.color(choice(.color, attributes))?.color ?? color
+    }
+
+    /// Puts text in the font and colors its choices call for.
+    private static func dress(_ attributes: [NSAttributedString.Key: Any], bold: Bool, italic: Bool) -> [NSAttributedString.Key: Any] {
+        var out = attributes
+        out[askedFont] = nil
+        out[.font] = font(bold: bold, italic: italic, attributes)
+        out[.foregroundColor] = textColor(attributes)
+        out[.backgroundColor] = Looks.highlight(choice(.highlight, attributes))?.color
+        return out
     }
 
     static func has(_ style: Mark.Style, _ attributes: [NSAttributedString.Key: Any]) -> Bool {
@@ -85,18 +109,23 @@ private enum Styling {
         case .underline: return (attributes[.underlineStyle] as? Int ?? 0) != 0
         case .strike: return (attributes[.strikethroughStyle] as? Int ?? 0) != 0
         case .link: return attributes[.link] != nil
+        case .font, .size, .color, .highlight: return choice(style, attributes) != nil
+        case .unknown: return false
         }
     }
 
-    static func setting(_ style: Mark.Style, _ on: Bool, href: String? = nil, in attributes: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
+    static func setting(_ style: Mark.Style, _ on: Bool, href: String? = nil, value: String? = nil, in attributes: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
         var out = attributes
         switch style {
         case .bold, .italic:
-            out[.font] = font(bold: style == .bold ? on : has(.bold, attributes), italic: style == .italic ? on : has(.italic, attributes))
-            out[askedFont] = nil
+            out = dress(attributes, bold: style == .bold ? on : has(.bold, attributes), italic: style == .italic ? on : has(.italic, attributes))
         case .underline: out[.underlineStyle] = on ? NSUnderlineStyle.single.rawValue : nil
         case .strike: out[.strikethroughStyle] = on ? NSUnderlineStyle.single.rawValue : nil
         case .link: out[.link] = on ? href.flatMap(URL.init(string:)) : nil
+        case .font, .size, .color, .highlight:
+            out[key(style)] = on ? value : nil
+            out = dress(out, bold: has(.bold, attributes), italic: has(.italic, attributes))
+        case .unknown: break
         }
         return out
     }
@@ -105,16 +134,16 @@ private enum Styling {
         let out = NSMutableAttributedString(string: content.text, attributes: plain)
         for mark in content.marks {
             let range = NSIntersectionRange(NSRange(location: mark.start, length: max(0, mark.end - mark.start)), NSRange(location: 0, length: out.length))
-            if range.length > 0 { set(mark.style, true, href: mark.href, in: out, range) }
+            if range.length > 0 { set(mark.style, true, href: mark.href, value: mark.value, in: out, range) }
         }
         tidy(out)
         return out
     }
 
-    static func set(_ style: Mark.Style, _ on: Bool, href: String? = nil, in text: NSMutableAttributedString, _ range: NSRange) {
+    static func set(_ style: Mark.Style, _ on: Bool, href: String? = nil, value: String? = nil, in text: NSMutableAttributedString, _ range: NSRange) {
         var changes: [(NSRange, [NSAttributedString.Key: Any])] = []
         text.enumerateAttributes(in: range) { attributes, part, _ in
-            changes.append((part, setting(style, on, href: href, in: attributes)))
+            changes.append((part, setting(style, on, href: href, value: value, in: attributes)))
         }
         for (part, attributes) in changes { text.setAttributes(attributes, range: part) }
     }
@@ -124,17 +153,18 @@ private enum Styling {
         /// Each style's latest mark, by its place in `marks`, so that neighbours join up.
         var latest: [Mark.Style: Int] = [:]
         text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
-            for style in [Mark.Style.bold, .italic, .underline, .strike, .link] where has(style, attributes) {
+            for style in toggles + choices where has(style, attributes) {
                 var href: String?
                 if style == .link {
                     href = (attributes[.link] as? URL)?.absoluteString ?? attributes[.link] as? String
                     guard href != nil else { continue }
                 }
-                if let i = latest[style], marks[i].end == range.location, marks[i].href == href {
+                let value = choices.contains(style) ? choice(style, attributes) : nil
+                if let i = latest[style], marks[i].end == range.location, marks[i].href == href, marks[i].value == value {
                     marks[i].end = NSMaxRange(range)
                 } else {
                     latest[style] = marks.count
-                    marks.append(Mark(start: range.location, end: NSMaxRange(range), style: style, href: href))
+                    marks.append(Mark(start: range.location, end: NSMaxRange(range), style: style, href: href, value: value))
                 }
             }
         }
@@ -146,19 +176,18 @@ private enum Styling {
     static func tidy(_ text: NSMutableAttributedString) {
         var changes: [(NSRange, [NSAttributedString.Key: Any])] = []
         text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
-            let wanted = font(bold: has(.bold, attributes), italic: has(.italic, attributes))
+            let bold = has(.bold, attributes), italic = has(.italic, attributes)
+            let wanted = font(bold: bold, italic: italic, attributes)
             let used = (attributes[askedFont] ?? attributes[.font]) as? PlatformFont
             let linked = attributes[.link] != nil
             // Links are underlined anyway, so one that was pasted with an underline doesn't keep it.
-            guard used != wanted || (attributes[.foregroundColor] as? PlatformColor) != color || unwanted.contains(where: { attributes[$0] != nil })
+            guard used != wanted || (attributes[.foregroundColor] as? PlatformColor) != textColor(attributes)
+                || (attributes[.backgroundColor] as? PlatformColor) != Looks.highlight(choice(.highlight, attributes))?.color || unwanted.contains(where: { attributes[$0] != nil })
                 || (linked && has(.underline, attributes)) else { return }
             var next = attributes
             for key in unwanted { next[key] = nil }
             if linked { next[.underlineStyle] = nil }
-            next[askedFont] = nil
-            next[.font] = wanted
-            next[.foregroundColor] = color
-            changes.append((range, next))
+            changes.append((range, dress(next, bold: bold, italic: italic)))
         }
         for (range, attributes) in changes { text.setAttributes(attributes, range: range) }
 
@@ -167,17 +196,11 @@ private enum Styling {
         while at < string.length {
             let line = string.lineRange(for: NSRange(location: at, length: 0))
             at = NSMaxRange(line)
-            let indent = ListPrefix(string.substring(with: line)).map { width(of: string.substring(with: NSRange(location: line.location, length: $0.length))) } ?? 0
-            let now = (text.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0
-            guard abs(now - indent) > 0.5 else { continue }
-            let style = NSMutableParagraphStyle()
-            style.headIndent = indent
-            text.addAttribute(.paragraphStyle, value: style, range: line)
+            let indent = ListPrefix(string.substring(with: line)).map { ceil(text.attributedSubstring(from: NSRange(location: line.location, length: $0.length)).size().width) } ?? 0
+            let now = text.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle
+            guard abs((now?.headIndent ?? 0) - indent) > 0.5 || (now?.lineSpacing ?? 0) != lineSpacing else { continue }
+            text.addAttribute(.paragraphStyle, value: paragraph(indent: indent), range: line)
         }
-    }
-
-    private static func width(of prefix: String) -> CGFloat {
-        ceil((prefix as NSString).size(withAttributes: [.font: base]).width)
     }
 }
 
@@ -186,6 +209,8 @@ private enum Styling {
 final class RichTextControl {
     /// The styles at the cursor, or across everything selected.
     private(set) var active: Set<Mark.Style> = []
+    /// The font, size, color and highlight there, by name. One that's the usual, or mixed, isn't in it.
+    private(set) var chosen: [Mark.Style: String] = [:]
     private(set) var list: ListPrefix.Kind?
     fileprivate(set) var focused = false
     /// Asking where a link should go.
@@ -227,6 +252,18 @@ final class RichTextControl {
         refresh()
     }
 
+    /// Sets the font, size, color or highlight, or puts back the usual one with nil.
+    func choose(_ style: Mark.Style, _ value: String?) {
+        guard let view else { return }
+        let range = selection
+        if range.length == 0 {
+            view.typingAttributes = Styling.setting(style, value != nil, value: value, in: view.typingAttributes)
+        } else {
+            restyle(range) { Styling.set(style, value != nil, value: value, in: $0, range) }
+        }
+        refresh()
+    }
+
     private func restyle(_ range: NSRange, _ work: (NSMutableAttributedString) -> Void) {
         guard let view, let storage else { return }
         #if os(macOS)
@@ -247,14 +284,21 @@ final class RichTextControl {
     fileprivate func refresh() {
         guard let view, let storage else { return }
         let range = selection
-        var styles = Set<Mark.Style>([.bold, .italic, .underline, .strike, .link])
+        var styles = Set(Styling.toggles)
+        var values: [Mark.Style: String] = [:]
         if range.length == 0 {
             styles = styles.filter { Styling.has($0, view.typingAttributes) }
             styles.remove(.link)
             if link(at: range.location) != nil { styles.insert(.link) }
+            for style in Styling.choices { values[style] = Styling.choice(style, view.typingAttributes) }
         } else {
-            storage.enumerateAttributes(in: range) { attributes, _, _ in styles = styles.filter { Styling.has($0, attributes) } }
+            for style in Styling.choices { values[style] = Styling.choice(style, storage.attributes(at: range.location, effectiveRange: nil)) }
+            storage.enumerateAttributes(in: range) { attributes, _, _ in
+                styles = styles.filter { Styling.has($0, attributes) }
+                values = values.filter { Styling.choice($0.key, attributes) == $0.value }
+            }
         }
+        if chosen != values { chosen = values }
         if active != styles { active = styles }
         let kind = ListPrefix(line(at: range.location).text)?.kind
         if list != kind { list = kind }
@@ -456,6 +500,7 @@ private struct RichTextView: NSViewRepresentable {
     let onFiles: (([URL]) -> Void)?
     let onEscape: (() -> Void)?
     let minHeight: CGFloat
+    let hugs: Bool
 
     func makeCoordinator() -> MacCoordinator { MacCoordinator(self) }
 
@@ -500,14 +545,14 @@ private struct RichTextView: NSViewRepresentable {
     /// As tall as its text when it's up to it to decide, which is how the reply box grows.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        if let height = proposal.height { return CGSize(width: width, height: height) }
+        if let height = proposal.height, !hugs { return CGSize(width: width, height: height) }
         guard let view = nsView.documentView as? NSTextView, let storage = view.textStorage else { return nil }
         let text = NSMutableAttributedString(attributedString: storage)
         // An empty last line counts too.
         if text.length == 0 || text.string.hasSuffix("\n") { text.append(NSAttributedString(string: " ", attributes: Styling.plain)) }
         let inner = width - 2 * (view.textContainer?.lineFragmentPadding ?? 5)
         let box = text.boundingRect(with: CGSize(width: max(inner, 1), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return CGSize(width: width, height: ceil(box.height) + 4)
+        return CGSize(width: width, height: min(ceil(box.height) + 4, proposal.height ?? .infinity))
     }
 }
 
@@ -573,6 +618,33 @@ private final class WritingView: NSTextView {
         return true
     }
 
+    // Fonts and colors go by name here, which the formats other apps read have no place for. So text
+    // copied or moved within Tern takes its own format along, and pastes just as it was.
+
+    private static let own = NSPasteboard.PasteboardType("dev.tern.rich-text")
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [Self.own] + super.writablePasteboardTypes }
+
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [Self.own] + super.readablePasteboardTypes }
+
+    override func preferredPasteboardType(from available: [NSPasteboard.PasteboardType], restrictedToTypesFrom allowed: [NSPasteboard.PasteboardType]?) -> NSPasteboard.PasteboardType? {
+        if available.contains(Self.own), allowed?.contains(Self.own) ?? true { return Self.own }
+        return super.preferredPasteboardType(from: available, restrictedToTypesFrom: allowed)
+    }
+
+    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == Self.own else { return super.writeSelection(to: board, type: type) }
+        guard let textStorage, let data = try? JSONEncoder().encode(Styling.read(textStorage.attributedSubstring(from: selectedRange()))) else { return false }
+        return board.setData(data, forType: type)
+    }
+
+    override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == Self.own else { return super.readSelection(from: board, type: type) }
+        guard let data = board.data(forType: type), let content = try? JSONDecoder().decode(RichText.self, from: data) else { return false }
+        insertText(Styling.styled(content), replacementRange: rangeForUserTextChange)
+        return true
+    }
+
     // Files dropped on the text are attached; the text view would type out their paths.
 
     private func files(_ sender: any NSDraggingInfo) -> [URL] {
@@ -608,6 +680,7 @@ private struct RichTextView: UIViewRepresentable {
     let onFiles: (([URL]) -> Void)?
     let onEscape: (() -> Void)?
     let minHeight: CGFloat
+    let hugs: Bool
 
     func makeCoordinator() -> PhoneCoordinator { PhoneCoordinator(self) }
 
@@ -746,6 +819,11 @@ struct FormatMenu: View {
             item("Underline", "underline", on: control.active.contains(.underline)) { control.toggle(.underline) }
             item("Strikethrough", "strikethrough", on: control.active.contains(.strike)) { control.toggle(.strike) }
             Divider()
+            choices("Font", .font, usual: "Default", Looks.fonts.map { ($0.id, $0.name) })
+            choices("Size", .size, usual: "Normal", Looks.sizes.map { ($0.id, $0.name) })
+            choices("Text color", .color, usual: "Default", Looks.colors.map { ($0.id, $0.name) })
+            choices("Highlight", .highlight, usual: "None", Looks.highlights.map { ($0.id, $0.name) })
+            Divider()
             item("Bulleted list", "list.bullet", on: control.list == .bullet) { control.toggle(.bullet) }
             item("Numbered list", "list.number", on: control.list == .number) { control.toggle(.number) }
             Divider()
@@ -758,6 +836,14 @@ struct FormatMenu: View {
         .fixedSize()
         .help("Format: ⌘B bold, ⌘I italic, ⌘U underline")
         .accessibilityLabel("Format")
+    }
+
+    private func choices(_ title: String, _ style: Mark.Style, usual: String, _ all: [(id: String, name: String)]) -> some View {
+        Picker(title, selection: Binding(get: { control.chosen[style] }, set: { control.choose(style, $0) })) {
+            Text(usual).tag(String?.none)
+            ForEach(all, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
+        }
+        .pickerStyle(.menu)
     }
 
     private func item(_ name: String, _ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
