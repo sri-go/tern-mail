@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { SplitTab, ThreadSummary } from "../src/shared/types";
+import type { Label, SplitTab, ThreadSummary } from "../src/shared/types";
+import type { Db } from "../src/worker/db";
+import { upsertLabel } from "../src/worker/db";
+import { handleRpc } from "../src/worker/mcp";
+import { DemoProvider } from "../src/worker/provider";
+import { getSplits } from "../src/worker/splits";
 import { signedInApp } from "./api";
 
 /** The split inbox, through the same API the apps call. The demo inbox has 12 threads. */
@@ -70,5 +75,57 @@ describe("the split inbox", () => {
     await expect(call("/api/splits", { method: "PUT", body: { splits: [{ name: "X", labels: [] }] } })).rejects.toThrow(/400/);
     await expect(call("/api/splits", { method: "PUT", body: { splits: [{ name: "X", labels: ["Label_nope"] }] } })).rejects.toThrow(/doesn't know/);
     await expect(call("/api/splits", { method: "PUT", body: { splits: [{ name: "X", labels: ["INBOX"] }] } })).rejects.toThrow(/400/);
+  });
+});
+
+describe("labels another mail app keeps for itself", () => {
+  /** A demo inbox with Superhuman's labels: one email is in the Trips split only because of them. */
+  async function withSuperhuman() {
+    const { env, call } = await signedInApp();
+    await call("/api/splits"); // the first request fills the demo inbox
+    const db = env.DB as Db;
+    for (const [id, name] of [["L1", "[Superhuman]/AI/Travel"], ["L2", "[Superhuman]"], ["L3", "[SH - AutoArchived]"], ["L4", "[News]"], ["L5", "Superhuman receipts"]] as const) {
+      await upsertLabel(db, { id, name, type: "user" });
+    }
+    await db.prepare("UPDATE threads SET label_ids = ? WHERE id = 'demo-dinner'").bind(JSON.stringify(["INBOX", "L1"])).run();
+    await db
+      .prepare("INSERT INTO settings (key, value) VALUES ('splits', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+      .bind(JSON.stringify([{ id: "trips", name: "Trips", labels: ["L1", "Label_travel"] }]))
+      .run();
+    return { db, call };
+  }
+
+  it("hides them from the apps and from agents, and nothing else", async () => {
+    const { db, call } = await withSuperhuman();
+    const names = (await call<Label[]>("/api/labels")).map((l) => l.name);
+    expect(names.filter((n) => /superhuman|\[SH/i.test(n))).toEqual(["Superhuman receipts"]);
+    expect(names).toContain("[News]");
+    const agent = await handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_labels", arguments: {} } }, { db, provider: new DemoProvider(db) });
+    expect(JSON.stringify(agent)).not.toContain("[Superhuman]");
+    expect(JSON.stringify(agent)).toContain("[News]");
+  });
+
+  it("keeps the mail they put in a split, also after the split is edited", async () => {
+    const { db, call } = await withSuperhuman();
+    const [, trips] = await call<SplitTab[]>("/api/splits");
+    expect(trips).toMatchObject({ name: "Trips", labels: ["Label_travel"], count: 2 });
+
+    const [, edited] = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ ...trips, name: "Travel", labels: ["Label_travel", "Label_receipts"] }] } });
+    expect(edited).toMatchObject({ id: "trips", name: "Travel", labels: ["Label_travel", "Label_receipts"] });
+    expect((await getSplits(db))[0]!.labels).toContain("L1");
+    expect((await call<ThreadSummary[]>("/api/threads?mailbox=split:trips")).map((t) => t.id)).toContain("demo-dinner");
+
+    // Taking off every label you can see isn't a split any more.
+    await expect(call("/api/splits", { method: "PUT", body: { splits: [{ id: "trips", name: "Travel", labels: [] }] } })).rejects.toThrow(/400/);
+    // A new split doesn't get them.
+    await call("/api/splits", { method: "PUT", body: { splits: [{ name: "Other", labels: ["Label_travel"] }] } });
+    expect((await getSplits(db))[0]!.labels).toEqual(["Label_travel"]);
+  });
+
+  it("can still rename a split made only of them", async () => {
+    const { db, call } = await withSuperhuman();
+    await db.prepare("UPDATE settings SET value = ? WHERE key = 'splits'").bind(JSON.stringify([{ id: "trips", name: "Trips", labels: ["L1"] }])).run();
+    const [, renamed] = await call<SplitTab[]>("/api/splits", { method: "PUT", body: { splits: [{ id: "trips", name: "Away", labels: [] }] } });
+    expect(renamed).toMatchObject({ name: "Away", count: 1 });
   });
 });
