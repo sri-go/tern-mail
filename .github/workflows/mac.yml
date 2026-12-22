@@ -34,13 +34,7 @@ jobs:
         run: |
           mkdir -p new old shots
           cp -R ios/build/Debug/Tern.app new/
-          git fetch -q --depth 1 origin main
-          rm ios/Mac/MacPaneKeys.swift
-          git checkout FETCH_HEAD -- ios
-          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > old.log 2>&1
-          cp -R ios/build/Debug/Tern.app old/
-          for d in new old; do
+          for d in new; do
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" $d/Tern.app/Contents/Info.plist
             codesign --force --sign - $d/Tern.app
           done
@@ -67,7 +61,6 @@ jobs:
           }
           SWIFT
           swiftc pointer.swift -o pointer
-          bash scripts/click-test.sh old old/Tern.app || true
           bash scripts/click-test.sh new new/Tern.app || true
           for f in shots/*.png; do sips -s format jpeg -s formatOptions 45 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null; done
           for f in shots/*.jpg; do echo "SHOT-BEGIN $(basename "${f%.jpg}")"; base64 -i "$f" | tr -d '\n'; echo; echo "SHOT-END"; done

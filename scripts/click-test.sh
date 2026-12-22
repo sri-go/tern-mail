@@ -23,45 +23,13 @@ start() {
 }
 esc() { key 'key code 53'; }
 start
-mark "stack: Done button, expect 2 archives, then Z"
-./pointer 200 474; sleep 1; ./pointer 520 262; db >/dev/null; focus; snap stack; ./pointer 473 58; db; snap stack-done
-key 'keystroke "z"'; undone
-if [ "$N" = old ]; then
-  mark "Z in Review after Done"
-  ./pointer 200 223; sleep 1; key 'keystroke "e"'; key 'keystroke "1" using command down'; key 'keystroke "z"'; undone; snap review-z
-else
-  mark "stack: Star button (expect 2), then S (expect 2), Return opens it, Esc folds it"
-  ./pointer 200 474; sleep 1; ./pointer 507 58; db; ./pointer 520 262; key 'keystroke "s"'; db
-  ./pointer 520 262; key 'key code 36'; snap stack-open; ./pointer 520 262; esc; snap stack-folded
-  for from in list html plain; do
-    row=223; at="520 262"; if [ $from = plain ]; then row=139; at="479 233"; fi
-    pick() { ./pointer 200 $row; sleep 0.8; if [ $from != list ]; then ./pointer $at; sleep 0.5; fi; }
-    echo "######## from $from"; pick; focus; snap $from-start; db >/dev/null
-    for k in s s u u; do pick; key "keystroke \"$k\""; echo "-- $k"; db; done
-    pick; key 'keystroke "h"'; echo "-- h"; sheets; esc
-    for k in r a; do pick; key "keystroke \"$k\""; echo "-- $k"; focus; snap $from-$k; esc; done
-    pick; key 'key code 36'; echo "-- return"; focus; esc
-    pick; key 'keystroke "f"'; sleep 1; echo "-- f"; focus; snap $from-f; esc
-    pick; key 'keystroke "x"'; echo "-- x"; focus; snap $from-x; esc
-    pick; key 'keystroke "J"'; echo "-- J"; snap $from-shift-j; key 'keystroke "K"'; esc
-    pick; key 'keystroke "j"'; snap $from-j; pick; key 'key code 125'; snap $from-down
-    ./pointer $at; key 'keystroke "k"'; snap $from-k; pick; key 'keystroke "j"'; ./pointer $at; key 'key code 126'; snap $from-up
-    db >/dev/null; pick; key 'keystroke "e"'; echo "-- e"; db; key 'keystroke "z"'; echo "-- z"; undone
-  done
-  from=html; row=223; at="520 262"
-  echo "######## modifiers, from inside an email"
-  for k in 1 2 3 4 5 6 7; do key 'keystroke "2" using command down'; pick; key "keystroke \"$k\" using command down"; echo "-- cmd $k"; sheets; done
-  key 'keystroke "2" using command down'
-  pick; key 'keystroke "k" using command down'; focus; key 'keystroke "go to"'; snap cmd-k; esc; echo "-- after cmd k"; focus
-  pick; key 'keystroke "b" using command down'; snap cmd-b; key 'keystroke "b" using command down'
-  pick; key 'keystroke "n" using command down'; echo "-- cmd n"; focus; esc
-  pick; key 'keystroke "n" using {command down, shift down}'; snap cmd-shift-n
-  ./pointer 200 223; key 'keystroke "a" using command down'; snap cmd-a; esc; esc
-  mark "Z in Review after Done, C in the reply box types"
-  db >/dev/null; pick; key 'keystroke "e"'; db; key 'keystroke "1" using command down'; key 'keystroke "z"'; undone; snap review-z
-  key 'keystroke "2" using command down'; pick; key 'keystroke "r"'; sleep 1; key 'keystroke "cezt"'; snap reply-types; db
-  mark "calendar, after a click in the event's details"
-  start -startTab calendar
-  snap cal-0; ./pointer 60 619; focus; key 'key code 124'; snap cal-right; ./pointer 60 619; key 'keystroke "t"'; snap cal-t
-fi
+for from in list html plain; do
+  row=223; at="520 262"; if [ $from = plain ]; then row=139; at="479 233"; fi
+  pick() { ./pointer 200 $row; sleep 0.8; if [ $from != list ]; then ./pointer $at; sleep 0.5; fi; }
+  echo "######## from $from"; pick; focus; db >/dev/null
+  key 'keystroke "h"'; echo "-- h"; sheets; snap $from-h; esc; sleep 1; echo "-- esc"; sheets; db
+  for k in r a; do pick; key "keystroke \"$k\""; sleep 1; echo "-- $k"; focus; snap $from-$k; esc; done
+  pick; key 'key code 36'; sleep 1; echo "-- return"; focus; snap $from-return; esc
+  pick; key 'keystroke "h"'; key 'key code 36'; echo "-- h, return: expect a snooze, then Z"; db; key 'keystroke "z"'; undone; sleep 1
+done
 pkill -x Tern || true; kill $WP; sleep 1
