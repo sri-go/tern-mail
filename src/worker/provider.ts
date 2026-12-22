@@ -87,7 +87,7 @@ export class DemoProvider implements MailProvider {
   }
 
   async send(mail: OutgoingMail, threadId: string | null) {
-    const id = `demo-sent-${Date.now()}`;
+    const id = `demo-sent-${crypto.randomUUID()}`;
     const tid = threadId ?? id;
     const from = parseAddress(mail.from);
     const sent: ParsedMessage = {
