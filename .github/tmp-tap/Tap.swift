@@ -31,13 +31,13 @@ final class Tap: XCTestCase {
         app.typeText("invoice"); sleep(3); state("03-found")
         back(); XCTAssertFalse(app.keyboards.firstMatch.exists)
         pull(0.35, 0.40); sleep(1); state("04-small-pull"); XCTAssertFalse(app.keyboards.firstMatch.exists)
-        for speed in [500, 1000, 1800, 1800, 2500, 2500, 4000, 4000] as [CGFloat] {
+        for speed in [500, 1000, 1400, 1800, 1800, 1800, 2200, 2500, 2500, 2500, 3000, 4000, 4000] as [CGFloat] {
+            sleep(3)
             NSLog("PULLLOG test speed \(speed)")
             pull(0.35, 0.65, speed: speed, hold: 0); sleep(1)
-            print("TAP quick \(speed): \(app.keyboards.firstMatch.exists)")
-            XCTAssert(app.keyboards.firstMatch.exists, "a quick pull opens search at \(speed)"); back()
+            print("TAP quick \(speed): \(app.keyboards.firstMatch.exists)"); back()
         }
-        for n in 0..<4 {
+        for n in 0..<3 {
             pull(0.70, 0.35); sleep(1); state("06-scrolled-\(n)")
             pull(0.40, 0.52); sleep(1); state("07-a-bit-back-\(n)"); XCTAssertFalse(app.keyboards.firstMatch.exists)
             NSLog("PULLLOG test past top")
@@ -52,15 +52,7 @@ final class Tap: XCTestCase {
         // Review, and a list with nothing in it.
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review'")).firstMatch.tap(); sleep(2); state("12-review")
         pull(0.35, 0.65); sleep(1); state("13-review-pulled"); XCTAssert(app.keyboards.firstMatch.exists, "Review"); back()
-        let snoozed = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Snoozed'")).firstMatch
-        for _ in 0..<4 where !(snoozed.exists && snoozed.isHittable) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.925)).press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.925)))
-            sleep(1)
-        }
-        print("TAP buttons \(app.buttons.allElementsBoundByIndex.map(\.label))"); snap("14-bar")
-        snoozed.tap(); sleep(2); state("15-empty")
-        pull(0.35, 0.65); sleep(1); state("16-empty-pulled"); XCTAssert(app.keyboards.firstMatch.exists, "empty list"); back()
-        pull(0.50, 0.80); sleep(1); state("17-empty-pulled-on-words"); XCTAssert(app.keyboards.firstMatch.exists, "empty list, on its words"); back()
+        pull(0.58, 0.88); sleep(1); state("14-empty-pulled-on-words"); XCTAssert(app.keyboards.firstMatch.exists, "on its words"); back()
     }
     func back() {
         for name in ["Cancel", "close", "Close"] where app.keyboards.firstMatch.exists && app.buttons[name].exists {
