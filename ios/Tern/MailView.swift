@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// The one screen of the app. One glass row along the bottom holds everything you move between:
-/// Review and your sections in Apple's segmented control, with search in a circle beside it.
-/// Settings sits at the top, out of the way.
+/// The one screen of the app. One glass slider along the bottom holds everything you move between:
+/// Review and your sections. Pull the list down for search. Settings sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
     @State private var reviewing = false
-    @State private var showSearch = false
+    @State private var searching = false
+    @State private var query = ""
     @State private var showSettings = false
     @State private var showCalendar = false
     @State private var path: [ThreadSummary] = []
@@ -20,9 +20,17 @@ struct MailView: View {
                 } else {
                     ThreadList(threads: model.threads, swipeable: true)
                         .refreshable { await model.syncAndReload() }
-                        .safeAreaBar(edge: .top) { SplitTabBar() }
+                        .safeAreaBar(edge: .top) { SplitBar() }
                 }
             }
+            .opacity(searching ? 0 : 1)
+            .accessibilityHidden(searching)
+            .overlay {
+                // Over the list, which keeps its place for when the search is done.
+                if searching { SearchResults(query: query) }
+            }
+            // In the title's drawer: it goes away as the list scrolls, and a pull down brings it back.
+            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search mail")
             .navigationTitle(reviewing ? "Review" : model.mailboxTitle)
             .toolbarTitleMenu {
                 ForEach(model.sections) { section in
@@ -64,27 +72,14 @@ struct MailView: View {
                 }
             }
             .safeAreaBar(edge: .bottom) {
-                HStack(spacing: 10) {
-                    SectionControl(reviewing: $reviewing)
-                    Button {
-                        showSearch = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.callout.weight(.semibold))
-                            .frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("Search")
+                if !searching {
+                    SectionBar(reviewing: $reviewing)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
             }
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)
-            }
-            .sheet(isPresented: $showSearch) {
-                SearchView()
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView()
@@ -102,7 +97,7 @@ struct MailView: View {
             switch debugStartScreen() {
             case "review": reviewing = true
             case "settings": showSettings = true
-            case "search": showSearch = true
+            case "search": searching = true
             case "compose": debugCompose(model) { compose = $0 }
             case "calendar": showCalendar = true
             case "invite":
@@ -115,81 +110,41 @@ struct MailView: View {
     }
 }
 
-/// Review and the sections, drawn by Apple's segmented control so the thumb and its glass are the
-/// system's own. Its segments share one width, enough for the longest name, so it's wider than a
-/// phone and slides sideways. The control would take every swipe as a drag of its thumb, so it only
-/// draws: a clear button over each segment takes the taps and leaves swipes to the scroll view.
-struct SectionControl: View {
+/// Review and the sections, along the bottom.
+struct SectionBar: View {
     @Environment(AppModel.self) private var model
     @Binding var reviewing: Bool
 
     private static let review = "tern:review"
-    @State private var position = ScrollPosition(edge: .leading)
-    /// How wide all the segments are together, and how much of that shows.
-    @State private var full: CGFloat = 0
-    @State private var shown: CGFloat = 0
-
-    private var chosen: String { reviewing ? Self.review : model.mailbox }
 
     var body: some View {
-        let reviewName = model.pendingCount > 0 ? "Review \(model.pendingCount)" : "Review"
-        ScrollView(.horizontal) {
-            Picker("Section", selection: .constant(chosen)) {
-                Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
-                    .tag(Self.review)
-                ForEach(model.sections) { section in
-                    Text(section.name).tag(section.id)
-                }
+        let waiting = model.pendingCount
+        let review = SliderItem(id: Self.review, name: waiting > 0 ? "Review \(waiting)" : "Review",
+                                symbol: waiting > 0 ? "text.bubble.fill" : "text.bubble")
+        GlassSlider(title: "Section", items: [review] + model.sections.map { SliderItem(id: $0.id, name: $0.name) },
+                    chosen: reviewing ? Self.review : model.mailbox) { id in
+            reviewing = id == Self.review
+            Task {
+                if id == Self.review { await model.loadReview() } else { await model.select(mailbox: id) }
             }
-            .pickerStyle(.segmented)
-            .controlSize(.large)
-            .fixedSize()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .overlay {
-                HStack(spacing: 0) {
-                    segment(Self.review, name: reviewName)
-                    ForEach(model.sections) { segment($0.id, name: $0.name) }
-                }
+        }
+    }
+}
+
+/// The split inbox's tabs, above the list. Shows nothing when the inbox isn't split.
+struct SplitBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.splitsOn {
+            GlassSlider(title: "Split", items: model.splits.map { tab in
+                SliderItem(id: tab.id, name: tab.count > 0 ? "\(tab.name) \(tab.count.formatted())" : tab.name)
+            }, chosen: model.activeSplit) { id in
+                Task { await model.select(split: id) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { full = $0 }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .scrollPosition($position)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shown = $0 }
-        .clipShape(.capsule)
-        .onChange(of: chosen) { withAnimation(Motion.quick) { reveal() } }
-        // The sections arrive after the first look, and can change with new mail.
-        .onChange(of: full) { reveal() }
-        .sensoryFeedback(.selection, trigger: chosen)
-    }
-
-    private func segment(_ id: String, name: String) -> some View {
-        Button { open(id) } label: {
-            Color.clear.contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(id == chosen ? .isSelected : [])
-    }
-
-    private func open(_ id: String) {
-        if id == Self.review {
-            reviewing = true
-            Task { await model.loadReview() }
-        } else {
-            reviewing = false
-            Task { await model.select(mailbox: id) }
-        }
-    }
-
-    /// Brings the chosen segment to the middle, or as near as the ends allow, so its neighbours show.
-    private func reveal() {
-        let ids = [Self.review] + model.sections.map(\.id)
-        guard full > shown, let i = ids.firstIndex(of: chosen) else { return }
-        let middle = (CGFloat(i) + 0.5) * full / CGFloat(ids.count)
-        position.scrollTo(x: min(max(middle - shown / 2, 0), full - shown))
     }
 }
 
@@ -242,6 +197,8 @@ struct ThreadList: View {
             }
         }
         .listStyle(.plain)
+        // Rows fade out behind the glass, so its words stay readable.
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // Fetch the top of the list ahead of time, so opening a thread shows it at once.
         .task(id: threads.map(\.id)) { await model.preloadDetails(threads.prefix(10)) }
         .overlay {

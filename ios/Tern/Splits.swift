@@ -49,7 +49,8 @@ extension MailLabel {
 
 // ---------- the tabs ----------
 
-/// The row of tabs above the inbox list: plain words, the chosen one with a line under it.
+#if os(macOS)
+/// The Mac's row of tabs above the inbox list (the phone's is `SplitBar`): plain words, the chosen one with a line under it.
 /// Shows nothing when the inbox isn't split.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
@@ -74,13 +75,8 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) { Divider() }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
             .animation(Motion.quick, value: model.activeSplit)
-            #if os(iOS)
-            .font(.subheadline)
-            .sensoryFeedback(.selection, trigger: model.activeSplit)
-            #else
             .font(.callout)
             .background(.background)
-            #endif
         }
     }
 
@@ -104,14 +100,8 @@ struct SplitTabBar: View {
                         .monospacedDigit()
                 }
             }
-            #if os(iOS)
-            // Tall enough for a finger.
-            .padding(.top, 11)
-            .padding(.bottom, 13)
-            #else
             .padding(.top, 6)
             .padding(.bottom, 9)
-            #endif
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
@@ -127,6 +117,7 @@ struct SplitTabBar: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
+#endif
 
 // ---------- editing ----------
 
