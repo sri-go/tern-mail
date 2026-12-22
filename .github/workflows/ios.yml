@@ -61,6 +61,13 @@ jobs:
             xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES $2
             sleep 12
             xcrun simctl io "$UDID" screenshot "shots/$1.png"
+            # A slow start on this machine leaves the screen white; look again once it has drawn.
+            sips -s format jpeg -s formatOptions 55 -Z 900 "shots/$1.png" --out shots/check.jpeg >/dev/null
+            if [ "$(stat -f %z shots/check.jpeg)" -lt 14000 ]; then
+              sleep 15
+              xcrun simctl io "$UDID" screenshot "shots/$1.png"
+            fi
+            rm shots/check.jpeg
           }
           xcrun simctl ui "$UDID" appearance light
           shoot inbox ""
