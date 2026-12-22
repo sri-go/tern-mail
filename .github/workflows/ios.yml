@@ -55,6 +55,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
           xcrun simctl install "$UDID" "$APP"
+          xcrun simctl privacy "$UDID" grant calendar dev.tern.mail.ios
           mkdir -p shots
           shoot() {
             xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
@@ -88,6 +89,8 @@ jobs:
           shoot search "-startTab search"
           shoot compose "-startTab compose"
           shoot calendar "-startTab calendar"
+          shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
+          shoot calendars "-startTab calendars -appleCalendar YES"
           shoot invite "-startTab invite"
           xcrun simctl ui "$UDID" appearance dark
           shoot inbox-dark ""

@@ -5,6 +5,7 @@ import SwiftUI
 /// Everything Settings holds, by name: a row is titled with it, and search finds and points to it.
 private enum Setting: String, CaseIterable, Identifiable {
     case account = "Account"
+    case appleCalendar = "Apple Calendar"
     case server = "Server"
     case signOut = "Sign out"
     case sorting = "Sort new mail"
@@ -21,7 +22,7 @@ private enum Setting: String, CaseIterable, Identifiable {
 
     var page: MacSettingsView.Page {
         switch self {
-        case .account, .server, .signOut: .account
+        case .account, .appleCalendar, .server, .signOut: .account
         case .sorting, .sortWith, .noise, .splits: .inbox
         case .signature, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
@@ -32,6 +33,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     private var keywords: String {
         switch self {
         case .account: "email gmail sync refresh signed in"
+        case .appleCalendar: "calendars icloud exchange events google"
         case .server: "url address worker"
         case .signOut: "log out logout"
         case .sorting: "sorter sorting labels ai needs reply travel receipts newsletters notifications promos"
@@ -304,6 +306,7 @@ private struct AccountPage: View {
     @Environment(AppModel.self) private var model
     @State private var syncing = false
     @State private var confirmSignOut = false
+    @State private var choosingCalendars = false
 
     var body: some View {
         SettingsCard {
@@ -327,6 +330,14 @@ private struct AccountPage: View {
                     }
                 }
                 .found(.account)
+            }
+            SettingsRow(.appleCalendar, "Show its events in Tern's calendar. They're read on this Mac and never sent anywhere.") {
+                Button("Choose…") { choosingCalendars = true }
+                    .accessibilityLabel("Choose calendars")
+                    .popover(isPresented: $choosingCalendars, arrowEdge: .bottom) {
+                        CalendarChoices()
+                            .frame(width: 340, height: 420)
+                    }
             }
             SettingsRow(.server, model.serverURL)
             SettingsRow(.signOut, model.signOutWarning) {
