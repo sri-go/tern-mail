@@ -15,18 +15,28 @@ struct MacMailWindow: View {
         } content: {
             Group {
                 if ui.sidebar == "review" {
+                    // An email being written is already among your drafts here.
                     MacReviewList()
                 } else if ui.sidebar == "calendar" {
                     MacCalendarSide()
+                        .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
                 } else {
                     MacThreadList(threads: ui.visible(model))
-                        .safeAreaInset(edge: .top, spacing: 0) { if ui.searchResults == nil { SplitTabBar() } }
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            VStack(spacing: 0) {
+                                if ui.searchResults == nil { SplitTabBar() }
+                                MacWritingRow()
+                            }
+                        }
                 }
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
             .navigationTitle(ui.title(model: model))
         } detail: {
-            if ui.sidebar == "review" {
+            if ui.writing, let writer = ui.compose {
+                MacComposer(writer: writer)
+                    .id(writer.id)
+            } else if ui.sidebar == "review" {
                 MacDraftPane()
             } else if ui.sidebar == "calendar" {
                 MacCalendarPane()
@@ -63,9 +73,6 @@ struct MacMailWindow: View {
                         .help(ui.relaunchHelp)
                 }
             }
-        }
-        .sheet(item: $ui.compose) { writer in
-            MacComposer(writer: writer)
         }
         .onChange(of: model.reopened?.draftId) {
             guard let taken = model.reopened else { return }
@@ -223,7 +230,7 @@ struct MacThreadList: View {
         .task {
             // Put the keys on the list as soon as the window is up, so E, S, J and K work at once.
             try? await Task.sleep(for: .milliseconds(300))
-            focused = true
+            if !ui.writing { focused = true }
         }
         .onChange(of: threads.map(\.id)) {
             keepSelection()
@@ -251,12 +258,14 @@ struct MacThreadList: View {
     /// with ⌘ and ⇧ selecting several as on any other row.
     private func clicked(_ id: String) {
         focused = true
+        let wasWriting = ui.writing
+        ui.leaveWriting()
         let keys = MacUI.clickModifiers
         if keys.contains(.shift) {
             ui.extendPick(to: id, model: model)
         } else if keys.contains(.command) {
             ui.addPick(id, model: model)
-        } else if ui.picking || ui.selectedThread != id {
+        } else if ui.picking || wasWriting || ui.selectedThread != id {
             ui.picked = []
             ui.selectedThread = id
         } else {
@@ -294,6 +303,49 @@ struct MacThreadList: View {
     private func keepSelection() {
         if let id = ui.selectedThread, threads.contains(where: { $0.id == id }) { return }
         ui.selectedThread = threads.first?.id
+    }
+}
+
+/// The email being written, above the list: lit while it's open on the right, and the way back to it
+/// after you've clicked on something else.
+struct MacWritingRow: View {
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        if let writer = ui.compose {
+            Button { ui.resumeWriting() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.and.pencil")
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(writer.fields.subject.isEmpty ? writer.title : writer.fields.subject)
+                            .fontWeight(.medium)
+                        status(writer)
+                            .font(.callout)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(ui.writing ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressStyle(shrinks: false))
+            .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
+            .accessibilityAddTraits(ui.writing ? .isSelected : [])
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.background)
+            .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+
+    private func status(_ writer: DraftWriter) -> Text {
+        if writer.sending { return Text("Sending…").foregroundStyle(.secondary) }
+        if let error = writer.error { return Text(error).foregroundStyle(.red) }
+        let recipients = Recipients.line(to: Addresses.trimmed(writer.fields.to), cc: Addresses.trimmed(writer.fields.cc), bcc: Addresses.trimmed(writer.fields.bcc))
+        return Text(recipients ?? "No recipients yet").foregroundStyle(.secondary)
     }
 }
 

@@ -409,14 +409,14 @@ struct MacInlineReply: View {
                 .buttonStyle(.borderless)
                 .lineLimit(1)
 
-                Button("Open in window", systemImage: "macwindow") {
-                    // The same draft moves to the window, so nothing is saved twice.
+                Button("Open in full", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    // The same draft fills the pane, so nothing is saved twice.
                     ui.inlineReply = nil
                     ui.compose = writer
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .help("Open in a window, to change who it's to")
+                .help("Open in full, to change who it's to")
 
                 // Only where there's room for it.
                 ViewThatFits(in: .horizontal) {

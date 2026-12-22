@@ -31,12 +31,16 @@ extension MacUI {
 
     /// The rows the list highlights: the ones a key would act on.
     func highlighted(in threads: [ThreadSummary]) -> Set<String> {
+        // None while you're writing, so a click on the email you came from goes back to it.
+        guard !writing else { return [] }
         guard picking else { return selectedThread.map { [$0] } ?? [] }
         return Set(rows(threads).filter { !picked.isDisjoint(with: $0.members) }.map(\.id))
     }
 
     /// Takes a new selection from the list, after a click or ⌘A.
     func highlight(_ new: Set<String>, in threads: [ThreadSummary]) {
+        if writing, new.isEmpty { return }
+        leaveWriting()
         guard new.count > 1 else {
             // Letting go of the last selected email keeps the one you're on open.
             if !new.isEmpty || !picking { selectedThread = new.first }
@@ -79,6 +83,7 @@ extension MacUI {
 
     /// X: selects the email you're on along with the rest, or lets go of it.
     func togglePick(_ id: String? = nil, model: AppModel) {
+        leaveWriting()
         guard let id = id ?? selectedThread, let row = rows(visible(model)).first(where: { $0.members.contains(id) }) else { return }
         if picked.isSuperset(of: row.members) {
             picked.subtract(row.members)
@@ -110,6 +115,7 @@ extension MacUI {
     }
 
     private func extendPick(to: Int, from at: Int, in rows: [Row]) {
+        leaveWriting()
         if picked.isDisjoint(with: rows[at].members) { pickAnchor = rows[at].id }
         let anchor = rows.firstIndex { $0.id == pickAnchor } ?? at
         var next = picked
@@ -121,6 +127,7 @@ extension MacUI {
     }
 
     func pickAll(model: AppModel) {
+        leaveWriting()
         picked = Set(visible(model).map(\.id))
         pickAnchor = selectedThread
     }

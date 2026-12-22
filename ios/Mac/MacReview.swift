@@ -6,8 +6,7 @@ struct MacReviewList: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        @Bindable var ui = ui
-        List(selection: $ui.selectedDraft) {
+        List(selection: Binding(get: { ui.writing ? ui.compose?.draftId : ui.selectedDraft }, set: { ui.review($0) })) {
             Section("Waiting for you") {
                 if model.agentDrafts.isEmpty {
                     Text("No drafts waiting.")
@@ -100,7 +99,11 @@ struct MacDraftPane: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        if let id = ui.selectedDraft, let draft = model.drafts.first(where: { $0.id == id }) {
+        if let writer = ui.compose, let id = writer.draftId, id == ui.selectedDraft {
+            // Being written already: a second editor would save over it.
+            MacComposer(writer: writer)
+                .id(writer.id)
+        } else if let id = ui.selectedDraft, let draft = model.drafts.first(where: { $0.id == id }) {
             MacDraftEditor(draft: draft, model: model)
                 .id(draft.id)
         } else {
@@ -160,12 +163,14 @@ struct MacDraftEditor: View {
 struct MacDraftForm: View {
     @Bindable var writer: DraftWriter
     let onEscape: (() -> Void)?
+    /// Whether it opens ready to type: in To, or in the text when it already says who it's to.
+    var takesFocus = false
     @State private var control = RichTextControl()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Above the text, so the choices for an address drop down over it.
-            RecipientFields(writer: writer).zIndex(1)
+            RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty).zIndex(1)
             VStack(alignment: .leading, spacing: 8) {
                 RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: onEscape)
                     .frame(minHeight: 80)
@@ -196,29 +201,36 @@ struct MacDraftForm: View {
             }
         }
         .disabled(writer.sending)
+        .task {
+            guard takesFocus, !writer.fields.to.isEmpty else { return }
+            // SwiftUI drops a focus change made while the text is still appearing, so wait a beat.
+            try? await Task.sleep(for: .milliseconds(60))
+            control.focus()
+        }
     }
 }
 
 /// Send, with Send Later beside it.
 struct MacSendButton: View {
     let writer: DraftWriter
+    var failed: () -> Void = {}
     let sent: () -> Void
 
     var body: some View {
-        SendLaterMenu { date in
-            Task { if await writer.send(at: date) { sent() } }
-        }
+        SendLaterMenu { send(at: $0) }
         .menuStyle(.borderlessButton)
         .disabled(!writer.canSend)
-        Button {
-            Task { if await writer.send() { sent() } }
-        } label: {
+        Button { send() } label: {
             BusyLabel(title: "Send", busy: writer.sending)
         }
         .buttonStyle(.borderedProminent)
         .keyboardShortcut(.return, modifiers: .command)
         .disabled(!writer.canSend)
         .help("Send (⌘Return)")
+    }
+
+    private func send(at: Date? = nil) {
+        Task { if await writer.send(at: at) { sent() } else { failed() } }
     }
 }
 
@@ -252,21 +264,23 @@ extension View {
     }
 }
 
-/// Writing a new message, a reply or a forward. Closing it keeps what you wrote as a draft.
+/// Writing a new message, a reply or a forward, in the right pane. Closing it keeps what you wrote
+/// as a draft. MacUI closes the writer, since this view also goes away when you only look elsewhere.
 struct MacComposer: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
     let writer: DraftWriter
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(writer.title)
-                .font(.title3.weight(.semibold))
-            MacDraftForm(writer: writer, onEscape: close)
+                .font(.title2.weight(.semibold))
+            MacDraftForm(writer: writer, onEscape: close, takesFocus: true)
             HStack {
                 Button("Discard", role: .destructive) {
                     Task {
                         await writer.discard()
-                        dismiss()
+                        ui.finishWriting(writer)
                     }
                 }
                 MacAttachButton(writer: writer)
@@ -274,19 +288,18 @@ struct MacComposer: View {
                 Button("Close") { close() }
                     .keyboardShortcut(.cancelAction)
                     .help("Close and keep the draft (Esc)")
-                MacSendButton(writer: writer) { dismiss() }
+                MacSendButton(writer: writer, failed: { ui.sendFailed(writer, model: model) }) { ui.finishWriting(writer) }
             }
             .disabled(writer.sending)
         }
-        .padding(20)
-        .frame(width: 640, height: 560)
+        .padding(24)
+        .background(.background)
         .macFileDrop(writer)
         .task { await writer.start() }
-        .onDisappear { writer.close() }
     }
 
     /// Esc first puts away the people being offered for an address.
     private func close() {
-        if writer.completing { writer.completing = false } else { dismiss() }
+        if writer.completing { writer.completing = false } else { ui.finishWriting(writer) }
     }
 }

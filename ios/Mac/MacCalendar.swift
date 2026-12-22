@@ -4,11 +4,12 @@ import SwiftUI
 /// picked, or the day's events.
 struct MacCalendarSide: View {
     @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
 
     var body: some View {
         let calendar = model.calendar
         VStack(spacing: 0) {
-            DatePicker("Day", selection: Binding(get: { calendar.day }, set: { calendar.pick($0) }), displayedComponents: .date)
+            DatePicker("Day", selection: Binding(get: { calendar.day }, set: { ui.leaveWriting(); calendar.pick($0) }), displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .padding(.vertical, 14)

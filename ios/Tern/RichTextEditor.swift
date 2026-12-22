@@ -421,6 +421,10 @@ fileprivate class RichTextCoordinator: NSObject {
         // Undo would put back pieces of text that are no longer there.
         if let storage { view.undoManager?.removeAllActions(withTarget: storage) }
         view.undoManager?.removeAllActions(withTarget: view)
+        #if os(macOS)
+        // Coming back to an email, you carry on where the text ends.
+        if first { view.setSelectedRange(NSRange(location: (content.text as NSString).length, length: 0)) }
+        #endif
         loading = false
     }
 

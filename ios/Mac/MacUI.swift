@@ -29,11 +29,22 @@ final class MacUI {
     /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
     var steps = 0
     var selectedDraft: Int?
-    var compose: DraftWriter?
+    /// The email being written in the right pane. Clicking another email only covers it: it stays here,
+    /// with a row above the list to come back to, until you send, close or discard it.
+    var compose: DraftWriter? {
+        didSet {
+            guard oldValue !== compose else { return }
+            oldValue?.close()
+            writing = compose != nil
+            if writing { picked = [] }
+        }
+    }
+    /// Whether the right pane shows `compose`, rather than the email, draft or week you're on.
+    private(set) var writing = false
     /// Whether the draft open in Review has changes that aren't saved yet.
     var draftEdited = false
     /// Relaunching would lose this text, so Relaunch to update waits for it.
-    var hasUnsentText: Bool { compose != nil || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
+    var hasUnsentText: Bool { writing || compose?.unsaved == true || compose?.sending == true || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
@@ -106,6 +117,8 @@ final class MacUI {
     }
 
     func choose(_ id: String, model: AppModel) {
+        // Another list of mail can show beside what you're writing. Review and the calendar need the pane.
+        if id == "review" || id == "calendar" { leaveWriting() }
         guard id != sidebar || searchResults != nil || searching else { return }
         sidebar = id
         endSearch()
@@ -182,9 +195,42 @@ final class MacUI {
         act(t.starred ? .unstar : .star, on: t, model: model)
     }
 
-    /// Opens the composer on a new message.
+    /// Starts a new message in the right pane.
     func write(model: AppModel) {
         compose = DraftWriter(ComposeContext(), model: model)
+    }
+
+    /// Goes back to the email being written.
+    func resumeWriting() {
+        writing = compose != nil
+    }
+
+    /// Shows what's behind the email being written, which waits above the list, unless it's still empty.
+    func leaveWriting() {
+        guard writing else { return }
+        writing = false
+        if compose?.worthKeeping == false { compose = nil }
+    }
+
+    /// Puts away an email that was sent, closed or discarded.
+    func finishWriting(_ writer: DraftWriter) {
+        guard compose === writer else { return }
+        // You may have gone on to something else while it sent.
+        if writing { listFocus += 1 }
+        compose = nil
+    }
+
+    /// Says so when a send fails after you've left the email; on screen, it says so itself.
+    func sendFailed(_ writer: DraftWriter, model: AppModel) {
+        guard !(writing && compose === writer) else { return }
+        if compose !== writer { writer.close(quietly: true) }
+        model.showProblem("Couldn't send your email: \(writer.error ?? "try again.")")
+    }
+
+    /// Opens a draft in Review, or the composer when that's the draft being written.
+    func review(_ id: Int?) {
+        selectedDraft = id
+        if let id, id == compose?.draftId { resumeWriting() } else { leaveWriting() }
     }
 
     /// Opens the reply box under the thread at once, carrying on with a reply you'd started there,
@@ -192,6 +238,9 @@ final class MacUI {
     func reply(_ threadId: String, all: Bool, model: AppModel) {
         picked = []
         selectedThread = threadId
+        // The reply may already be open in full: carry on there, not in a second copy.
+        if let compose, compose.threadId == threadId, compose.forwardOf == nil { return resumeWriting() }
+        leaveWriting()
         let writer: DraftWriter
         if let open = inlineReply {
             writer = open
@@ -218,7 +267,7 @@ final class MacUI {
         }
     }
 
-    /// Opens the composer on a forward of one email: the one named, the one picked in the list, or the newest.
+    /// Opens the right pane on a forward of one email: the one named, the one picked in the list, or the newest.
     func forward(_ threadId: String, messageId: String? = nil, model: AppModel) {
         let picked = messageId ?? (threadId == selectedThread ? focusedMessage : nil)
         Task {
@@ -244,6 +293,13 @@ final class MacUI {
     }
 
     func step(_ delta: Int, model: AppModel) {
+        // From an email being written, the first step is back to the one you were on.
+        if writing, selectedThread != nil {
+            leaveWriting()
+            steps += 1
+            return
+        }
+        leaveWriting()
         let list = stops(visible(model), model: model)
         guard !list.isEmpty else { return }
         // Inside an open conversation the stop is "thread#message"; no message means its newest.
@@ -268,6 +324,10 @@ final class MacUI {
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
     /// extend the selection, and then E, S, H and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
+        // While you're writing, no email shows as selected, so no key should act on one.
+        if writing, characters != "j", characters != "k" {
+            return characters.allSatisfy { $0.isLetter || $0.isNumber || $0 == "\r" } ? .handled : .ignored
+        }
         switch characters {
         case "j":
             step(1, model: model)
