@@ -46,7 +46,7 @@ struct SignatureEditor: View {
             RichTextEditor(content: $content, control: control)
                 .frame(minHeight: 72, maxHeight: 200)
                 .disabled(saved == nil)
-            FormatBar(control: control)
+            MacFormatBar(control: control)
             #else
             RichTextEditor(content: $content, control: control, minHeight: 120)
                 .disabled(saved == nil)

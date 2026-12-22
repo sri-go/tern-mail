@@ -60,6 +60,41 @@ describe("rich text", () => {
     expect(html("a\n\n  b  c")).toBe("<div>a</div><div><br></div><div>&nbsp; b&nbsp; c</div>");
   });
 
+  it("turns fonts, sizes and colors into inline styles, inside any link", () => {
+    expect(
+      html(
+        "one two",
+        { start: 0, end: 7, style: "font", value: "times" },
+        { start: 0, end: 3, style: "size", value: "large" },
+        { start: 0, end: 3, style: "color", value: "red" },
+        { start: 0, end: 3, style: "bold" },
+        { start: 0, end: 3, style: "link", href: "https://x.example" },
+      ),
+    ).toBe(
+      `<div><a href="https://x.example"><span style="font-family:'Times New Roman',Times,serif;font-size:140%;color:#c5352b"><b>one</b></span></a>` +
+        `<span style="font-family:'Times New Roman',Times,serif"> two</span></div>`,
+    );
+  });
+
+  it("keeps highlighted text dark, unless it has a color of its own", () => {
+    expect(html("hi", { start: 0, end: 2, style: "highlight", value: "yellow" })).toBe('<div><span style="background-color:#fff1a8;color:#1f1f1f">hi</span></div>');
+    expect(html("hi", { start: 0, end: 2, style: "highlight", value: "yellow" }, { start: 0, end: 2, style: "color", value: "blue" })).toBe(
+      '<div><span style="color:#1d5fd1;background-color:#fff1a8">hi</span></div>',
+    );
+  });
+
+  it("takes only the fonts, sizes and colors it knows", () => {
+    const bad = [
+      { start: 0, end: 2, style: "color", value: "red;background:url(https://x.example)" },
+      { start: 0, end: 2, style: "color", value: "constructor" },
+      { start: 0, end: 2, style: "font" },
+      { start: 0, end: 2, style: "size", value: 40 },
+      { start: 0, end: 2, style: "highlight", value: ["yellow"] },
+    ];
+    expect(cleanMarks("text", bad)).toEqual([]);
+    expect(cleanMarks("text", [{ start: 0, end: 2, style: "size", value: "huge", href: "x" }])).toEqual([{ start: 0, end: 2, style: "size", value: "huge" }]);
+  });
+
   it("escapes text, and drops marks that are broken or link somewhere unsafe", () => {
     expect(html('<img src=x onerror="a()">')).toBe("<div>&lt;img src=x onerror=&quot;a()&quot;&gt;</div>");
     const bad = [
@@ -97,6 +132,44 @@ describe("formatting on a draft", () => {
     const draft = await mailbox.createDraft(human(), { threadId: "demo-dinner", body: "Yes please", marks });
     expect((await mailbox.updateDraft(human(), draft.id, { body: "Yes please", to: "a@x.example" })).marks).toEqual(marks);
     expect((await mailbox.updateDraft(human(), draft.id, { body: "Oh, yes please" })).marks).toEqual([]);
+  });
+
+  const looks = [
+    { start: 0, end: 3, style: "color" as const, value: "red" },
+    { start: 4, end: 10, style: "highlight" as const, value: "yellow" },
+  ];
+
+  it("keeps fonts and colors through saving, Undo Send and Send Later", async () => {
+    const { call } = await signedInApp();
+    const draft = await call<Draft>("/api/drafts", { body: { threadId: "demo-dinner", body: "Yes please", marks: looks } });
+    expect(draft.marks).toEqual(looks);
+    const held = await call<{ actionId: number }>(`/api/drafts/${draft.id}/send`, { body: { undoable: true } });
+    await call(`/api/actions/${held.actionId}/undo`, { method: "POST" });
+    await call(`/api/drafts/${draft.id}/send`, { body: { at: Date.now() + 3_600_000 } });
+    expect((await call<Draft[]>("/api/drafts?status=scheduled"))[0]!.marks).toEqual(looks);
+    expect((await call<Draft>(`/api/drafts/${draft.id}/cancel-send`, { method: "POST" })).marks).toEqual(looks);
+    await call(`/api/drafts/${draft.id}/send`, { method: "POST" });
+    expect((await call<ThreadDetail>("/api/threads/demo-dinner")).messages.at(-1)!.bodyHtml).toBe(
+      '<div><span style="color:#c5352b">Yes</span> <span style="background-color:#fff1a8;color:#1f1f1f">please</span></div>',
+    );
+  });
+
+  it("hides fonts and colors from an app that can't read them, and keeps them while the words stay", async () => {
+    const { env, call } = await signedInApp();
+    const { call: old } = await signedInApp(env, "1");
+    const { id } = await call<Draft>("/api/drafts", { body: { threadId: "demo-dinner", body: "Yes please", marks: [...marks, ...looks] } });
+    expect((await old<Draft>(`/api/drafts/${id}`)).marks).toEqual(marks);
+    expect((await old<Draft[]>("/api/drafts")).find((d) => d.id === id)!.marks).toEqual(marks);
+    expect((await old<Draft>(`/api/drafts/${id}`, { method: "PATCH", body: { body: "Yes please", marks: [], to: "a@x.example" } })).marks).toEqual([]);
+    expect((await call<Draft>(`/api/drafts/${id}`)).marks).toEqual(looks);
+    await old(`/api/drafts/${id}`, { method: "PATCH", body: { body: "Oh, yes", marks: [] } });
+    expect((await call<Draft>(`/api/drafts/${id}`)).marks).toEqual([]);
+
+    const signature = { text: "You", marks: [{ start: 0, end: 3, style: "font", value: "georgia" }] };
+    await call("/api/signature", { method: "PUT", body: signature });
+    expect(await old("/api/signature")).toEqual({ text: "You", marks: [] });
+    await old("/api/signature", { method: "PUT", body: { text: "You", marks: [] } });
+    expect(await call("/api/signature")).toEqual(signature);
   });
 
   it("adds no HTML to a message without any", async () => {

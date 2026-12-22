@@ -116,8 +116,9 @@ extension AppModel {
     }
 }
 
-/// The clock beside a Send button: common times, or any other.
+/// Beside a Send button, as a clock or in words: common times, or any other.
 struct SendLaterMenu: View {
+    var inWords = false
     let send: (Date) -> Void
     @State private var picking = false
     @State private var date = Date.now
@@ -134,8 +135,12 @@ struct SendLaterMenu: View {
                 picking = true
             }
         } label: {
-            Label("Send later", systemImage: "clock")
-                .labelStyle(.iconOnly)
+            if inWords {
+                Text("Send later")
+            } else {
+                Label("Send later", systemImage: "clock")
+                    .labelStyle(.iconOnly)
+            }
         }
         .menuIndicator(.hidden)
         .fixedSize()

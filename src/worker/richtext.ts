@@ -7,6 +7,54 @@ import type { Mark, RichText } from "../shared/types";
  */
 
 const TAGS = { bold: "b", italic: "i", underline: "u", strike: "s" } as const;
+
+/**
+ * Fonts, sizes and colors go by name, and only these names, so nothing an app sends ends up in the
+ * email's CSS. The apps have the same lists in `ios/Tern/RichText.swift`. The fonts are ones that
+ * Windows, Macs and phones have; the colors are dark enough to read on white.
+ */
+const LOOKS = {
+  font: {
+    georgia: "font-family:Georgia,serif",
+    times: "font-family:'Times New Roman',Times,serif",
+    arial: "font-family:Arial,Helvetica,sans-serif",
+    verdana: "font-family:Verdana,Geneva,sans-serif",
+    trebuchet: "font-family:'Trebuchet MS',Helvetica,sans-serif",
+    courier: "font-family:'Courier New',Courier,monospace",
+  },
+  size: { small: "font-size:85%", large: "font-size:140%", huge: "font-size:190%" },
+  color: {
+    gray: "color:#6b6b6b",
+    red: "color:#c5352b",
+    orange: "color:#b85a00",
+    yellow: "color:#8a6d00",
+    green: "color:#1f7a3d",
+    teal: "color:#0f766e",
+    blue: "color:#1d5fd1",
+    purple: "color:#6d44c9",
+    pink: "color:#b8327a",
+  },
+  highlight: {
+    yellow: "background-color:#fff1a8",
+    green: "background-color:#cdf3d4",
+    blue: "background-color:#d3e6ff",
+    pink: "background-color:#ffd9ea",
+    purple: "background-color:#e7dcff",
+    orange: "background-color:#ffe0c2",
+  },
+} as const satisfies Record<string, Record<string, string>>;
+type Look = keyof typeof LOOKS;
+const LOOK_ORDER = ["font", "size", "color", "highlight"] as const;
+
+const isLook = (style: unknown): style is Look => typeof style === "string" && Object.hasOwn(LOOKS, style);
+const lookCss = (style: Look, value: string): string | undefined => {
+  const css: Record<string, string> = LOOKS[style];
+  return Object.hasOwn(css, value) ? css[value] : undefined;
+};
+
+/** Fonts, sizes and colors, which apps from before them can't read: one such mark and they show no drafts at all. */
+export const isNewStyle = (m: Mark) => isLook(m.style);
+
 const MAX_MARKS = 2000;
 const BULLET = /^• /;
 const NUMBER = /^(\d{1,3})\. /;
@@ -29,6 +77,8 @@ export function cleanMarks(text: string, value: unknown): Mark[] {
     if (raw.style === "link") {
       const href = safeHref(raw.href);
       if (href) out.push({ start: start!, end, style: "link", href });
+    } else if (isLook(raw.style)) {
+      if (typeof raw.value === "string" && lookCss(raw.style, raw.value)) out.push({ start: start!, end, style: raw.style, value: raw.value });
     } else if (raw.style && Object.hasOwn(TAGS, raw.style)) {
       out.push({ start: start!, end, style: raw.style });
     }
@@ -56,6 +106,10 @@ function inline(text: string, marks: Mark[], from: number, to: number): string {
     for (const style of ["strike", "underline", "italic", "bold"] as const) {
       if (on.some((m) => m.style === style)) piece = `<${TAGS[style]}>${piece}</${TAGS[style]}>`;
     }
+    const css = LOOK_ORDER.flatMap((style) => on.find((m) => m.style === style) ?? []).map((m) => lookCss(m.style as Look, m.value!));
+    // Highlights are light, so in a mail app's dark mode its white text would vanish on them.
+    if (on.some((m) => m.style === "highlight") && !on.some((m) => m.style === "color")) css.push("color:#1f1f1f");
+    if (css.length) piece = `<span style="${css.join(";")}">${piece}</span>`;
     const link = on.find((m) => m.style === "link");
     html += link ? `<a href="${escapeHtml(link.href!)}">${piece}</a>` : piece;
   }

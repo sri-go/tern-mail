@@ -78,6 +78,8 @@ struct API {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("1", forHTTPHeaderField: "x-tern")
+        // Says this app knows fonts, sizes and colors in what you write. The server hides them from ones that don't.
+        req.setValue("2", forHTTPHeaderField: "x-tern-marks")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         if let json { req.httpBody = try JSONSerialization.data(withJSONObject: json) }

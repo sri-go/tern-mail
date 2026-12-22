@@ -369,39 +369,53 @@ struct MacThreadList: View {
     }
 }
 
-/// The email being written, above the list: lit while it's open on the right, and the way back to it
-/// after you've clicked on something else.
+/// The emails being written, above the list. The one in this window is lit while it's open on the
+/// right, and its row is the way back to it after you've clicked on something else. Below it are
+/// those in windows of their own, which a click brings to the front.
 struct MacWritingRow: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        if let writer = ui.compose {
-            Button { ui.resumeWriting() } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.and.pencil")
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(writer.fields.subject.isEmpty ? writer.title : writer.fields.subject)
-                            .fontWeight(.medium)
-                        status(writer)
-                            .font(.callout)
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: 0)
+        if ui.compose != nil || !ui.windows.isEmpty {
+            VStack(spacing: 2) {
+                if let writer = ui.compose {
+                    row(writer, icon: "square.and.pencil", lit: ui.writing) { ui.resumeWriting() }
+                        .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(ui.writing ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
-                .contentShape(.rect)
+                ForEach(ui.windows) { writer in
+                    row(writer, icon: "macwindow.on.rectangle", lit: false) { ui.raise(writer) }
+                        .help("Show the window you're writing this in")
+                }
             }
-            .buttonStyle(PressStyle(shrinks: false))
-            .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
-            .accessibilityAddTraits(ui.writing ? .isSelected : [])
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(.background)
             .overlay(alignment: .bottom) { Divider() }
         }
+    }
+
+    private func row(_ writer: DraftWriter, icon: String, lit: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(writer.fields.subject.isEmpty ? writer.title : writer.fields.subject)
+                        .fontWeight(.medium)
+                    status(writer)
+                        .font(.callout)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(lit ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle(shrinks: false))
+        .accessibilityAddTraits(lit ? .isSelected : [])
     }
 
     private func status(_ writer: DraftWriter) -> Text {

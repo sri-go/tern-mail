@@ -142,7 +142,7 @@ private struct MacThreadPane: View {
 
     var body: some View {
         let summary = ui.summary(threadId, model: model)
-        let drafts = model.drafts.filter { $0.threadId == threadId && $0.id != ui.inlineReply?.draftId && $0.id != ui.compose?.draftId }
+        let drafts = model.drafts.filter { $0.threadId == threadId && $0.id != ui.inlineReply?.draftId && $0.id != ui.compose?.draftId && ui.window(draft: $0.id) == nil }
         VStack(alignment: .leading, spacing: 16) {
             // The list already knows the subject, so it's up before the thread arrives.
             let subject = detail?.subject ?? summary?.subject ?? ""
