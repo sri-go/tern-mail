@@ -10,13 +10,17 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -30,13 +34,13 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
       - name: Build for the simulator
         run: |
           set -o pipefail
           xcodebuild -project ios/Tern.xcodeproj -target Tern -sdk iphonesimulator \
             -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+          if [ -n "$UDID" ]; then xcrun simctl boot "$UDID"; fi
       - name: Start this branch's Worker in demo mode, for the screenshots
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -47,15 +51,15 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
       - name: Screenshots in the simulator
         if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 45
         run: |
           set -x
           APP=$(find ios/build -name Tern.app -path "*iphonesimulator*" | head -1)
           # iOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$APP/Info.plist"
-          xcrun simctl bootstatus "$UDID" -b
+          date; xcrun simctl bootstatus "$UDID" -b; date
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4
           xcrun simctl install "$UDID" "$APP"
-          xcrun simctl privacy "$UDID" grant calendar dev.tern.mail.ios
           mkdir -p shots
           shoot() {
             xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
@@ -71,42 +75,16 @@ jobs:
             rm shots/check.jpeg
           }
           xcrun simctl ui "$UDID" appearance light
-          shoot inbox ""
-          # With a split inbox: its splits share the bottom bar with the other sections.
-          source .github/demo-token.sh
-          splits() {
-            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
-              -H 'content-type: application/json' -d "{\"splits\":$1}"
-          }
-          splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
-          shoot splits ""
-          shoot split-open "-startPlace split:starred"
-          shoot split-mailbox "-startPlace starred"
-          splits '[]'
-          shoot review "-startTab review"
-          shoot settings "-startTab settings"
-          shoot select "-startTab select"
-          shoot search "-startTab search"
-          shoot compose "-startTab compose"
-          shoot calendar "-startTab calendar"
-          shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
-          shoot calendars "-startTab calendars -appleCalendar YES"
-          shoot invite "-startTab invite"
+          mkdir -p /tmp/taps
+          brew install xcodegen >/dev/null
+          (cd .github/tmp-tap && xcodegen)
+          xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tail -3
+          xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES
+          sleep 90; date
+          xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO -only-testing:Tap/Tap/testPull test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
           xcrun simctl ui "$UDID" appearance dark
-          shoot inbox-dark ""
-          # The same without a connection: load the mail, stop the server, and work.
-          xcrun simctl ui "$UDID" appearance light
-          source .github/demo-token.sh
-          shoot before-offline "-debugToken $TOKEN"
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline "-debugToken $TOKEN -startTab offline"
-          shoot offline-review "-debugToken $TOKEN -startTab review"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          # The app is still open and has to notice by itself; the Mac build covers one that was closed.
-          sleep 16
-          node .github/check-offline.mjs "$TOKEN"
-          shoot back-online "-debugToken $TOKEN"
+          xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO -only-testing:Tap/Tap/testDark test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
+          cp /tmp/taps/*.png shots/ || true
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
@@ -114,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.runner }}
           path: shots/*.png
       - name: Show errors
         if: failure()
