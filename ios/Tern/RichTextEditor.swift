@@ -467,7 +467,15 @@ fileprivate class RichTextCoordinator: NSObject {
         view.undoManager?.removeAllActions(withTarget: view)
         #if os(macOS)
         // Coming back to an email, you carry on where the text ends.
-        if first { view.setSelectedRange(NSRange(location: (content.text as NSString).length, length: 0)) }
+        if first, let storage, storage.length > 0 {
+            view.setSelectedRange(NSRange(location: storage.length, length: 0))
+            // In the same font and color, too.
+            var last = storage.attributes(at: storage.length - 1, effectiveRange: nil)
+            last[.link] = nil
+            view.typingAttributes = last
+            // Not while SwiftUI is still putting the view up.
+            DispatchQueue.main.async { [control = parent.control] in control.refresh() }
+        }
         #endif
         loading = false
     }
@@ -640,8 +648,13 @@ private final class WritingView: NSTextView {
 
     override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         guard type == Self.own else { return super.readSelection(from: board, type: type) }
-        guard let data = board.data(forType: type), let content = try? JSONDecoder().decode(RichText.self, from: data) else { return false }
-        insertText(Styling.styled(content), replacementRange: rangeForUserTextChange)
+        guard let data = board.data(forType: type), let content = try? JSONDecoder().decode(RichText.self, from: data), let textStorage else { return false }
+        // `insertText` would put all of it in the style at the cursor.
+        let range = rangeForUserTextChange
+        guard range.location != NSNotFound, shouldChangeText(in: range, replacementString: content.text) else { return false }
+        textStorage.replaceCharacters(in: range, with: Styling.styled(content))
+        didChangeText()
+        setSelectedRange(NSRange(location: range.location + (content.text as NSString).length, length: 0))
         return true
     }
 

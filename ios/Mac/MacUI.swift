@@ -262,6 +262,8 @@ final class MacUI {
         guard let i = windows.firstIndex(where: { $0 === writer }) else { return }
         windows.remove(at: i)
         writer.close()
+        // The keys go back to the list, as when the composer in the main window closes: Z is Undo there.
+        if !writing { listFocus += 1 }
     }
 
     /// Puts away an email that was sent, closed or discarded.

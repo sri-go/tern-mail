@@ -9,7 +9,7 @@ struct MacFormatBar: View {
     var body: some View {
         HStack(spacing: 1) {
             menu("Font", .font, usual: "Default", Looks.fonts.map { ($0.id, $0.name) }, width: 92)
-            menu("Size", .size, usual: "Normal", Looks.sizes.map { ($0.id, $0.name) }, width: 68)
+            menu("Size", .size, usual: "Normal", Looks.sizes.map { ($0.id, $0.name) }, width: 78)
             gap
             toggle("Bold", "bold", keys: "⌘B", .bold)
             toggle("Italic", "italic", keys: "⌘I", .italic)
