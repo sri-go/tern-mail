@@ -23,6 +23,7 @@ import { listSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
+import { runTrial } from "./trial";
 import type { SyncResult } from "./sync";
 import { fillAttachments, MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
@@ -459,6 +460,7 @@ export default {
     ctx.waitUntil(
       (async () => {
         const synced = await syncAndSort(env);
+        await runTrial(env, db(env));
         await ensureWatch(env, db(env));
         if (!isDemo(env)) await fillAttachments(db(env), new GmailClient(env, db(env)), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
       })().catch((err) => console.error("scheduled sync failed", err)),

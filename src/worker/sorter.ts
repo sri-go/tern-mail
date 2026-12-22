@@ -1,4 +1,4 @@
-import type { AiProviderId, SorterStatus } from "../shared/types";
+import type { AiProviderId, Message, SorterStatus } from "../shared/types";
 import type { AiModel, AiProvider } from "./ai";
 import { AiError, chosenAi, PROVIDERS } from "./ai";
 import type { Db } from "./db";
@@ -61,6 +61,16 @@ const GMAIL_TABS: Record<string, Verdict> = {
 export function fromGmailTab(labels: string[]): Verdict | null {
   const tab = Object.keys(GMAIL_TABS).find((t) => labels.includes(t));
   return tab ? GMAIL_TABS[tab]! : null;
+}
+
+/** One email as a classifier sees it. */
+export function sortInput(message: Pick<Message, "fromName" | "fromEmail" | "subject" | "bodyText" | "snippet">, labels: string[]): SortInput {
+  return {
+    from: `${message.fromName} <${message.fromEmail}>`,
+    subject: message.subject,
+    text: message.bodyText || message.snippet,
+    gmailTab: gmailTab(labels),
+  };
 }
 
 function gmailTab(labels: string[]): string | null {
@@ -279,12 +289,7 @@ export async function runSorter(
           const messages = await getMessages(db, id);
           const latest = [...messages].reverse().find((m) => m.fromEmail) ?? messages[messages.length - 1];
           try {
-            verdict = await classifier.classify({
-              from: latest ? `${latest.fromName} <${latest.fromEmail}>` : thread.fromEmail,
-              subject: thread.subject,
-              text: latest?.bodyText || thread.snippet,
-              gmailTab: gmailTab(thread.labels),
-            });
+            verdict = await classifier.classify(sortInput({ ...(latest ?? { ...thread, bodyText: "" }), subject: thread.subject }, thread.labels));
           } catch (err) {
             // A bad key or a rate limit stops this run; the thread stays unsorted for the next one.
             stoppedBy = describeError(err, classifier.name);
@@ -311,7 +316,7 @@ async function file(db: Db, provider: MailProvider, threadId: string, verdict: V
   if (archiveNoise && NOISE.has(verdict.category) && thread && !thread.starred) await mailbox.archive(ctx, threadId);
 }
 
-function describeError(err: unknown, who: string): string {
+export function describeError(err: unknown, who: string): string {
   if (!(err instanceof AiError) || err.status === null) return `Tern couldn't reach ${who}.`;
   if (err.outOfCredit || err.status === 402) return `${who} says the API account is out of credit or over its spending limit.`;
   if (err.status === 401) return `${who} didn't accept the API key.`;

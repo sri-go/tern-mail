@@ -127,6 +127,8 @@ Turn on **Settings → Sorting** and Tern files each new email in the inbox once
 
 The sorter files into Gmail labels, so the same labels show in Gmail. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
 
+To see how a model does before trusting it, store a list of model ids and message ids as the D1 setting `sorter_trial` (see `src/worker/trial.ts`). The schedule asks each model about those emails and writes down the answers, without changing any mail.
+
 To add another company or model, add it to the list in `src/worker/ai.ts`; the apps show whatever the Worker lists.
 
 ## Read status
@@ -222,6 +224,7 @@ src/worker/   the Cloudflare Worker
   lease.ts      one sync (and one sorter run) at a time; a second caller is picked up by the first
   sorter.ts     the built-in sorter: Gmail's tabs, then an AI model
   ai.ts         the AI companies and models Tern can ask, behind one interface
+  trial.ts      trying AI models on old emails without changing them
   undosend.ts   the Undo Send setting
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
