@@ -71,6 +71,8 @@ struct MacMailWindow: View {
             ForEach(Snooze.options()) { option in
                 Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: ui.targets(thread, model: model), model: model) }
             }
+            // Without this one the Mac shows no way out, and Esc does nothing.
+            Button("Cancel", role: .cancel) {}
         }
         .background { MacPaneKeys() }
         .overlay(alignment: .leading) { MacHoverSidebar() }
