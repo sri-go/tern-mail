@@ -106,31 +106,23 @@ jobs:
           ios/build/Debug/Tern.app/Contents/MacOS/Tern -serverURL http://localhost:8787 -demoSignIn YES -sidebarShown NO -SUEnableAutomaticChecks NO 2> tern.log &
           sleep 14
           osascript -e 'tell application "System Events" to tell process "Tern" to set frontmost to true' || true
-          AA="878 560"; TEXT="761 538"
-          ./ax 200 255; key 'keystroke "c"'; key 'keystroke "ana"'; snap 01-to
-          key 'key code 36'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'; snap 02-typed
-          ./ax $AA; sleep 1; key 'keystroke "a" using command down'; ./ax $TEXT; snap 03-palette
-          ./ax 761 460; sleep 1; ./ax 574 538; snap 04-size-menu
-          key 'keystroke "l"'; key 'key code 36'; ./ax 497 538; sleep 1; key 'keystroke "g"'; key 'key code 36'; snap 05-red-large-georgia
-          key 'key code 124'; ./ax $TEXT; sleep 1; ./ax 697 460; sleep 1; key 'keystroke " plain"'; snap 06-then-plain
-          key 'keystroke "a" using command down'; key 'keystroke "x" using command down'; key 'keystroke "v" using command down'; snap 07-cut-pasted
-          key 'keystroke "z" using command down'; key 'keystroke "z" using command down'; snap 08-two-undos
-          key 'key code 124'
-          key 'keystroke "p" using {command down, shift down}'; snap 09-popped-out
-          key 'keystroke " again"'; snap 10-still-georgia
-          ./ax 998 168; sleep 1; key 'keystroke " here"'; snap 11-moved-back
-          key 'keystroke "p" using {command down, shift down}'; sleep 1; key 'key code 36 using command down'; snap 14-sent-from-window
-          key 'keystroke "z"'; sleep 1; snap 15-undone
-          npx wrangler d1 execute tern --local --command "SELECT id, status, subject, body, marks FROM drafts ORDER BY id DESC LIMIT 4" 2>&1 | tail -60
-          key 'keystroke "p" using {command down, shift down}'; sleep 1; key 'keystroke "w" using command down'; snap 16-window-closed
-          key 'keystroke "1" using command down'; snap 17-review
-          key 'keystroke "2" using command down'; sleep 1; key 'keystroke "n" using command down'; sleep 1; ./ax 955 193; key 'keystroke "leo@x.example"'; snap 18-cc-bcc
-          key 'key code 48'; key 'key code 48'; key 'key code 48'
+          ./ax 200 255; key 'keystroke "c"'; key 'keystroke "ana"'
+          key 'key code 36'; key 'key code 48'; key 'keystroke "Lunch"'; key 'key code 48'; key 'keystroke "Hi Ana"'
+          ./ax 878 560; sleep 1; key 'keystroke "a" using command down'; ./ax 771 538; sleep 1; ./ax 771 460; sleep 1
+          key 'key code 124'; ./ax 771 538; sleep 1; ./ax 707 460; sleep 1; key 'keystroke " plain"'
+          ./ax 798 538; sleep 1; ./ax 766 460; sleep 1; key 'keystroke " marked"'; snap 01-mixed
+          key 'keystroke "a" using command down'; key 'keystroke "x" using command down'; snap 02-cut
+          key 'keystroke "v" using command down'; snap 03-pasted
+          key 'keystroke "v" using command down'; snap 04-pasted-twice
+          key 'keystroke "z" using command down'; snap 05-undo
+          sleep 1; ./ax 555 560; sleep 1; ./ax 555 596; snap 06-send-later
+          key 'key code 53'; sleep 1; ./ax 878 596; ./ax 700 400; key 'keystroke "a" using command down'
           for i in $(seq 1 45); do echo "Line $i of a long email"; done | pbcopy
-          key 'keystroke "v" using command down'; snap 19-long
-          ./ax 955 652; snap 20-discard-asks
-          key 'key code 53'; sleep 1; key 'key code 53'; sleep 1; key 'keystroke "r"'; sleep 1; key 'keystroke "Sure"'; snap 21-inline
-          key 'key code 53'; key 'keystroke "f" using {command down, control down}'; sleep 3; key 'keystroke "n" using command down'; sleep 1; key 'keystroke "p" using {command down, shift down}'; sleep 2; snap 22-full-screen
+          key 'keystroke "v" using command down'; snap 07-long
+          npx wrangler d1 execute tern --local --command "SELECT id, status, subject, body, marks FROM drafts ORDER BY id DESC LIMIT 1" 2>&1 | tail -30 | cut -c1-600
+          osascript -e 'tell application "System Events" to tell process "Tern" to set value of attribute "AXFullScreen" of window 1 to true' || true
+          sleep 4; snap 08-full-screen
+          key 'keystroke "p" using {command down, shift down}'; sleep 3; snap 09-full-screen-popped
           pkill -x Tern || true; sleep 1
           tail -30 tern.log
           for f in shots/click-*.png; do
