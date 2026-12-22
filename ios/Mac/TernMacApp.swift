@@ -83,6 +83,7 @@ struct MacRootView: View {
                         await model.loadReview()
                         debugOpenThread(model, ui)
                         debugSendLater(model, ui)
+                        await debugWorkOffline(model)
                     }
                     .task { await model.followChanges() }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }

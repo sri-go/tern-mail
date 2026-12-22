@@ -9,6 +9,12 @@ struct ReviewView: View {
 
     var body: some View {
             List {
+                OfflineRow()
+                if !model.waitingEmails.isEmpty {
+                    Section("Waiting for a connection") {
+                        ForEach(model.waitingEmails) { WaitingEmailRow(email: $0) }
+                    }
+                }
                 if !model.agentDrafts.isEmpty {
                     Section("Drafts waiting for you") { rows(model.agentDrafts) }
                 }
@@ -30,7 +36,7 @@ struct ReviewView: View {
             }
             .listStyle(.insetGrouped)
             .overlay {
-                if model.drafts.isEmpty && model.scheduled.isEmpty && model.agentActions.isEmpty {
+                if model.waitingEmails.isEmpty && model.drafts.isEmpty && model.scheduled.isEmpty && model.agentActions.isEmpty {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
                 }
             }

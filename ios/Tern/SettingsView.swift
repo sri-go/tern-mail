@@ -141,6 +141,8 @@ struct SettingsView: View {
                 Button("Sign out", role: .destructive) {
                     Task { await model.signOut() }
                 }
+            } message: {
+                Text(model.signOutWarning)
             }
         }
     }
