@@ -3,9 +3,10 @@
 # repository secrets MAC_SIGN_P12 and MAC_SIGN_PASSWORD. Run it once, on a computer signed in to `gh`.
 #
 # It's named "Tern for Mac" and says nothing about you. An Apple Development certificate holds your
-# name and email, and everyone who downloads a release gets a copy of it. Nothing is kept here: if
-# the secrets are lost, run this again, and macOS asks for your keychain password once more after
-# the next update.
+# name and email, and everyone who downloads a release gets a copy of it. Nothing is kept here. If the
+# secrets are lost, run this again, then rebuild the keychain helper for the new certificate
+# (scripts/build-mac-keychain.sh), which only answers to an app signed with it. Everyone then signs
+# in once more.
 set -eu
 cd "$(dirname "$0")/.."
 umask 077

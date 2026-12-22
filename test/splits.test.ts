@@ -84,7 +84,7 @@ describe("labels another mail app keeps for itself", () => {
     const { env, call } = await signedInApp();
     await call("/api/splits"); // the first request fills the demo inbox
     const db = env.DB as Db;
-    for (const [id, name] of [["L1", "[Superhuman]/AI/Travel"], ["L2", "[Superhuman]"], ["L3", "[SH - AutoArchived]"], ["L4", "[News]"], ["L5", "Superhuman receipts"]] as const) {
+    for (const [id, name] of [["L1", "[Superhuman]/AI/Travel"], ["L2", "[Superhuman]"], ["L3", "[SH - AutoArchived]"], ["L4", "[News]"], ["L5", "Respond"], ["L6", "Waiting"], ["L7", "News"], ["L8", "Waiting on Dan"]] as const) {
       await upsertLabel(db, { id, name, type: "user" });
     }
     await db.prepare("UPDATE threads SET label_ids = ? WHERE id = 'demo-dinner'").bind(JSON.stringify(["INBOX", "L1"])).run();
@@ -98,11 +98,11 @@ describe("labels another mail app keeps for itself", () => {
   it("hides them from the apps and from agents, and nothing else", async () => {
     const { db, call } = await withSuperhuman();
     const names = (await call<Label[]>("/api/labels")).map((l) => l.name);
-    expect(names.filter((n) => /superhuman|\[SH/i.test(n))).toEqual(["Superhuman receipts"]);
-    expect(names).toContain("[News]");
+    expect(names.filter((n) => /superhuman|\[SH|news|respond|waiting/i.test(n))).toEqual(["News", "Waiting on Dan"]);
     const agent = await handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_labels", arguments: {} } }, { db, provider: new DemoProvider(db) });
     expect(JSON.stringify(agent)).not.toContain("[Superhuman]");
-    expect(JSON.stringify(agent)).toContain("[News]");
+    expect(JSON.stringify(agent)).not.toContain("[News]");
+    expect(JSON.stringify(agent)).toContain("Waiting on Dan");
   });
 
   it("keeps the mail they put in a split, also after the split is edited", async () => {

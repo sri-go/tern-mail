@@ -127,7 +127,7 @@ Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern fil
 
 The sorter files into Gmail labels, so the same labels show in Gmail. **Needs reply** comes off when you answer, from Tern or from any other mail app; forwarding the email to someone else doesn't count. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
 
-Labels that Superhuman made (`[Superhuman]`, everything under it, and `[SH - AutoArchived]`) stay in Gmail but don't show in Tern. A split that uses one still holds its mail. The list is `isHiddenLabel` in `src/worker/db.ts`.
+Labels that Superhuman made (`[Superhuman]`, everything under it, `[SH - AutoArchived]`, `[News]`, `Respond` and `Waiting`) stay in Gmail but don't show in Tern. A split that uses one still holds its mail. The list is `isHiddenLabel` in `src/worker/db.ts`.
 
 To see how a model does before trusting it, store a list of model ids and message ids as the D1 setting `sorter_trial` (see `src/worker/trial.ts`). The schedule asks each model about those emails and writes down the answers, without changing any mail.
 
@@ -206,6 +206,8 @@ Or run `npm run mac`: it builds a Release copy, quits Tern, replaces `/Applicati
 Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed when they open, when you come back to them and every 15 minutes, and download updates in the background, then show **Relaunch to update** at the foot of the sidebar, or in the toolbar when the sidebar is hidden. Quitting Tern installs a downloaded update too. **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from a Mac whose keychain has the release certificate.
 
 Anyone can download a release, so releases are signed with a certificate of their own, named "Tern for Mac". An Apple Development certificate would put your name and email in every download, and `scripts/release-mac.sh` refuses to publish an app signed with one. macOS warns that the app isn't notarized if you download it in a browser. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
+
+That certificate isn't from Apple, so macOS lets only the exact build that saved a keychain item read it, and would ask for your keychain password after every update. A small program inside the app, `ios/MacKeychain/tern-keychain`, saves and reads your sign-in instead. It answers only to an app with the release signature. The built file is in the repository because every release has to carry the same one: don't rebuild it unless you have to (`scripts/build-mac-keychain.sh`), as that signs everyone out.
 
 One-time setup for the workflow. Run these yourself, so the secrets never pass through anyone else:
 
