@@ -13,8 +13,15 @@ struct SearchScreen: View {
                 .safeAreaBar(edge: .top) { bar }
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: ThreadSummary.self) { ThreadDetailView(thread: $0) }
-                // Back from an email, what was found matters more than the keyboard.
-                .onAppear { if query.isEmpty { typing = true } }
+                .task {
+                    // Back from an email, what was found matters more than the keyboard.
+                    guard query.isEmpty else { return }
+                    // iOS can turn the field down while the screen is still coming in, so ask until it takes.
+                    for _ in 0..<20 where !typing {
+                        typing = true
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                }
         }
     }
 
