@@ -39,6 +39,8 @@ struct MailHTMLView: View {
     /// stays hidden till then, so it fades in at its real size instead of popping in.
     @State private var height: CGFloat?
     @State private var painted = false
+    /// It was open before. Then it comes back at once: stepping through emails, a fade on each reads as lag.
+    private let seen: Bool
     /// The page the web view shows, built off the main thread once per email and theme.
     @State private var page: MailHTML.Page?
     @Environment(\.colorScheme) private var scheme
@@ -51,6 +53,7 @@ struct MailHTMLView: View {
         self.id = id
         self.html = html
         self.api = api
+        seen = Self.heights[id] != nil
         _height = State(initialValue: Self.heights[id])
     }
 
@@ -67,7 +70,7 @@ struct MailHTMLView: View {
                         .frame(height: height ?? 80)
                         .transaction(value: height) { $0.animation = nil }
                         .opacity(painted ? 1 : 0)
-                        .animation(Motion.fade, value: painted)
+                        .animation(seen && !unfolds ? nil : Motion.fade, value: painted)
                 }
             }
             .clipped()

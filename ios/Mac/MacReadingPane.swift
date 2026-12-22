@@ -1,84 +1,205 @@
 import SwiftUI
 
-/// One thread, read as plain text, with any agent draft for it waiting on top.
+/// The right pane: a thread, and the toolbar that acts on it. This view and its toolbar don't read
+/// which thread is open, only the views inside them do. Otherwise the window lays its whole toolbar
+/// out again for every email, which takes longer than showing the email.
 struct MacReadingPane: View {
+    var body: some View {
+        MacOpenThread()
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    DoneButton()
+                    StarButton()
+                    SnoozeButton()
+                    ReplyButton(all: false)
+                    ReplyButton(all: true)
+                    ForwardButton()
+                }
+            }
+    }
+}
+
+/// The scroll view stays too, with each thread placed in it at the top: a new one also makes the
+/// window rebuild its toolbar.
+private struct MacOpenThread: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        if let id = ui.selectedThread {
+            ScrollViewReader { scroller in
+                ScrollView {
+                    MacThreadPane(threadId: id, cached: model.cachedDetail(id), scroller: scroller)
+                        .id(id)
+                }
+                .onChange(of: id) { scroller.scrollTo(id, anchor: .top) }
+            }
+            // One color behind the whole pane, the same white as light HTML mail.
+            .background(.background)
+        }
+    }
+}
+
+private struct DoneButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        let thread = ui.openSummary(model: model)
+        let away = thread?.inInbox == false
+        Button {
+            if let thread { ui.done(thread, model: model) }
+        } label: {
+            Label(away ? "Move to Inbox" : "Done", systemImage: away ? "tray.and.arrow.down" : "checkmark")
+        }
+        .help("Mark done (E)")
+        .disabled(thread == nil)
+    }
+}
+
+private struct StarButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        let thread = ui.openSummary(model: model)
+        let starred = thread?.starred == true
+        Button {
+            if let thread { ui.toggleStar(thread, model: model) }
+        } label: {
+            Label(starred ? "Unstar" : "Star", systemImage: starred ? "star.fill" : "star")
+        }
+        .help("Star (S)")
+        .disabled(thread == nil)
+    }
+}
+
+private struct SnoozeButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        Menu {
+            ForEach(Snooze.options()) { option in
+                Button(option.label) {
+                    if let thread = ui.openSummary(model: model) { ui.act(.snooze(option.date), on: thread, model: model) }
+                }
+            }
+        } label: {
+            Label("Snooze", systemImage: "clock")
+        }
+        .help("Snooze (H)")
+        .disabled(ui.openSummary(model: model) == nil)
+    }
+}
+
+private struct ReplyButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+    let all: Bool
+
+    var body: some View {
+        Button {
+            if let id = ui.selectedThread { ui.reply(id, all: all, model: model) }
+        } label: {
+            Label(all ? "Reply All" : "Reply", systemImage: all ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left")
+        }
+        .help(all ? "Reply all (A)" : "Reply (R)")
+    }
+}
+
+private struct ForwardButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        Button {
+            if let id = ui.selectedThread { ui.forward(id, model: model) }
+        } label: {
+            Label("Forward", systemImage: "arrowshape.turn.up.right")
+        }
+        .help("Forward (F)")
+    }
+}
+
+/// One thread, read as plain text, with any agent draft for it waiting on top.
+private struct MacThreadPane: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     let threadId: String
+    let scroller: ScrollViewProxy
     @State private var detail: ThreadDetail?
     @State private var error: String?
     /// Emails you've opened or closed by hand; the rest follow `startsOpen`.
     @State private var opened: [String: Bool] = [:]
 
     /// `cached` is the thread as last fetched, shown at once while the fresh copy loads.
-    init(threadId: String, cached: ThreadDetail?) {
+    init(threadId: String, cached: ThreadDetail?, scroller: ScrollViewProxy) {
         self.threadId = threadId
+        self.scroller = scroller
         _detail = State(initialValue: cached)
     }
 
     var body: some View {
         let summary = ui.summary(threadId, model: model)
         let drafts = model.drafts.filter { $0.threadId == threadId && $0.id != ui.inlineReply?.draftId && $0.id != ui.compose?.draftId }
-        ScrollViewReader { scroller in
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // The list already knows the subject, so it's up before the thread arrives.
-                let subject = detail?.subject ?? summary?.subject ?? ""
-                Text(subject.isEmpty ? "(no subject)" : subject)
-                    .font(.title2.weight(.semibold))
-                    .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 16) {
+            // The list already knows the subject, so it's up before the thread arrives.
+            let subject = detail?.subject ?? summary?.subject ?? ""
+            Text(subject.isEmpty ? "(no subject)" : subject)
+                .font(.title2.weight(.semibold))
+                .textSelection(.enabled)
+                .padding(.horizontal, 16)
+            // So are its labels, so the email doesn't move down when they come.
+            let names = (detail?.labels ?? summary?.labels ?? []).compactMap { ui.labelName($0) }
+            if !names.isEmpty {
+                LabelChips(names: names, limit: 6)
                     .padding(.horizontal, 16)
-                // So are its labels, so the email doesn't move down when they come.
-                let names = (detail?.labels ?? summary?.labels ?? []).compactMap { ui.labelName($0) }
-                if !names.isEmpty {
-                    LabelChips(names: names, limit: 6)
+            }
+            if let detail {
+                ForEach(drafts) { draft in
+                    MacDraftCard(draft: draft)
                         .padding(.horizontal, 16)
                 }
-                if let detail {
-                    ForEach(drafts) { draft in
-                        MacDraftCard(draft: draft)
-                            .padding(.horizontal, 16)
-                    }
-                    // Emails run the full width of the pane, with a line above each instead of a box around it.
-                    VStack(spacing: 0) {
-                        ForEach(detail.messages) { message in
-                            let many = detail.messages.count > 1
-                            let open = opened[message.id] ?? startsOpen(message, in: detail)
-                            VStack(spacing: 0) {
-                                Divider()
-                                // One row that grows and shrinks, with its two contents crossfading inside.
-                                ZStack(alignment: .topLeading) {
-                                    if open {
-                                        MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
-                                            .environment(\.mailUnfolds, opened[message.id] == true)
-                                            .transition(.opacity)
-                                    } else {
-                                        MacCollapsedMessage(message: message) { toggle(message, in: detail) }
-                                            .transition(.opacity)
-                                    }
+                // Emails run the full width of the pane, with a line above each instead of a box around it.
+                VStack(spacing: 0) {
+                    ForEach(detail.messages) { message in
+                        let many = detail.messages.count > 1
+                        let open = opened[message.id] ?? startsOpen(message, in: detail)
+                        VStack(spacing: 0) {
+                            Divider()
+                            // One row that grows and shrinks, with its two contents crossfading inside.
+                            ZStack(alignment: .topLeading) {
+                                if open {
+                                    MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
+                                        .environment(\.mailUnfolds, opened[message.id] == true)
+                                        .transition(.opacity)
+                                } else {
+                                    MacCollapsedMessage(message: message) { toggle(message, in: detail) }
+                                        .transition(.opacity)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                                .clipped()
                             }
-                            .id(message.id)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .clipped()
                         }
+                        .id(message.id)
                     }
-                    .transition(.opacity)
-                    if let reply = ui.inlineReply, reply.threadId == threadId {
-                        MacInlineReply(writer: reply)
-                            .padding(.horizontal, 16)
-                            .id("reply")
-                    }
-                } else if let error {
-                    ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
-                } else {
-                    LoadingIndicator()
-                        .frame(maxWidth: .infinity, minHeight: 200)
                 }
+                .transition(.opacity)
+                if let reply = ui.inlineReply, reply.threadId == threadId {
+                    MacInlineReply(writer: reply)
+                        .padding(.horizontal, 16)
+                        .id("reply")
+                }
+            } else if let error {
+                ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
+            } else {
+                LoadingIndicator()
+                    .frame(maxWidth: .infinity, minHeight: 200)
             }
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: ui.replyFocus) {
             scroller.scrollTo("reply", anchor: .bottom)
         }
@@ -89,62 +210,6 @@ struct MacReadingPane: View {
                 scroller.scrollTo(id, anchor: .top)
             }
         }
-        }
-        // One color behind the whole pane, the same white as light HTML mail.
-        .background(.background)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    if let summary { ui.done(summary, model: model) }
-                } label: {
-                    Label(summary?.inInbox == false ? "Move to Inbox" : "Done", systemImage: summary?.inInbox == false ? "tray.and.arrow.down" : "checkmark")
-                }
-                .help("Mark done (E)")
-                .disabled(summary == nil)
-
-                Button {
-                    if let summary { ui.toggleStar(summary, model: model) }
-                } label: {
-                    Label(summary?.starred == true ? "Unstar" : "Star", systemImage: summary?.starred == true ? "star.fill" : "star")
-                }
-                .help("Star (S)")
-                .disabled(summary == nil)
-
-                Menu {
-                    ForEach(Snooze.options()) { option in
-                        Button(option.label) {
-                            if let summary { ui.act(.snooze(option.date), on: summary, model: model) }
-                        }
-                    }
-                } label: {
-                    Label("Snooze", systemImage: "clock")
-                }
-                .help("Snooze (H)")
-                .disabled(summary == nil)
-
-                Button {
-                    ui.reply(threadId, all: false, model: model)
-                } label: {
-                    Label("Reply", systemImage: "arrowshape.turn.up.left")
-                }
-                .help("Reply (R)")
-
-                Button {
-                    ui.reply(threadId, all: true, model: model)
-                } label: {
-                    Label("Reply All", systemImage: "arrowshape.turn.up.left.2")
-                }
-                .help("Reply all (A)")
-
-                Button {
-                    ui.forward(threadId, model: model)
-                } label: {
-                    Label("Forward", systemImage: "arrowshape.turn.up.right")
-                }
-                .help("Forward (F)")
-            }
-        }
-        .onChange(of: threadId) { opened = [:] }
         .task(id: threadId) {
             // Marking it read is a round trip of its own; don't make the thread wait for it.
             if let summary, summary.unread {
@@ -164,7 +229,7 @@ struct MacReadingPane: View {
     }
 }
 
-extension MacReadingPane {
+extension MacThreadPane {
     /// In a conversation, only the newest email starts open, or the one picked in the list;
     /// the rest are a line each.
     fileprivate func startsOpen(_ message: Message, in detail: ThreadDetail) -> Bool {
