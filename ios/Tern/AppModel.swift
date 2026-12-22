@@ -349,7 +349,7 @@ final class AppModel {
         }
     }
 
-    /// Pull to refresh: fetch new mail first, then reload.
+    /// Fetch new mail first, then reload.
     func syncAndReload() async {
         _ = await guarded { try await api.sync() }
         await refreshAll()
