@@ -25,20 +25,19 @@ nonisolated struct AppleCalendarAccount: Identifiable, Equatable {
 final class AppleCalendar {
     /// Whether you asked to see it. macOS or iOS may still refuse; see `refused`.
     private(set) var wanted = UserDefaults.standard.bool(forKey: "appleCalendar")
-    private(set) var allowed = AppleCalendar.isAllowed
+    /// What the system lets Tern do, as last looked at.
+    private var access = EKEventStore.authorizationStatus(for: .event)
     /// You asked for it, and the system said no.
-    var refused: Bool { wanted && asked && !allowed }
+    var refused: Bool { wanted && access != .fullAccess && access != .notDetermined }
     private(set) var accounts: [AppleCalendarAccount] = []
     /// The calendars you've turned off, by id, so a new one shows by itself.
     private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: "appleCalendarHidden") ?? [])
     /// Called when something in Apple Calendar changed, or in what to show of it.
     @ObservationIgnored var changed: () -> Void = {}
-    /// Whether the system's question has been answered.
-    private var asked = EKEventStore.authorizationStatus(for: .event) != .notDetermined
     @ObservationIgnored private let reader = AppleCalendarReader()
     @ObservationIgnored private var settling: Task<Void, Never>?
 
-    var isOn: Bool { wanted && allowed }
+    var isOn: Bool { wanted && access == .fullAccess }
 
     init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
@@ -46,15 +45,10 @@ final class AppleCalendar {
         }
     }
 
-    private static var isAllowed: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
-
     func show(_ on: Bool) async {
         wanted = on
         UserDefaults.standard.set(on, forKey: "appleCalendar")
-        if on {
-            await reader.ask()
-            asked = true
-        }
+        if on { await reader.ask() }
         changed()
     }
 
@@ -66,7 +60,8 @@ final class AppleCalendar {
 
     /// What's on between two times. Also notices access being given or taken away in System Settings.
     func events(from: Date, to: Date) async -> [CalendarEvent] {
-        if allowed != Self.isAllowed { allowed = Self.isAllowed }
+        let now = EKEventStore.authorizationStatus(for: .event)
+        if access != now { access = now }
         guard isOn else { return [] }
         let found = await reader.accounts()
         if accounts != found { accounts = found }

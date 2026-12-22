@@ -158,7 +158,8 @@ struct CalendarChoices: View {
             Section("Google Calendar") { google }
             Section {
                 Toggle("Show Apple Calendar", isOn: Binding(
-                    get: { apple.wanted },
+                    // Off again on a device that hasn't been asked yet, so turning it on asks.
+                    get: { apple.isOn || apple.refused },
                     set: { on in Task { await apple.show(on) } }
                 ))
                 if apple.refused { AppleCalendarRefused() }

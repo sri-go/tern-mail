@@ -64,12 +64,15 @@ func debugDemoSignIn(_ model: AppModel) async {
 }
 
 /// `-fillAppleCalendar YES -appleCalendar YES` puts a made-up calendar in this machine's Apple
-/// Calendar and shows it, so screenshots read the real thing. Only for a build machine that has
-/// given Tern access already.
+/// Calendar and shows it, so screenshots read the real thing. Only for build machines.
 func debugFillAppleCalendar() async {
     #if DEBUG
     guard UserDefaults.standard.bool(forKey: "fillAppleCalendar") else { return }
-    let store = EKEventStore()
+    var store = EKEventStore()
+    if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
+        _ = try? await store.requestFullAccessToEvents()
+        store = EKEventStore()
+    }
     print("Apple Calendar access: \(EKEventStore.authorizationStatus(for: .event).rawValue), of \(EKAuthorizationStatus.fullAccess.rawValue) for full")
     guard EKEventStore.authorizationStatus(for: .event) == .fullAccess,
           !store.calendars(for: .event).contains(where: { $0.title == "Family" })
