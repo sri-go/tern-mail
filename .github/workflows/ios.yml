@@ -81,8 +81,10 @@ jobs:
           shoot offline-review "-debugToken $TOKEN -startTab review"
           nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          shoot back-online "-debugToken $TOKEN"
+          # The app is still open and has to notice by itself; the Mac build covers one that was closed.
+          sleep 16
           node .github/check-offline.mjs "$TOKEN"
+          shoot back-online "-debugToken $TOKEN"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
