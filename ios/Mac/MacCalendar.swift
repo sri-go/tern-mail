@@ -455,7 +455,7 @@ private struct MacEventBlock: View {
     var goesOn = false
 
     /// How many lines fit. The last one is the time, when there's more than one.
-    private var lines: Int { max(1, Int((height - 8) / 15)) }
+    private var lines: Int { max(1, Int((height - 7) / 14)) }
 
     var body: some View {
         let picked = model.calendar.selected == event.id
@@ -469,7 +469,7 @@ private struct MacEventBlock: View {
                 .foregroundStyle(event.tint.mix(with: scheme == .dark ? .white : .black, by: scheme == .dark ? 0.7 : 0.45))
                 .padding(.leading, 11)
                 .padding(.trailing, 4)
-                .padding(.vertical, lines > 1 ? 4 : 0)
+                .padding(.vertical, lines > 1 ? 3 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lines > 1 ? .topLeading : .leading)
                 .overlay(alignment: .leading) {
                     Capsule()
