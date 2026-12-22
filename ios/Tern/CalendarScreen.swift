@@ -4,6 +4,7 @@ import SwiftUI
 struct CalendarScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var choosing = debugStartScreen() == "calendars"
 
     var body: some View {
         let calendar = model.calendar
@@ -20,11 +21,19 @@ struct CalendarScreen: View {
                 ScrollView { EventDetail(event: event).padding(20) }
                     .navigationBarTitleDisplayMode(.inline)
             }
+            .navigationDestination(isPresented: $choosing) {
+                CalendarChoices()
+                    .navigationTitle("Calendars")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
-                if calendar.status == .connected {
+                if calendar.hasCalendar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Calendars") { choosing = true }
+                    }
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button("Last week", systemImage: "chevron.left") { calendar.move(weeks: -1) }
                         Spacer()

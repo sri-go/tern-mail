@@ -3,7 +3,8 @@ import Observation
 
 // The calendar both apps show: the person's Google Calendar, a week at a time, and the events that
 // emails invite them to. The server reads both live from Google, and nothing is kept once the app
-// closes. The only thing to change is your own answer to an invitation.
+// closes. The only thing to change is your own answer to an invitation. Apple Calendar can show
+// among it: that part is read on this device, and stays on it (AppleCalendar.swift).
 
 nonisolated struct CalendarReply: Codable {
     /// "connected", "not_connected" or "api_off".
@@ -83,6 +84,12 @@ nonisolated struct CalendarEvent: Codable, Identifiable, Hashable {
     var repeats: Bool?
     var calendar: String
     var color: String
+    /// The same on every calendar that holds the event, whoever runs it. Nil from an older server.
+    var uid: String?
+
+    static let applePrefix = "apple/"
+    /// From Apple Calendar on this device, not from Google through the server.
+    var isApple: Bool { id.hasPrefix(Self.applePrefix) }
 
     var allDay: Bool { startDate != nil }
     var declined: Bool { myResponse == "declined" }
@@ -223,7 +230,9 @@ final class CalendarStore {
         case apiOff(URL?)
     }
 
-    /// Nil until the server first answers.
+    /// Apple Calendar on this device, and what to show of it.
+    let apple = AppleCalendar()
+    /// How Google Calendar stands. Nil until the server first answers.
     private(set) var status: Status?
     /// Whether Google lets Tern answer invitations.
     private(set) var canAnswer = false
@@ -244,12 +253,24 @@ final class CalendarStore {
     private(set) var month = CalendarStore.month(of: .now)
     /// The event picked, by id.
     var selected: String?
-    /// Each week's events by when the week starts, kept while the app is open so going back is instant.
+    /// Each week's events by when the week starts: Google's, and Apple Calendar's that aren't in Google's.
     private var weeks: [Date: [CalendarEvent]] = [:]
+    /// Google's alone, kept while the app is open so going back is instant.
+    private var googleWeeks: [Date: [CalendarEvent]] = [:] { didSet { merge() } }
+    /// Apple Calendar's alone, for the weeks around the one on screen.
+    @ObservationIgnored private var appleWeeks: [Date: [CalendarEvent]] = [:] { didSet { merge() } }
     /// The month being loaded, so it's asked for once.
     @ObservationIgnored private var filling: Date?
     /// Counts sign-outs, so an answer to the last account's request is dropped.
     @ObservationIgnored private var generation = 0
+    /// Whether Google Calendar has shown here, so losing it is worth saying while Apple's still does.
+    private var hadGoogle = UserDefaults.standard.bool(forKey: "googleCalendarShown") {
+        didSet { UserDefaults.standard.set(hadGoogle, forKey: "googleCalendarShown") }
+    }
+
+    init() {
+        apple.changed = { [weak self] in Task { await self?.readApple() } }
+    }
 
     var week: Date { Self.week(of: day) }
     var days: [Date] { Self.days(of: week) }
@@ -266,8 +287,17 @@ final class CalendarStore {
     static func days(of week: Date) -> [Date] {
         (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: week) }
     }
-    /// Whether the week on screen has its events, which may still be from a moment ago.
-    var ready: Bool { weeks[week] != nil }
+    /// Whether there's a calendar to show at all.
+    var hasCalendar: Bool { status == .connected || apple.isOn }
+    /// Google Calendar showed here before and doesn't now, though Apple's does.
+    var lostGoogle: Bool { hadGoogle && googleIsOut }
+    private var googleIsOut: Bool { status != nil && status != .connected }
+    /// Whether the week on screen has its events, which may still be from a moment ago. Apple's alone
+    /// will do once it's known that Google's aren't coming.
+    var ready: Bool {
+        guard weeks[week] != nil else { return false }
+        return googleWeeks[week] != nil || googleIsOut || problem != nil
+    }
 
     func events(on day: Date) -> [CalendarEvent] {
         (weeks[Self.week(of: day)] ?? []).filter { $0.isOn(day) }
@@ -323,7 +353,8 @@ final class CalendarStore {
     /// Loads the month on show, if any week of it isn't here yet.
     func fillMonth(_ api: API) async throws {
         let wanted = monthWeeks
-        guard status == .connected, filling != month, wanted.contains(where: { weeks[$0] == nil }), let first = wanted.first else { return }
+        if wanted.contains(where: { appleWeeks[$0] == nil }) { await readApple() }
+        guard status == .connected, filling != month, wanted.contains(where: { googleWeeks[$0] == nil }), let first = wanted.first else { return }
         filling = month
         defer { filling = nil }
         try await load(first, weeks: wanted.count, api)
@@ -332,6 +363,7 @@ final class CalendarStore {
     /// Loads the week on screen, then the month around it and the weeks either side if they aren't
     /// here yet.
     func refresh(_ api: API) async throws {
+        await readApple()
         let week = self.week
         do {
             try await load(week, api)
@@ -345,7 +377,7 @@ final class CalendarStore {
         guard status == .connected else { return }
         try? await fillMonth(api)
         for step in [7, -7] {
-            guard !Task.isCancelled, let near = Calendar.current.date(byAdding: .day, value: step, to: week), weeks[near] == nil else { continue }
+            guard !Task.isCancelled, let near = Calendar.current.date(byAdding: .day, value: step, to: week), googleWeeks[near] == nil else { continue }
             try? await load(near, api)
         }
     }
@@ -358,21 +390,62 @@ final class CalendarStore {
         switch reply.status {
         case "connected":
             if status != .connected { status = .connected }
+            if !hadGoogle { hadGoogle = true }
+            var loaded = googleWeeks
             for i in 0..<count {
                 guard let week = Calendar.current.date(byAdding: .day, value: 7 * i, to: start) else { continue }
-                let days = Self.days(of: week)
-                let events = count == 1 ? reply.events : reply.events.filter { event in days.contains(where: event.isOn) }
-                if weeks[week] != events { weeks[week] = events }
+                loaded[week] = count == 1 ? reply.events : Self.events(in: week, of: reply.events)
             }
+            if googleWeeks != loaded { googleWeeks = loaded }
             if start == week { unavailable = reply.unavailable }
             canAnswer = reply.canAnswer ?? false
         case "api_off":
-            weeks = [:]
+            googleWeeks = [:]
             status = .apiOff(reply.setupUrl.flatMap { URL(string: $0) })
         default:
-            weeks = [:]
+            googleWeeks = [:]
             status = .notConnected
         }
+    }
+
+    /// Reads Apple Calendar for the week on screen, the ones either side and the month on show.
+    private func readApple() async {
+        let asked = generation
+        let near = [-7, 0, 7].compactMap { Calendar.current.date(byAdding: .day, value: $0, to: week) }
+        var read: [Date: [CalendarEvent]] = [:]
+        for weeks in [near, monthWeeks] {
+            guard let first = weeks.first, let last = weeks.last, let end = Calendar.current.date(byAdding: .day, value: 7, to: last) else { continue }
+            let events = await apple.events(from: first, to: end)
+            for week in weeks { read[week] = Self.events(in: week, of: events) }
+        }
+        // Signed out, or moved on, and the read for where you are now is on its way.
+        guard asked == generation, read[week] != nil else { return }
+        if !apple.isOn { read = [:] }
+        if appleWeeks != read { appleWeeks = read }
+    }
+
+    private static func events(in week: Date, of events: [CalendarEvent]) -> [CalendarEvent] {
+        let days = Self.days(of: week)
+        return events.filter { event in days.contains(where: event.isOn) }
+    }
+
+    private func merge() {
+        var merged = googleWeeks
+        for (week, events) in appleWeeks { merged[week] = Self.adding(events, to: googleWeeks[week] ?? []) }
+        if weeks != merged { weeks = merged }
+    }
+
+    /// A Google account that's also in Apple Calendar brings the same events. Google's copy is the one
+    /// that shows, as it can be answered here.
+    private static func adding(_ apple: [CalendarEvent], to google: [CalendarEvent]) -> [CalendarEvent] {
+        /// By name and time too: a holiday, say, is another event on each calendar that lists it.
+        func keys(_ event: CalendarEvent) -> [String] {
+            let time = "\(event.from.timeIntervalSince1970)/\(event.to.timeIntervalSince1970)/\(event.allDay)"
+            return ["\(event.title)/\(time)"] + (event.uid.map { ["\($0)/\(event.from.timeIntervalSince1970)"] } ?? [])
+        }
+        let known = Set(google.flatMap(keys))
+        let new = apple.filter { event in !keys(event).contains(where: known.contains) }
+        return new.isEmpty ? google : (google + new).sorted { $0.from < $1.from }
     }
 
     /// An event as it is now, for a screen that was handed it earlier.
@@ -398,7 +471,7 @@ final class CalendarStore {
             for i in event.guests.indices where event.guests[i].isYou { event.guests[i].response = response }
             return event
         }
-        weeks = weeks.mapValues { $0.map(answered) }
+        googleWeeks = googleWeeks.mapValues { $0.map(answered) }
         for (message, reply) in invitations {
             invitations[message]?.event = reply.event.map(answered)
         }
@@ -409,7 +482,9 @@ final class CalendarStore {
         invitations = [:]
         answers = []
         canAnswer = false
-        weeks = [:]
+        googleWeeks = [:]
+        appleWeeks = [:]
+        hadGoogle = false
         status = nil
         problem = nil
         unavailable = []

@@ -3,10 +3,15 @@ import SwiftUI
 // The parts of the calendar the Mac and the phone share.
 
 extension CalendarEvent {
-    /// The calendar's own color from Google Calendar.
-    var tint: Color {
-        let hex = UInt32(color.dropFirst(), radix: 16) ?? 0x4285F4
-        return Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    /// The calendar's own color, from Google Calendar or Apple's.
+    var tint: Color { Color(hex: color) }
+}
+
+private extension Color {
+    /// From "#rrggbb".
+    init(hex: String) {
+        let hex = UInt32(hex.dropFirst(), radix: 16) ?? 0x4285F4
+        self.init(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 
@@ -20,9 +25,10 @@ struct CalendarSetup: View {
             ContentUnavailableView {
                 Label("Connect your calendar", systemImage: "calendar")
             } description: {
-                Text("See your Google Calendar beside your mail, and answer invitations. Tern changes nothing else in it.")
+                Text("See your events beside your mail. With Google Calendar you can answer invitations too, and Tern changes nothing else in it.")
             } actions: {
                 ConnectCalendarButton()
+                ShowAppleCalendarButton()
             }
         case .apiOff(let url):
             ContentUnavailableView {
@@ -32,6 +38,7 @@ struct CalendarSetup: View {
             } actions: {
                 if let url { Link("Open Google Cloud", destination: url) }
                 tryAgain
+                ShowAppleCalendarButton()
             }
         case .connected, nil:
             if let problem = model.calendar.problem {
@@ -104,6 +111,105 @@ private struct ConnectCalendarButton: View {
     }
 }
 
+/// Turns Apple Calendar on, or says what's in the way.
+private struct ShowAppleCalendarButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let apple = model.calendar.apple
+        if apple.refused {
+            AppleCalendarRefused()
+        } else {
+            Button("Show Apple Calendar") { Task { await apple.show(true) } }
+        }
+    }
+}
+
+/// The system only asks once, so after a no the way back is through its settings.
+private struct AppleCalendarRefused: View {
+    #if os(macOS)
+    private static let settings = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Calendars")
+    private static let words = "macOS isn't letting Tern see your calendars. Turn on Full Access for Tern in System Settings, under Privacy & Security → Calendars."
+    #else
+    private static let settings = URL(string: UIApplication.openSettingsURLString)
+    private static let words = "iOS isn't letting Tern see your calendars. In Settings, choose Calendars and then Full Access."
+    #endif
+
+    var body: some View {
+        Text(Self.words)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        if let url = Self.settings { Link("Open Settings", destination: url) }
+    }
+}
+
+/// Which calendars show: Google's, as ticked there, and those in Apple Calendar, picked here.
+struct CalendarChoices: View {
+    @Environment(AppModel.self) private var model
+    #if os(macOS)
+    private static let device = "this Mac"
+    #else
+    private static let device = "this iPhone"
+    #endif
+
+    var body: some View {
+        let apple = model.calendar.apple
+        Form {
+            Section("Google Calendar") { google }
+            Section {
+                Toggle("Show Apple Calendar", isOn: Binding(
+                    // Off again on a device that hasn't been asked yet, so turning it on asks.
+                    get: { apple.isOn || apple.refused },
+                    set: { on in Task { await apple.show(on) } }
+                ))
+                if apple.refused { AppleCalendarRefused() }
+            } header: {
+                Text("Apple Calendar")
+            } footer: {
+                Text("Read on \(Self.device) and never sent anywhere, not even to your Tern server. An event that's also in Google Calendar shows once.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if apple.isOn {
+                ForEach(apple.accounts) { account in
+                    Section(account.title) {
+                        ForEach(account.calendars) { calendar in
+                            Toggle(isOn: Binding(
+                                get: { !apple.hidden.contains(calendar.id) },
+                                set: { on in apple.show(on, calendar: calendar.id) }
+                            )) {
+                                HStack(spacing: 8) {
+                                    Circle().fill(Color(hex: calendar.color)).frame(width: 9, height: 9)
+                                    Text(calendar.title)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        // Settings can open before the calendar has.
+        .task { if model.calendar.status == nil || apple.isOn { await model.refreshCalendar() } }
+    }
+
+    @ViewBuilder
+    private var google: some View {
+        switch model.calendar.status {
+        case .connected:
+            Text("Connected. The calendars ticked in Google Calendar show here.")
+        case .notConnected:
+            ConnectCalendarButton()
+        case .apiOff(let url):
+            Text("The Google Calendar API is off in your Google Cloud project.")
+            if let url { Link("Open Google Cloud", destination: url) }
+        case nil:
+            Text(model.calendar.problem ?? "Checking…")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// Says which calendars are missing, or that the week showing is from earlier.
 struct CalendarNotice: View {
     @Environment(AppModel.self) private var model
@@ -120,6 +226,7 @@ struct CalendarNotice: View {
 
     private var text: String? {
         if model.calendar.problem != nil { return "Couldn't refresh" }
+        if model.calendar.lostGoogle { return "Google Calendar isn't connected" }
         let missing = model.calendar.unavailable
         return missing.isEmpty ? nil : "Couldn't load \(missing.joined(separator: ", "))"
     }
@@ -345,6 +452,10 @@ struct EventDetail: View {
             if event.answerable == true {
                 AnswerButtons(event: event, allowed: model.calendar.canAnswer)
                     .id(event.id)
+            } else if event.isApple, event.unanswered {
+                // Apple lets no other app answer.
+                Text("Answer this invitation in Apple's Calendar app.")
+                    .foregroundStyle(.secondary)
             }
             if let meet = event.meetUrl.flatMap({ URL(string: $0) }) {
                 Link(destination: meet) { Label("Join call", systemImage: "video") }
@@ -378,7 +489,8 @@ struct EventDetail: View {
                     .textSelection(.enabled)
             }
             if let page = event.url.flatMap({ URL(string: $0) }) {
-                Link("Open in Google Calendar", destination: page)
+                Link(event.isApple ? page.host() ?? "Open link" : "Open in Google Calendar", destination: page)
+                    .help(page.absoluteString)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

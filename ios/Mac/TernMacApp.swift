@@ -117,7 +117,10 @@ struct MacRootView: View {
         }
         .animation(Motion.move, value: model.signedIn)
         .onChange(of: model.signedIn) { if !model.signedIn { ui.compose = nil } }
-        .task { await debugDemoSignIn(model) }
+        .task {
+            await debugFillAppleCalendar()
+            await debugDemoSignIn(model)
+        }
         .task { await macSnapshotIfAsked() }
     }
 }

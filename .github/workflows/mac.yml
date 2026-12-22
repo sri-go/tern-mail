@@ -82,6 +82,7 @@ jobs:
           shoot invite "-startTab invite"
           shoot calendar "-startTab calendar -snapshotWidth 1512"
           shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
+          shoot calendars "-startTab calendars"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
           # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
