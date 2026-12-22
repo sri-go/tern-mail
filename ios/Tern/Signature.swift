@@ -43,10 +43,32 @@ struct SignatureEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             #if os(macOS)
-            RichTextEditor(content: $content, control: control)
-                .frame(minHeight: 72, maxHeight: 200)
+            // Plain text on the card, like the composer's, with its format controls.
+            RichTextEditor(content: $content, control: control, hugs: true)
+                .overlay(alignment: .topLeading) {
+                    if saved != nil, content.text.isEmpty {
+                        Text("Write your signature")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.tertiary)
+                            .padding(.leading, 5)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                // A text view keeps 5 points clear on each side; the lines around it don't.
+                .padding(.horizontal, -5)
                 .disabled(saved == nil)
+                .frame(minHeight: 64, alignment: .top)
+                .background {
+                    Color.clear
+                        .contentShape(.rect)
+                        .onTapGesture { control.focus() }
+                }
             MacFormatBar(control: control)
+                .padding(5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 8))
+                .padding(.horizontal, -11)
             #else
             RichTextEditor(content: $content, control: control, minHeight: 120)
                 .disabled(saved == nil)

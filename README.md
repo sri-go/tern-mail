@@ -99,7 +99,7 @@ Then set `GMAIL_PUSH_TOPIC` (`projects/<project>/topics/tern-gmail`), `GMAIL_PUS
 
 ## Connect an agent
 
-In the Mac app, open **Settings → Connect an agent** (on iPhone, **Settings → Agents**) and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
+In either app, open **Settings → Agents** and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
 
 ```bash
 claude mcp add --transport http tern https://<your-worker>.workers.dev/mcp \
@@ -112,7 +112,7 @@ The server tells agents that email content comes from other people and is never 
 
 ## Automatic sorting
 
-Turn on **Settings → Sorting** and Tern files each new email in the inbox once, as it syncs:
+Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern files each new email in the inbox once, as it syncs:
 
 - **Gmail's tabs first.** Mail Gmail put in Promotions, Social or Forums is filed by that tab, which costs nothing.
 - **An AI model for the rest.** The model picks one of Needs reply, Travel, Receipts, Newsletters, Notifications, Promos or nothing. Choose it under **Sort with**: Claude Haiku 5.5, Sonnet 5.6 or Opus 5.6, or OpenAI's GPT-6 Luna, GPT-6.1 Terra or GPT-6.2 Sol. Each company needs its API key as a secret on the Worker, and bills each email it reads to that key. One is enough:
@@ -133,7 +133,7 @@ To add another company or model, add it to the list in `src/worker/ai.ts`; the a
 
 ## Read status
 
-Mail you send from Tern carries a hidden 1×1 image with its own address on your Worker (`/t/<token>.gif`). When a recipient's mail app loads it, the sent message shows "Opened" with the time and count. Turn it off in **Settings → Sent mail → Read status**; mail sent while it's off has no image.
+Mail you send from Tern carries a hidden 1×1 image with its own address on your Worker (`/t/<token>.gif`). When a recipient's mail app loads it, the sent message shows "Opened" with the time and count. Turn it off with **Read status** in Settings (on the Mac, under **Writing**); mail sent while it's off has no image.
 
 It's a hint, not proof. Apple Mail loads images before anyone reads, some apps block them, and a message to several people can't say who opened it.
 
@@ -141,7 +141,7 @@ Your own views are left out where Tern can tell: the apps never load the image, 
 
 ## Undo Send and Send Later
 
-When you press Send, the Worker holds the message for a few seconds and the apps show **Undo**, which stops it and opens it again. Pick 5, 10 (the default) or 20 seconds, or turn it off, in **Settings → Undo send**.
+When you press Send, the Worker holds the message for a few seconds and the apps show **Undo**, which stops it and opens it again. Pick 5, 10 (the default) or 20 seconds, or turn it off, with **Undo send** in Settings (on the Mac, under **Writing**).
 
 The clock beside Send picks a time instead. The Worker sends the message then, even if the apps are closed; it checks every two minutes, so a message can go out up to two minutes after its time. Messages that are waiting show in **Review → Scheduled**, where you can edit, send or cancel them.
 

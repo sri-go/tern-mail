@@ -20,7 +20,10 @@ func macSnapshotIfAsked() async {
         }
     }
     try? await Task.sleep(for: .seconds(width > 0 ? 8 : 15))
-    guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+    let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil }
+    // With `-startTab settings`, that window rather than the mail behind it.
+    let settings = debugStartScreen() == "settings" ? windows.first { $0.identifier?.rawValue.contains("settings") == true } : nil
+    guard let window = settings ?? windows.first,
           let view = window.contentView?.superview ?? window.contentView,
           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
     else {
@@ -47,7 +50,7 @@ private func splitView(in view: NSView?) -> NSSplitView? {
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
 /// `-startTab conversation` opens the one with several emails, `-startTab compose` a new message
 /// with some of everything in it, `-startTab popout` the same popped out into the corner,
-/// `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked.
+/// `-startTab settings -settingsPage writing` a page of Settings (`-settingsSearch undo` finds one there), `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }

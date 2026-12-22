@@ -47,7 +47,7 @@ private final class Pointer {
 struct MacCommandPalette: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var updater: MacUpdater
     @State private var text = ""
     @State private var selection = 0
@@ -296,7 +296,7 @@ struct MacCommandPalette: View {
                 ui.toggleSidebar()
             },
             MacCommand(id: "settings", group: "App", title: "Settings…", shortcut: "⌘,", icon: "gearshape", keywords: ["preferences"]) {
-                openSettings()
+                openWindow(id: "settings")
             },
         ]
         if let relaunch = updater.relaunch {
