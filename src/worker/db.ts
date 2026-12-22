@@ -323,6 +323,19 @@ export async function listLabels(db: Db): Promise<Label[]> {
   return results.map((r) => ({ id: String(r.id), name: String(r.name), type: r.type === "system" ? "system" : "user" }));
 }
 
+/**
+ * Labels another mail app keeps for itself. They stay in Gmail and on the mail, and a split that
+ * uses one still does, but Tern doesn't show them: Superhuman's, which the person asked to hide.
+ */
+export function isHiddenLabel(name: string): boolean {
+  return name === "[Superhuman]" || name.startsWith("[Superhuman]/") || name === "[SH - AutoArchived]";
+}
+
+/** The labels to show or offer. For looking a label up, use `listLabels`, which has them all. */
+export async function listShownLabels(db: Db): Promise<Label[]> {
+  return (await listLabels(db)).filter((l) => !isHiddenLabel(l.name));
+}
+
 export async function upsertLabel(db: Db, label: Label) {
   await db
     .prepare("INSERT INTO labels (id, name, type) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, type = excluded.type")

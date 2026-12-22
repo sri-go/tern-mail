@@ -3,7 +3,7 @@ import type { AccountStatus, Attachment, Mailbox, Mark, RichText, SendResult, Th
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
 import type { Db } from "./db";
-import { getAccount, getMessages, getSetting, getThreadRow, listLabels, listSections, listThreads } from "./db";
+import { getAccount, getMessages, getSetting, getThreadRow, listSections, listShownLabels, listThreads } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
@@ -19,7 +19,7 @@ import { isCalendarFile } from "./mime";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import { classifierFor, getSorterSettings, runSorter, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
-import { listSplitTabs, saveSplits, SplitError } from "./splits";
+import { listShownSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
@@ -211,7 +211,7 @@ app.get("/api/calendar", async (c) => {
 
 app.get("/api/sections", async (c) => c.json(await listSections(db(c.env))));
 
-app.get("/api/splits", async (c) => c.json(await listSplitTabs(db(c.env))));
+app.get("/api/splits", async (c) => c.json(await listShownSplitTabs(db(c.env))));
 
 app.put("/api/splits", async (c) => {
   const body = await c.req.json<{ splits?: unknown }>().catch(() => ({}) as { splits?: unknown });
@@ -221,10 +221,10 @@ app.put("/api/splits", async (c) => {
     if (err instanceof SplitError) return c.json({ error: err.message }, 400);
     throw err;
   }
-  return c.json(await listSplitTabs(db(c.env)));
+  return c.json(await listShownSplitTabs(db(c.env)));
 });
 
-app.get("/api/labels", async (c) => c.json(await listLabels(db(c.env))));
+app.get("/api/labels", async (c) => c.json(await listShownLabels(db(c.env))));
 
 app.get("/api/actions", async (c) => {
   const actor = c.req.query("actor");
