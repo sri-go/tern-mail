@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/worker/db";
 import { getAccount, getThreadRow } from "../src/worker/db";
 import type { Env } from "../src/worker/env";
-import { GmailClient } from "../src/worker/gmail";
-import { PRIORITY_QUERY, RECENT_QUERY, refreshThread, syncGmail, THREADS_PER_RUN } from "../src/worker/sync";
+import { GmailClient, GmailError } from "../src/worker/gmail";
+import { fillAttachments, PRIORITY_QUERY, RECENT_QUERY, refreshThread, syncGmail, THREADS_PER_RUN } from "../src/worker/sync";
+import { signedInApp } from "./api";
 import { fakeGmail, gmailThread } from "./fake-gmail";
 import { makeDb } from "./sqlite-db";
 
@@ -127,5 +128,72 @@ describe("syncGmail's inbox and starred coverage", () => {
     gmail.calls.length = 0;
     await syncGmail(env, db, client);
     expect(gmail.calls).not.toContain("GET /gmail/v1/users/me/threads");
+  });
+});
+
+describe("Gmail's limit per minute", () => {
+  const refusal = (reason: string, message: string) =>
+    (async () => new Response(JSON.stringify({ error: { code: 403, message, errors: [{ reason }] } }), { status: 403 })) as unknown as typeof fetch;
+  /** Twelve threads stored before Tern kept attachments, t11 the newest. */
+  const oldMail = async () => {
+    const threads = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`t${i}`, gmailThread(`t${i}`, ["INBOX"], `Subject ${i}`, 1_700_000_000_000 + i)]));
+    const gmail = fakeGmail({ threads });
+    const client = new GmailClient(env, db, gmail.impl);
+    await syncGmail(env, db, client);
+    await db.prepare("UPDATE messages SET attachments = NULL").run();
+    gmail.calls.length = 0;
+    return { ...gmail, client };
+  };
+
+  beforeEach(async () => {
+    await db.prepare("UPDATE account SET access_token = 'at', access_expires_at = ?").bind(Date.now() + 3_600_000).run();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads as busy, not as a missing permission", async () => {
+    const busy = new GmailClient(env, db, refusal("rateLimitExceeded", "Quota exceeded for quota metric 'Queries'"));
+    await expect(busy.getThread("a")).rejects.toMatchObject({ status: 429, message: "Google asked Tern to slow down. Try again in a minute." });
+    const forbidden = new GmailClient(env, db, refusal("insufficientPermissions", "Insufficient Permission"));
+    await expect(forbidden.getThread("a")).rejects.toMatchObject({ status: 403 });
+    await expect(forbidden.getThread("a")).rejects.toBeInstanceOf(GmailError);
+  });
+
+  it("reaches the apps as something to try again, in plain words", async () => {
+    const app = await signedInApp();
+    const [thread] = await app.call<{ id: string }[]>("/api/threads?mailbox=inbox");
+    app.env.DEMO_MODE = "false";
+    await (app.env.DB as Db)
+      .prepare("INSERT INTO account (id, email, refresh_token, access_token, access_expires_at) VALUES (1, 'you@example.com', 'rt', 'at', ?1) ON CONFLICT (id) DO UPDATE SET refresh_token = 'rt', access_token = 'at', access_expires_at = ?1")
+      .bind(Date.now() + 3_600_000)
+      .run();
+    vi.stubGlobal("fetch", refusal("rateLimitExceeded", "Quota exceeded"));
+    await expect(app.call(`/api/threads/${thread!.id}/actions`, { body: { action: "archive" } })).rejects.toThrow(/returned 503: .*asked Tern to slow down/);
+  });
+
+  it("isn't spent by an app reading mail whose attachments are known", async () => {
+    const app = await signedInApp();
+    const [thread] = await app.call<{ id: string }[]>("/api/threads?mailbox=inbox");
+    app.env.DEMO_MODE = "false";
+    const google = vi.fn();
+    vi.stubGlobal("fetch", google);
+    await app.call(`/api/threads/${thread!.id}`);
+    expect(google).not.toHaveBeenCalled();
+  });
+
+  it("is kept to while old mail gets its attachments, newest first", async () => {
+    const { client, calls } = await oldMail();
+    expect(await fillAttachments(db, client, THREADS_PER_RUN)).toBe(10);
+    expect(calls[0]).toMatch(/t11$/);
+    expect(await fillAttachments(db, client, THREADS_PER_RUN)).toBe(2);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM messages WHERE attachments IS NULL").first()).toEqual({ n: 0 });
+    // Once done, it's done for good.
+    expect(await fillAttachments(db, client, THREADS_PER_RUN)).toBe(0);
+    expect(calls).toHaveLength(12);
+  });
+
+  it("leaves old mail for later when sync used up the run", async () => {
+    const { client, calls } = await oldMail();
+    expect(await fillAttachments(db, client, 0)).toBe(0);
+    expect(calls).toEqual([]);
   });
 });

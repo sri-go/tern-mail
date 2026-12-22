@@ -24,7 +24,7 @@ import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
 import type { SyncResult } from "./sync";
-import { MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
+import { fillAttachments, MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
 type App = AppEnv;
 const app = new Hono<App>();
@@ -34,7 +34,8 @@ const human = (env: Env): mailbox.Ctx => ({ db: db(env), provider: providerFor(e
 
 app.onError((err, c) => {
   if (err instanceof MailboxError) return c.json({ error: err.message }, err.status as 400);
-  if (err instanceof GmailError) return c.json({ error: err.message }, err.status === 401 ? 401 : 502);
+  // Never a 4xx for "slow down": the apps try a 5xx again later, and give up on a change that gets a 4xx.
+  if (err instanceof GmailError) return c.json({ error: err.message }, err.status === 401 ? 401 : err.status === 429 ? 503 : 502);
   console.error(err);
   return c.json({ error: "Something went wrong on the server." }, 500);
 });
@@ -119,7 +120,8 @@ app.get("/api/threads/:id", async (c) => {
   const thread = await getThreadRow(db(c.env), c.req.param("id"));
   if (!thread) return c.json({ error: "Not found" }, 404);
   let messages = await getMessages(db(c.env), thread.id);
-  // Mail stored before Tern kept attachments: ask Gmail once, now that someone is looking.
+  // Mail stored before Tern kept attachments, which the schedule (fillAttachments) hasn't got to yet:
+  // ask Gmail now, as a forward needs to know which files to take along.
   if (messages.some((m) => m.attachments === null) && !isDemo(c.env)) {
     try {
       await refreshThread(new GmailClient(c.env, db(c.env)), db(c.env), thread.id);
@@ -448,8 +450,9 @@ export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
       (async () => {
-        await syncAndSort(env);
+        const synced = await syncAndSort(env);
         await ensureWatch(env, db(env));
+        if (!isDemo(env)) await fillAttachments(db(env), new GmailClient(env, db(env)), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
       })().catch((err) => console.error("scheduled sync failed", err)),
     );
   },

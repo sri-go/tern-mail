@@ -22,6 +22,13 @@ export class GmailError extends Error {
   }
 }
 
+/**
+ * Whether Google refused because too much was asked of it in the last minute. Gmail can say so with a
+ * 403, the same status as a missing permission, and only the body tells the two apart.
+ */
+const isRateLimit = (status: number, detail: string) =>
+  status === 429 || (status === 403 && /rateLimitExceeded|RATE_LIMIT_EXCEEDED/i.test(detail));
+
 export interface GmailThread {
   id: string;
   historyId?: string;
@@ -111,6 +118,8 @@ export class GmailClient {
     if (res.status === 401 && !retried) return this.open(path, init, true, api);
     if (!res.ok) {
       const text = await res.text();
+      // Always 429, so everything that waits and tries again knows it. The text is shown in the apps.
+      if (isRateLimit(res.status, text)) throw new GmailError("Google asked Tern to slow down. Try again in a minute.", 429, text);
       throw new GmailError(`Google ${init.method ?? "GET"} ${path.split("?")[0]} failed: ${res.status} ${text.slice(0, 300)}`, res.status, text);
     }
     return res;

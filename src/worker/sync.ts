@@ -99,6 +99,31 @@ async function unchanged(db: Db, threadId: string, messages: ParsedMessage[], st
   return ids.size === messages.length && messages.every((m) => ids.has(m.id));
 }
 
+/** Set once every stored email has its list of attachments. */
+const ATTACHMENTS_FILLED_KEY = "attachments_filled_v1";
+/** Gmail allows about 50 whole threads a minute, and people and sync come first. */
+const FILLS_PER_RUN = 10;
+
+/**
+ * Looks up the attachments of mail stored before Tern kept them, newest first and a few threads each
+ * time the schedule runs. Until a thread has been looked up, every read of it asks Gmail, and an app
+ * that saves a month of mail reads hundreds in a row. Returns how many threads it looked up.
+ */
+export async function fillAttachments(db: Db, gmail: GmailClient, maxThreads: number): Promise<number> {
+  const limit = Math.min(maxThreads, FILLS_PER_RUN);
+  if (limit <= 0 || !(await getAccount(db))?.refresh_token || (await getSetting(db, ATTACHMENTS_FILLED_KEY))) return 0;
+  const { results } = await db
+    .prepare(
+      `SELECT id FROM threads WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id AND m.attachments IS NULL)
+       ORDER BY last_message_at DESC LIMIT ?`,
+    )
+    .bind(limit)
+    .all<{ id: string }>();
+  if (!results.length) await setSetting(db, ATTACHMENTS_FILLED_KEY, "1");
+  for (const { id } of results) await refreshThread(gmail, db, id);
+  return results.length;
+}
+
 export interface SyncResult {
   queued: number;
   fetched: number;
