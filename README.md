@@ -197,21 +197,20 @@ Or run `npm run mac`: it builds a Release copy, quits Tern, replaces `/Applicati
 
 Tern for Mac updates itself with [Sparkle](https://sparkle-project.org). Every merge to main that touches the apps runs `.github/workflows/mac-release.yml`, which builds, signs and publishes a GitHub release (`mac-<build>`, where the build number is the commit count) with an `appcast.xml`. Installed copies check that feed when they open, when you come back to them and every 15 minutes, and download updates in the background, then show **Relaunch to update** at the foot of the sidebar, or in the toolbar when the sidebar is hidden. Quitting Tern installs a downloaded update too. **Tern → Check for Updates…** checks now. `npm run release` publishes the same way from your Mac.
 
-Releases are signed with your Apple Development certificate, so they install on your own Macs; other Macs warn that the app isn't notarized. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
+Anyone can download a release, so releases are signed with a certificate of their own, named "Tern for Mac". An Apple Development certificate would put your name and email in every download, and `scripts/release-mac.sh` refuses to publish an app signed with one. macOS warns that the app isn't notarized if you download it in a browser. Sparkle also checks each zip against the public key in `ios/TernMac-Info.plist`.
 
 One-time setup for the workflow. Run these yourself, so the secrets never pass through anyone else:
 
 1. Make the Sparkle key once: `ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account tern-mail` (after any Mac build). It keeps the private key in your login keychain; put a copy in 1Password, because losing it means no more updates for installed copies.
-2. In **Keychain Access → My Certificates**, export **Apple Development: …** as a `.p12` with a password.
-3. Add the three repository secrets (`gh secret set` reads each from stdin, so nothing is echoed):
+2. Add it as a repository secret:
 
-```bash
-base64 -i ~/Desktop/cert.p12 | gh secret set MAC_CERT_P12
-gh secret set MAC_CERT_PASSWORD
-ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account tern-mail -x /tmp/sparkle.key && gh secret set SPARKLE_PRIVATE_KEY < /tmp/sparkle.key && rm /tmp/sparkle.key
-```
+   ```bash
+   ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account tern-mail -x /tmp/sparkle.key && gh secret set SPARKLE_PRIVATE_KEY < /tmp/sparkle.key && rm /tmp/sparkle.key
+   ```
 
-Then delete the `.p12`. Until the secrets exist, the workflow skips with a notice instead of failing.
+3. Run `sh scripts/make-mac-cert.sh`. It makes the signing certificate and stores it as two more secrets.
+
+Until the secrets exist, the workflow skips with a notice instead of failing.
 
 ## How it fits together
 

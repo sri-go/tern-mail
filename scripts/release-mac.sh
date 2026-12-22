@@ -9,6 +9,13 @@ set -eu
 cd "$(dirname "$0")/.."
 
 app=$(sh scripts/build-mac.sh)
+
+# Everyone can download a release, and its signature holds the certificate it was signed with. An
+# Apple Development certificate has your name and email in it.
+if [ "$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=//p')" != "Tern for Mac" ]; then
+  echo "Not published: releases must be signed with the Tern for Mac certificate. See README, Updates." >&2
+  exit 1
+fi
 plist="$app/Contents/Info.plist"
 build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$plist")
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$plist")
