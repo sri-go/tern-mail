@@ -42,6 +42,9 @@ struct MailView: View {
                 }
                 // A list of its own for each, so the one you leave keeps its mail as it slides away.
                 .id(page)
+                // The large title sits just above the page it came with, so the next one slides in
+                // under that page, or it would cover the title until it settled.
+                .zIndex(-Double(turn.count))
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition(SlidePage(turn: turn, width: width)))
             }
             .animation(Motion.page, value: page)
@@ -239,6 +242,7 @@ struct ThreadList: View {
         .onChange(of: model.listMailbox) { picking.stop() }
         .onDisappear { picking.stop() }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         // Rows fade out behind the glass, so its words stay readable.
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // Fetch the top of the list ahead of time, so opening a thread shows it at once.

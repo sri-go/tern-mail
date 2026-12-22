@@ -261,8 +261,11 @@ private struct Row {
 /// out learns the direction as well as the one coming in.
 final class PageTurn {
     private(set) var forward = true
+    /// How many pages have been turned.
+    private(set) var count = 0
 
     func go(from old: String, to new: String, in order: [String]) {
+        count += 1
         // One that isn't on the bar, from the title's menu, comes after the rest.
         forward = (order.firstIndex(of: new) ?? order.count) >= (order.firstIndex(of: old) ?? order.count)
     }
