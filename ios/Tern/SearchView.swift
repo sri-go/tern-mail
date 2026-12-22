@@ -158,12 +158,14 @@ private struct PullToSearch: ViewModifier {
             // An empty list can be pulled too.
             .scrollBounceBehavior(.always)
             .onScrollGeometryChange(for: CGFloat.self) { max(0, Self.past($0)) } action: { before, now in
+                NSLog("PULLLOG past \(Int(now))")
                 show(now)
                 // A quick pull lets go early and the list gets there by itself.
                 if now > SearchPull.enough, before <= SearchPull.enough, fromTop, !touched { search() }
             }
             .onScrollPhaseChange { before, now, context in
                 let past = Self.past(context.geometry)
+                NSLog("PULLLOG phase \(before)>\(now) past \(Int(past)) offset \(Int(context.geometry.contentOffset.y)) inset \(Int(context.geometry.contentInsets.top)) fromTop \(fromTop) enabled \(enabled)")
                 if now == .interacting, before != .interacting { fromTop = past > -1 }
                 touched = now == .interacting
                 if before == .interacting, !touched, past > SearchPull.enough { search() }
@@ -185,6 +187,7 @@ private struct PullToSearch: ViewModifier {
     private func search() {
         fromTop = false
         show(0)
+        NSLog("PULLLOG search enabled \(enabled)")
         if enabled { open() }
     }
 

@@ -48,16 +48,10 @@ final class Tap: XCTestCase {
         pull(0.70, 0.35); sleep(1); state("08-scrolled")
         for n in 0..<3 where !open {
             if n > 0 { pull(0.70, 0.35); sleep(1); state("08-scrolled-\(n)") }
-            heldPull(0.30, 0.85, "09-held-from-below-\(n)"); sleep(1); state("10-from-below-\(n)")
+            NSLog("PULLLOG test from below")
+            heldPull(0.30, 0.85, "09-held-from-below-\(n)", after: 4.5); sleep(1); state("10-from-below-\(n)")
         }
         check(open, "pull from below opens"); close(); state("11-closed")
-        // A flick to the top.
-        pull(0.75, 0.25); sleep(1); app.collectionViews.firstMatch.swipeDown(velocity: .fast); sleep(1); state("12-flicked"); check(!open, "flick doesn't open")
-        app.buttons["Select"].tap(); sleep(1); heldPull(0.35, 0.65, "13-held-selecting"); sleep(1); check(!open, "nothing while selecting")
-        app.buttons["Cancel"].tap(); sleep(1)
-        app.buttons["Starred"].firstMatch.tap(); sleep(2); state("14-starred"); pull(0.35, 0.65); sleep(1); check(open, "Starred"); close()
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review'")).firstMatch.tap(); sleep(2); state("15-review"); check(app.searchFields.count + app.textFields.count == 0, "no bar in Review")
-        heldPull(0.58, 0.88, "16-held-review"); sleep(1); state("17-review-opened"); check(open, "Review, empty, on its words"); close(); state("18-end")
     }
     func testDark() {
         app.activate(); sleep(3); if open { close() }

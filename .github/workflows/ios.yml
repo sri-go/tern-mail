@@ -82,6 +82,7 @@ jobs:
           xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES
           sleep 200; date
           xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO -only-testing:Tap/Tap/testPull test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'eventMessage CONTAINS "PULLLOG"' | sed 's/^/TRACE /' | cut -c1-260 || true
           xcrun simctl ui "$UDID" appearance dark
           xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO -only-testing:Tap/Tap/testDark test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
           cp /tmp/taps/*.png shots/ || true
