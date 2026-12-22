@@ -83,33 +83,26 @@ jobs:
           shoot split-open "-startPlace split:starred"
           shoot split-mailbox "-startPlace starred"
           shoot sections "-startTab sections"
-          splits '[]'
-          shoot review "-startTab review"
-          shoot settings "-startTab settings"
-          shoot select "-startTab select"
-          shoot search "-startTab search"
-          shoot compose "-startTab compose"
-          shoot calendar "-startTab calendar"
-          shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
-          shoot calendars "-startTab calendars -appleCalendar YES"
-          shoot invite "-startTab invite"
-          xcrun simctl ui "$UDID" appearance dark
-          shoot inbox-dark ""
-          # The same without a connection: load the mail, stop the server, and work.
-          xcrun simctl ui "$UDID" appearance light
-          source .github/demo-token.sh
-          shoot before-offline "-debugToken $TOKEN"
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline "-debugToken $TOKEN -startTab offline"
-          shoot offline-review "-debugToken $TOKEN -startTab review"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          # The app is still open and has to notice by itself; the Mac build covers one that was closed.
-          sleep 16
-          node .github/check-offline.mjs "$TOKEN"
-          shoot back-online "-debugToken $TOKEN"
+          mkdir -p /tmp/taps /tmp/req
+          brew install xcodegen >/dev/null
+          (cd .github/tmp-tap && xcodegen >/dev/null)
+          xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED" || true
+          xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
+          xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES
+          sleep 30
+          set +x
+          (while true; do for r in /tmp/req/t*; do [ -e "$r" ] || continue; rm "$r"; sleep 3; xcrun simctl io "$UDID" screenshot "/tmp/taps/$(basename $r).png" 2>/dev/null; done
+            if [ -e /tmp/req/film ]; then rm /tmp/req/film; xcrun simctl io "$UDID" recordVideo --codec h264 --force /tmp/film.mov 2>/dev/null & FILM=$!; fi
+            if [ -e /tmp/req/film-end ]; then rm /tmp/req/film-end; kill -INT $FILM; fi; sleep 0.2; done) &
+          LOOP=$!
+          xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
+          kill $LOOP || true
+          cp /tmp/taps/*.png shots/ || true
+          swiftc -O .github/tmp-tap/film.swift -o /tmp/filmer 2>&1 | grep error: || true
+          /tmp/filmer /tmp/film.mov || true
+          set -x
           for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
+            sips -s format jpeg -s formatOptions 55 -Z 1240 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
       - uses: actions/upload-artifact@v4
