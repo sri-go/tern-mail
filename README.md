@@ -153,7 +153,7 @@ The Worker reads events from Google as you look at them and stores none. Your an
 
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a glass slider along the bottom with Review and your sections, another above the inbox for its splits, search in a field that a pull down on the list brings back, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: one glass slider along the bottom with Review, the inbox and its splits, and your other sections, search in a field that a pull down on the list brings back, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
 
 To run it you need a Mac with Xcode 26:
 

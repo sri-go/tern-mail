@@ -64,6 +64,17 @@ jobs:
           }
           xcrun simctl ui "$UDID" appearance light
           shoot inbox ""
+          # With a split inbox: its splits share the bottom bar with the other sections.
+          source .github/demo-token.sh
+          splits() {
+            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
+              -H 'content-type: application/json' -d "{\"splits\":$1}"
+          }
+          splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
+          shoot splits ""
+          shoot split-open "-startPlace split:starred"
+          shoot split-mailbox "-startPlace starred"
+          splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"
           shoot search "-startTab search"

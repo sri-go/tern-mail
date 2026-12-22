@@ -120,7 +120,11 @@ final class AppModel {
     /// Emails you started and haven't sent.
     var yourDrafts: [Draft] { drafts.filter(\.isMine) }
     var pendingCount: Int { agentDrafts.count }
-    var mailboxTitle: String { sections.first { $0.id == mailbox }?.name ?? "Inbox" }
+    /// The name of the list on screen: the chosen tab inside the inbox, else the mailbox.
+    var mailboxTitle: String {
+        if splitsOn, let tab = splits.first(where: { $0.id == activeSplit }) { return tab.name }
+        return sections.first { $0.id == mailbox }?.name ?? "Inbox"
+    }
 
     /// Whether the inbox shows as tabs right now.
     var splitsOn: Bool { mailbox == "inbox" && !splits.isEmpty }
@@ -129,7 +133,7 @@ final class AppModel {
     /// on it stays until you leave, so the list doesn't change under you. Editing uses `splits`, as
     /// saving replaces them all.
     var visibleSplits: [SplitTab] {
-        splits.filter { $0.isOther || $0.count > 0 || $0.id == activeSplit }
+        splits.filter { $0.isOther || $0.count > 0 || (splitsOn && $0.id == activeSplit) }
     }
     /// What the list asks the server for: the chosen tab inside the inbox, else the mailbox itself.
     var listMailbox: String { splitsOn ? "split:\(activeSplit)" : mailbox }
@@ -310,9 +314,13 @@ final class AppModel {
         }
     }
 
+    /// Opens one of the inbox's tabs, from another mailbox too.
     func select(split id: String) async {
-        guard id != activeSplit else { return }
-        await open { split = id }
+        guard id != activeSplit || !splitsOn else { return }
+        await open {
+            split = id
+            mailbox = "inbox"
+        }
     }
 
     /// Moves to another list, showing it as last seen while the fresh one loads. The whole list

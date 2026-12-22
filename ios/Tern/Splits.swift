@@ -49,8 +49,71 @@ extension MailLabel {
 
 // ---------- the tabs ----------
 
+#if os(iOS)
+/// Somewhere the phone's bottom bar and title menu go: a tab of the split inbox ("split:<id>"), or a
+/// mailbox by its id. The inbox is always "inbox", with splits or without.
+struct MailPlace: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let count: Int
+}
+
+extension AppModel {
+    /// The place on screen.
+    var place: String { listMailbox == "split:other" ? "inbox" : listMailbox }
+
+    /// The inbox, then its splits with mail in them.
+    var inboxPlaces: [MailPlace] {
+        if splits.isEmpty { return sections.filter { $0.id == "inbox" }.map(MailPlace.init) }
+        return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count) }
+    }
+
+    /// The mailboxes that reach past the inbox: Starred, labels, Snoozed.
+    var otherPlaces: [MailPlace] { sections.filter { $0.id != "inbox" }.map(MailPlace.init) }
+
+    /// Everything for the bottom bar, each thing once. A split takes the place of the mailbox it's
+    /// made from, so there aren't two called Starred. The title menu still opens that mailbox, which
+    /// then stands in the split's place while it's open.
+    var barPlaces: [MailPlace] {
+        var bar = inboxPlaces
+        for other in otherPlaces {
+            let twin = visibleSplits.first { tab in
+                !tab.isOther && (tab.name.localizedCaseInsensitiveCompare(other.name) == .orderedSame
+                    || tab.labels.count == 1 && tab.labels[0] == other.label)
+            }
+            if let twin, let at = bar.firstIndex(where: { $0.id == "split:\(twin.id)" }) {
+                if other.id == mailbox { bar[at] = other }
+            } else {
+                bar.append(other)
+            }
+        }
+        return bar
+    }
+
+    func open(place id: String) async {
+        if id == "inbox", !splits.isEmpty {
+            await select(split: "other")
+        } else if id.hasPrefix("split:") {
+            await select(split: String(id.dropFirst("split:".count)))
+        } else {
+            await select(mailbox: id)
+        }
+    }
+}
+
+private extension MailPlace {
+    init(_ section: MailSection) { self.init(id: section.id, name: section.name, count: section.count) }
+
+    /// The Gmail label this mailbox shows, for telling whether a split is made from the same one.
+    var label: String? {
+        if id == "starred" { return "STARRED" }
+        return id.hasPrefix("label:") ? String(id.dropFirst("label:".count)) : nil
+    }
+}
+#endif
+
 #if os(macOS)
-/// The Mac's row of tabs above the inbox list (the phone's is `SplitBar`): plain words, the chosen one with a line under it.
+/// The Mac's row of tabs above the inbox list (the phone has them on its bottom bar, `SectionBar`): plain words, the chosen one with a line under it.
 /// Shows nothing when there's only one list to see.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
