@@ -1,5 +1,6 @@
 import type { Split, SplitTab } from "../shared/types";
 import type { Db } from "./db";
+import { isHiddenLabel, listLabels } from "./db";
 
 // The split inbox: tabs the person defines, each one the inbox threads that carry any of its labels.
 // A thread shows in the first split it matches, so every inbox thread is in exactly one tab, and
@@ -25,19 +26,28 @@ export async function getSplits(db: Db): Promise<Split[]> {
 
 export class SplitError extends Error {}
 
-/** Checks what the apps send and stores it in order. Labels must be ones Tern knows about. */
+/**
+ * Checks what the apps send and stores it in order. Labels must be ones Tern knows about. The apps
+ * never see a split's hidden labels, so a split that has some keeps them: they go when it's deleted.
+ */
 export async function saveSplits(db: Db, input: unknown): Promise<Split[]> {
   if (!Array.isArray(input)) throw new SplitError("Send splits as a list.");
   if (input.length > MAX_SPLITS) throw new SplitError(`Tern keeps up to ${MAX_SPLITS} splits.`);
-  const { results } = await db.prepare("SELECT id FROM labels").all<{ id: string }>();
-  const known = new Set(results.map((r) => r.id));
+  const all = await listLabels(db);
+  const known = new Set(all.map((l) => l.id));
+  const hidden = new Set(all.filter((l) => isHiddenLabel(l.name)).map((l) => l.id));
+  const before = new Map((await getSplits(db)).map((s) => [s.id, s.labels]));
   known.delete("INBOX");
   const seen = new Set<string>();
   const splits: Split[] = input.map((raw: Partial<Split>) => {
     const name = String(raw?.name ?? "").trim().slice(0, 40);
     if (!name) throw new SplitError("Every split needs a name.");
-    const labels = [...new Set(Array.isArray(raw.labels) ? raw.labels.map(String) : [])];
-    if (!labels.length) throw new SplitError(`Pick at least one label for “${name}”.`);
+    const picked = Array.isArray(raw.labels) ? raw.labels.map(String) : [];
+    const had = before.get(String(raw.id)) ?? [];
+    const kept = had.filter((l) => hidden.has(l));
+    const labels = [...new Set([...picked, ...kept])];
+    // Hidden labels don't count as picked, unless the split never had any others.
+    if (!picked.length && !(kept.length && kept.length === had.length)) throw new SplitError(`Pick at least one label for “${name}”.`);
     if (labels.length > MAX_LABELS) throw new SplitError(`“${name}” can use up to ${MAX_LABELS} labels.`);
     const unknown = labels.find((l) => !known.has(l));
     if (unknown) throw new SplitError(`Tern doesn't know the label ${unknown}.`);
@@ -104,4 +114,12 @@ export async function listSplitTabs(db: Db): Promise<SplitTab[]> {
     const r = counts.get(i - 1); // the Inbox tab comes first and holds what no split matched
     return { ...s, count: Number(r?.n ?? 0), unread: Number(r?.u ?? 0) };
   });
+}
+
+/** `listSplitTabs` for the apps: the same tabs and counts, without the labels Tern hides. */
+export async function listShownSplitTabs(db: Db): Promise<SplitTab[]> {
+  // Side by side, so the labels don't add a wait.
+  const [tabs, labels] = await Promise.all([listSplitTabs(db), listLabels(db)]);
+  const hidden = new Set(labels.filter((l) => isHiddenLabel(l.name)).map((l) => l.id));
+  return tabs.map((t) => ({ ...t, labels: t.labels.filter((l) => !hidden.has(l)) }));
 }

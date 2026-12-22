@@ -1,8 +1,9 @@
+import EventKit
 import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|settings|search|compose|calendar|invite|select|sections|offline` to open on another tab.
+/// and `-startTab review|settings|search|compose|calendar|calendars|invite|select|sections|offline` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")
@@ -58,6 +59,55 @@ func debugDemoSignIn(_ model: AppModel) async {
         try await model.signIn(code: code, verifier: pkce.verifier)
     } catch {
         return
+    }
+    #endif
+}
+
+/// `-fillAppleCalendar YES -appleCalendar YES` puts a made-up calendar in this machine's Apple
+/// Calendar and shows it, so screenshots read the real thing. Only for build machines.
+func debugFillAppleCalendar() async {
+    #if DEBUG
+    guard UserDefaults.standard.bool(forKey: "fillAppleCalendar") else { return }
+    var store = EKEventStore()
+    if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
+        _ = try? await store.requestFullAccessToEvents()
+        store = EKEventStore()
+    }
+    print("Apple Calendar access: \(EKEventStore.authorizationStatus(for: .event).rawValue), of \(EKAuthorizationStatus.fullAccess.rawValue) for full")
+    guard EKEventStore.authorizationStatus(for: .event) == .fullAccess,
+          !store.calendars(for: .event).contains(where: { $0.title == "Family" })
+    else { return }
+    do {
+        let family = EKCalendar(for: .event, eventStore: store)
+        family.title = "Family"
+        family.cgColor = CGColor(srgbRed: 0.75, green: 0.35, blue: 0.95, alpha: 1)
+        family.source = store.defaultCalendarForNewEvents?.source ?? store.sources.first { $0.sourceType == .local }
+        try store.saveCalendar(family, commit: true)
+        let week = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        func add(_ title: String, day: Int, from: Double, to: Double, allDay: Bool = false, _ more: (EKEvent) -> Void = { _ in }) throws {
+            let event = EKEvent(eventStore: store)
+            event.title = title
+            event.calendar = family
+            let start = Calendar.current.date(byAdding: .day, value: day, to: week) ?? week
+            event.startDate = start.addingTimeInterval(from * 3600)
+            event.endDate = start.addingTimeInterval(to * 3600)
+            event.isAllDay = allDay
+            more(event)
+            try store.save(event, span: .futureEvents, commit: true)
+        }
+        try add("Piano lesson", day: 3, from: 17.5, to: 18.5) {
+            $0.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil))
+            $0.location = "Oak Street Music\n12 Oak Street"
+            $0.notes = "Or online: https://us02web.zoom.us/j/123456789"
+        }
+        try add("Kids at Grandma's", day: 4, from: 0, to: 24, allDay: true)
+        try add("Weekend away", day: 5, from: 0, to: 47, allDay: true)
+        // The demo's Google Calendar has this one too, so it should show once.
+        try add("Dentist", day: 2, from: 14.5, to: 15.5)
+        let read = store.events(matching: store.predicateForEvents(withStart: week, end: week.addingTimeInterval(14 * 86_400), calendars: [family]))
+        print("Apple Calendar holds: \(read.map { "\($0.title ?? "") \($0.startDate ?? .now) to \($0.endDate ?? .now)" })")
+    } catch {
+        print("Couldn't fill Apple Calendar: \(error)")
     }
     #endif
 }

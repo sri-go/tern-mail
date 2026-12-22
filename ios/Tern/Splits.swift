@@ -37,6 +37,7 @@ extension MailLabel {
 
     var displayName: String { Self.gmailNames[id] ?? name }
 
+    /// The icon for a label or split by its name: the sorter's own, and Gmail's that have one.
     static func icon(for name: String) -> String {
         switch name {
         case "Needs reply": "arrowshape.turn.up.left"
@@ -44,6 +45,7 @@ extension MailLabel {
         case "Receipts": "receipt"
         case "Newsletters": "newspaper"
         case "Notifications": "bell"
+        case "Promos", "Promotions": "megaphone"
         case "Starred": "star"
         case "Important": "bookmark"
         default: "tag"
@@ -63,7 +65,7 @@ extension MailLabel {
 // ---------- the tabs ----------
 
 #if os(iOS)
-/// Somewhere the phone's bottom bar goes: a tab of the split inbox ("split:<id>"), or a
+/// Somewhere the phone's bottom bar and title menu go: a tab of the split inbox ("split:<id>"), or a
 /// mailbox by its id. The inbox is always "inbox", with splits or without.
 struct MailPlace: Identifiable, Hashable {
     let id: String
@@ -73,11 +75,10 @@ struct MailPlace: Identifiable, Hashable {
     /// Whether it's the inbox or part of it: the lists you clear.
     var inInbox: Bool { id == "inbox" || id.hasPrefix("split:") }
 
-    /// Its icon in the list of sections. A split has the one of the mailbox it shares a name with.
+    /// A split has the icon of the mailbox it shares a name with.
     var icon: String {
         switch id {
         case "inbox": "tray"
-        case "starred": "star"
         case "snoozed": "clock"
         default: MailLabel.icon(for: name)
         }
@@ -97,26 +98,45 @@ extension AppModel {
     /// The mailboxes that reach past the inbox: Starred, labels, Snoozed.
     var otherPlaces: [MailPlace] { sections.filter { $0.id != "inbox" }.map(MailPlace.init) }
 
-    /// The bar's last spot, beside Review and Inbox: where you are, else where you last were (`last`),
-    /// else the first split or mailbox there is.
-    func thirdPlace(last: String) -> MailPlace? {
-        let places = (inboxPlaces + otherPlaces).filter { $0.id != "inbox" }
-        return places.first { $0.id == place } ?? places.first { $0.id == last } ?? places.first
+    /// Everything for the bottom bar, each thing once. A split takes the place of the mailbox it's
+    /// made from, so there aren't two called Starred. The title menu still opens that mailbox, which
+    /// then stands in the split's place while it's open.
+    var barPlaces: [MailPlace] {
+        var bar = inboxPlaces
+        for other in otherPlaces {
+            let twin = visibleSplits.first { tab in
+                !tab.isOther && (tab.name.localizedCaseInsensitiveCompare(other.name) == .orderedSame
+                    || tab.labels.count == 1 && tab.labels[0] == other.label)
+            }
+            if let twin, let at = bar.firstIndex(where: { $0.id == "split:\(twin.id)" }) {
+                if other.id == mailbox { bar[at] = other }
+            } else {
+                bar.append(other)
+            }
+        }
+        return bar
     }
 
-    func open(place id: String) async {
+    /// `skimming` is while a finger slides along the bar: only a place it rests on asks the server.
+    func open(place id: String, skimming: Bool = false) async {
         if id == "inbox", !splits.isEmpty {
-            await select(split: "other")
+            await select(split: "other", skimming: skimming)
         } else if id.hasPrefix("split:") {
-            await select(split: String(id.dropFirst("split:".count)))
+            await select(split: String(id.dropFirst("split:".count)), skimming: skimming)
         } else {
-            await select(mailbox: id)
+            await select(mailbox: id, skimming: skimming)
         }
     }
 }
 
 private extension MailPlace {
     init(_ section: MailSection) { self.init(id: section.id, name: section.name, count: section.count) }
+
+    /// The Gmail label this mailbox shows, for telling whether a split is made from the same one.
+    var label: String? {
+        if id == "starred" { return "STARRED" }
+        return id.hasPrefix("label:") ? String(id.dropFirst("label:".count)) : nil
+    }
 }
 #endif
 

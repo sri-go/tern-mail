@@ -19,6 +19,8 @@ enum Motion {
     static var quick: Animation? { reduced ? nil : .smooth(duration: 0.2) }
     /// Content appearing in place. It moves nothing, so Reduce Motion keeps it.
     static let fade = easeOut(0.2)
+    /// One list turning to the next on the phone. Under Reduce Motion they only crossfade.
+    static var page: Animation { reduced ? fade : .smooth(duration: 0.32) }
     /// The undo bar: a little slower than the rest, as it comes from off the edge.
     static var bar: Animation { reduced ? fade : .smooth(duration: 0.3) }
 

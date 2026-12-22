@@ -50,6 +50,7 @@ describe("reading Google Calendar", () => {
         items: [
           {
             id: "a",
+            iCalUID: "a@google.com",
             summary: "Review",
             start: { dateTime: "2026-12-22T14:00:00-05:00" },
             end: { dateTime: "2026-12-22T15:00:00-05:00" },
@@ -67,7 +68,7 @@ describe("reading Google Calendar", () => {
     expect(reply.status).toBe("connected");
     expect(reply.events.map((e) => [e.title, e.calendar])).toEqual([["Review", "Me"], ["Launch", "Team"], ["Trip", "Me"]]);
     const review = reply.events[0]!;
-    expect(review).toMatchObject({ start: Date.parse("2026-12-22T19:00:00Z"), meetUrl: "https://meet.google.com/abc", url: null, organizer: "leo@example.org", myResponse: "tentative", color: "#3f51b5" });
+    expect(review).toMatchObject({ start: Date.parse("2026-12-22T19:00:00Z"), meetUrl: "https://meet.google.com/abc", url: null, organizer: "leo@example.org", myResponse: "tentative", color: "#3f51b5", uid: "a@google.com" });
     expect(review.guests.map((g) => g.email)).toEqual(["you@example.com", "leo@example.org"]);
     expect(reply.events[2]).toMatchObject({ start: null, startDate: "2026-12-24", endDate: "2026-12-27", myResponse: null });
     expect(c.asked.some((u) => u.pathname.includes("holidays"))).toBe(false);

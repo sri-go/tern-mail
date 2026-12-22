@@ -1,6 +1,6 @@
 import type { Mailbox } from "../shared/types";
 import type { Db } from "./db";
-import { getMessages, getThreadRow, listLabels, listThreads } from "./db";
+import { getMessages, getThreadRow, listShownLabels, listThreads } from "./db";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { htmlToText } from "./mime";
@@ -267,7 +267,7 @@ export const TOOLS: ToolDef[] = [
     description: "List the account's labels.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true, openWorldHint: false },
-    run: async (_args, { db }) => (await listLabels(db)).filter((l) => l.type === "user" || ["INBOX", "STARRED", "IMPORTANT"].includes(l.id)),
+    run: async (_args, { db }) => (await listShownLabels(db)).filter((l) => l.type === "user" || ["INBOX", "STARRED", "IMPORTANT"].includes(l.id)),
   },
   {
     name: "list_review_queue",

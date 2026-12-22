@@ -32,7 +32,10 @@ struct RootView: View {
             }
         }
         .animation(Motion.move, value: model.signedIn)
-        .task { await debugDemoSignIn(model) }
+        .task {
+            await debugFillAppleCalendar()
+            await debugDemoSignIn(model)
+        }
     }
 }
 

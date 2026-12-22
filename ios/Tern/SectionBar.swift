@@ -1,149 +1,284 @@
 import SwiftUI
 
-/// The bar along the bottom: Review, Inbox and the split or section you used last, all in reach
-/// without scrolling, and a button that lists every one of them.
+/// The bar along the bottom: a dot for each list, which opens into icons under your finger. Slide
+/// along them and the mail turns page by page beneath, or tap once for the icons and again to choose.
+/// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
+    static let review = "tern:review"
+
     @Environment(AppModel.self) private var model
-    @Binding var reviewing: Bool
-    /// The last place besides Inbox, kept for the next launch.
-    @AppStorage("lastPlace") private var last = ""
-    @State private var listing = false
+    /// The list on screen: a `MailPlace`'s id, or `review`.
+    let chosen: String
+    /// Opens a list. True while the finger is still sliding, so it may be on its way to another.
+    let open: (String, Bool) -> Void
 
-    private static let review = "tern:review"
+    /// The icons are showing, not the dots.
+    @State private var out = false
+    @State private var sliding = false
+    /// Where the finger is or last was, from the bar's left edge.
+    @State private var finger: CGFloat = 0
+    @State private var width: CGFloat = 0
+    @State private var nameWidth: CGFloat = 0
+    @State private var touch = Touch()
+    @GestureState private var touching = false
 
-    private var chosen: String { reviewing ? Self.review : model.place }
+    /// What one touch has done so far. Held by reference, as none of it shows.
+    private final class Touch {
+        var down = false
+        var slid = false
+        /// The icons were already out when it began, so a tap chooses one.
+        var choosing = false
+        var rest: Task<Void, Never>?
+        var close: Task<Void, Never>?
+    }
+
+    private struct Item: Identifiable {
+        let id: String
+        let name: String
+        let icon: String
+        /// Only for the lists you clear.
+        var count = 0
+    }
+
+    private var items: [Item] {
+        let waiting = model.pendingCount
+        return model.barPlaces.map { Item(id: $0.id, name: $0.name, icon: $0.icon, count: $0.inInbox ? $0.count : 0) }
+            + [Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting)]
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Names too long to fit beside their counts go without them; the list has the counts.
-            ViewThatFits(in: .horizontal) {
-                slider(counts: true)
-                slider(counts: false)
+        let items = items
+        let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil)
+        ZStack(alignment: .bottom) {
+            Color.clear
+            Capsule()
+                .fill(.clear)
+                .glassEffect(.regular, in: .capsule)
+                .frame(width: row.size.width, height: row.size.height)
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                mark(item, under: sliding && row.index(at: finger) == i)
+                    .scaleEffect(out ? row.scale(i) : 1)
+                    .position(x: row.x(i), y: Row.height - row.rise(i))
             }
-            .frame(maxWidth: .infinity)
-            .glassEffect(.regular, in: .capsule)
-            .sensoryFeedback(.selection, trigger: chosen)
-            listButton
+            if sliding, items.indices.contains(row.index(at: finger)) {
+                let i = row.index(at: finger)
+                name(items[i])
+                    .position(x: min(max(row.x(i), nameWidth / 2), max(width - nameWidth / 2, nameWidth / 2)), y: -34)
+                    .transition(.opacity)
+            }
         }
-        .onChange(of: model.place, initial: true) {
-            if model.place != "inbox" { last = model.place }
+        .frame(height: Row.height)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .overlay(alignment: .bottom) {
+            // A little wider than the dots, as they're small to aim for.
+            Color.clear
+                .frame(width: out ? width : min(width, row.size.width + 48), height: out ? Row.height : 44)
+                .contentShape(.rect)
+                .gesture(slide(items, row))
+        }
+        .coordinateSpace(.named("bar"))
+        .onChange(of: touching) { if !touching { lifted() } }
+        .sensoryFeedback(.selection, trigger: chosen)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Section")
+        .accessibilityValue(items.first { $0.id == chosen }.map(Self.title) ?? "")
+        .accessibilityAdjustableAction { step in
+            guard let i = items.firstIndex(where: { $0.id == chosen }) else { return }
+            let next = step == .increment ? i + 1 : i - 1
+            if items.indices.contains(next) { open(items[next].id, false) }
         }
         .task {
             guard debugStartScreen() == "sections" else { return }
             try? await Task.sleep(for: .seconds(4))
-            listing = true
+            finger = width * 0.6
+            out = true
+            sliding = true
         }
     }
 
-    /// Apple's segmented control: hold the thumb and it lifts into glass and slides with the finger.
-    private func slider(counts: Bool) -> some View {
-        let places = model.inboxPlaces.prefix(1) + [model.thirdPlace(last: last)].compactMap { $0 }
-        return Picker("Section", selection: Binding(get: { chosen }, set: { open($0) })) {
-            Image(systemName: model.pendingCount > 0 ? "text.bubble.fill" : "text.bubble")
-                .accessibilityLabel(model.pendingCount > 0 ? "Review, \(model.pendingCount)" : "Review")
-                .tag(Self.review)
-            ForEach(places) { place in
-                // Counts only on the lists you clear.
-                Text(counts && place.inInbox && place.count > 0 ? "\(place.name) \(place.count.formatted())" : place.name)
-                    .tag(place.id)
+    private static func title(_ item: Item) -> String {
+        item.count > 0 ? "\(item.name) \(item.count.formatted())" : item.name
+    }
+
+    /// A dot and the icon it opens into.
+    private func mark(_ item: Item, under: Bool) -> some View {
+        let on = item.id == chosen
+        return ZStack {
+            Circle()
+                .fill(on ? AnyShapeStyle(Color.accentColor) : item.id == Self.review && item.count > 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
+                .frame(width: on ? 9 : 6.5, height: on ? 9 : 6.5)
+                .opacity(out ? 0 : 1)
+            // Drawn at its largest and scaled down, so it's sharp at every size.
+            Image(systemName: item.icon)
+                .font(.system(size: Row.largest, weight: .medium))
+                .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .scaleEffect(out ? 1 : 0.2)
+                .opacity(out ? 1 : 0)
+        }
+    }
+
+    private func name(_ item: Item) -> some View {
+        Text(Self.title(item))
+            .font(.headline)
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 18)
+            .frame(height: 42)
+            .background(Color.accentColor, in: .capsule)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameWidth = $0 }
+    }
+
+    // ---------- touch ----------
+
+    private func slide(_ items: [Item], _ row: Row) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("bar"))
+            .updating($touching) { _, on, _ in on = true }
+            .onChanged { drag in
+                if !touch.down { began() }
+                if touch.slid {
+                    finger = drag.location.x
+                } else {
+                    guard abs(drag.translation.width) > 7 else { return }
+                    touch.slid = true
+                    finger = drag.location.x
+                    show()
+                    withAnimation(Motion.quick) { sliding = true }
+                }
+                // Where it will be once open, which is where the finger is aiming.
+                let i = row.index(at: drag.location.x)
+                if items.indices.contains(i) { open(items[i].id, true) }
             }
-        }
-        .pickerStyle(.segmented)
-        .controlSize(.large)
-    }
-
-    private var listButton: some View {
-        Button {
-            listing = true
-        } label: {
-            Image(systemName: "list.bullet")
-                .font(.body.weight(.medium))
-                .frame(width: 48, height: 48)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("All Sections")
-        .popover(isPresented: $listing) {
-            PlaceList(chosen: chosen, review: Self.review) { id in
-                listing = false
-                open(id)
+            .onEnded { drag in
+                guard !touch.slid, hypot(drag.translation.width, drag.translation.height) < 12 else { return }
+                if touch.choosing {
+                    let i = row.index(at: drag.location.x)
+                    if items.indices.contains(i) { open(items[i].id, false) }
+                    close(after: .seconds(0.7))
+                } else {
+                    show()
+                    close(after: .seconds(2.6))
+                }
             }
-            .presentationCompactAdaptation(.popover)
+    }
+
+    private func began() {
+        touch.down = true
+        touch.slid = false
+        touch.choosing = out
+        touch.close?.cancel()
+        // Resting a finger here brings the icons out too.
+        touch.rest = Task {
+            try? await Task.sleep(for: .milliseconds(160))
+            if !Task.isCancelled { show() }
         }
     }
 
-    private func open(_ id: String) {
-        reviewing = id == Self.review
-        Task {
-            if id == Self.review { await model.loadReview() } else { await model.open(place: id) }
+    /// The finger is gone, or the system took the touch.
+    private func lifted() {
+        touch.down = false
+        touch.rest?.cancel()
+        if sliding { withAnimation(Motion.quick) { sliding = false } }
+        // A tap has its own, longer wait.
+        if out { close(after: .seconds(touch.slid ? 0.7 : 2.6)) }
+    }
+
+    private func show() {
+        touch.rest?.cancel()
+        touch.close?.cancel()
+        if !out { withAnimation(Motion.move) { out = true } }
+    }
+
+    private func close(after wait: Duration) {
+        touch.close?.cancel()
+        touch.close = Task {
+            try? await Task.sleep(for: wait)
+            if !Task.isCancelled { withAnimation(Motion.move) { out = false } }
         }
     }
 }
 
-/// Everywhere the bar can go, each with how much is in it.
-private struct PlaceList: View {
-    @Environment(AppModel.self) private var model
-    let chosen: String
-    let review: String
-    let open: (String) -> Void
+/// Where everything on the bar goes, for the finger's place on it.
+private struct Row {
+    static let height: CGFloat = 54
+    static let largest: CGFloat = 34
+    private static let dots: CGFloat = 13
+    /// How far the icons beside the finger move apart.
+    private static let push: CGFloat = 14
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                row(review, "Review", icon: "text.bubble", count: model.pendingCount)
-                // Under headings, since a split and a mailbox can share a name.
-                if !model.splits.isEmpty { heading("Inbox") }
-                ForEach(model.inboxPlaces) { row($0.id, $0.name, icon: $0.icon, count: $0.count) }
-                if !model.splits.isEmpty { heading("All Mail") }
-                ForEach(model.otherPlaces) { row($0.id, $0.name, icon: $0.icon, count: $0.count) }
-            }
-            .padding(.vertical, 10)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(width: 268)
+    let count: Int
+    let width: CGFloat
+    let out: Bool
+    let finger: CGFloat?
+
+    /// From one icon to the next. All of them fit, however many there are.
+    private var step: CGFloat { min(44, max(1, width - 16 - 2 * Self.push) / CGFloat(max(count, 1))) }
+
+    var size: CGSize {
+        out ? CGSize(width: CGFloat(count) * step + 16 + (finger == nil ? 0 : 2 * Self.push), height: Self.height)
+            : CGSize(width: CGFloat(count) * Self.dots + 14, height: 26)
     }
 
-    private func heading(_ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Divider()
-                .padding(.vertical, 6)
-            Text(title)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 4)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .padding(.horizontal, 20)
+    func index(at x: CGFloat) -> Int {
+        guard count > 0 else { return 0 }
+        return min(max(Int(((x - width / 2) / step + CGFloat(count) / 2).rounded(.down)), 0), count - 1)
     }
 
-    private func row(_ id: String, _ name: String, icon: String, count: Int) -> some View {
-        Button { open(id) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .frame(width: 24)
-                Text(name)
-                    .fontWeight(id == chosen ? .semibold : .regular)
-                    .lineLimit(1)
-                if id == chosen {
-                    Image(systemName: "checkmark")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(Color.accentColor)
-                }
-                Spacer(minLength: 8)
-                if count > 0 {
-                    Text(count.formatted())
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-            }
-            .padding(.horizontal, 20)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+    /// How far the icon is from the finger: 0 under it, and 1 or -1 where it has no effect.
+    private func reach(_ i: Int) -> CGFloat {
+        guard let finger else { return 1 }
+        let edge = CGFloat(count) * step / 2 - step / 2
+        let held = min(max(finger, width / 2 - edge), width / 2 + edge)
+        return min(max((middle(i, step) - held) / (step * 2.6), -1), 1)
+    }
+
+    private func middle(_ i: Int, _ step: CGFloat) -> CGFloat { width / 2 + (CGFloat(i) - CGFloat(count - 1) / 2) * step }
+
+    private func growth(_ i: Int) -> CGFloat { finger == nil ? 0 : pow(cos(reach(i) * .pi / 2), 2) }
+
+    func x(_ i: Int) -> CGFloat {
+        guard out else { return middle(i, Self.dots) }
+        return middle(i, step) + (finger == nil ? 0 : Self.push * sin(reach(i) * .pi / 2))
+    }
+
+    func scale(_ i: Int) -> CGFloat {
+        // Smaller when there are many, so they never touch.
+        let resting = min(20, step * 0.68) / Self.largest
+        return resting + (1 - resting) * growth(i)
+    }
+
+    /// How high its middle is above the bottom of the bar.
+    func rise(_ i: Int) -> CGFloat { out ? Self.height / 2 + 9 * growth(i) : 13 }
+}
+
+// ---------- turning the page ----------
+
+/// Which way the mail goes when you move to another list. Held by reference, so the page on its way
+/// out learns the direction as well as the one coming in.
+final class PageTurn {
+    private(set) var forward = true
+
+    func go(from old: String, to new: String, in order: [String]) {
+        // One that isn't on the bar, from the title's menu, comes after the rest.
+        forward = (order.firstIndex(of: new) ?? order.count) >= (order.firstIndex(of: old) ?? order.count)
+    }
+}
+
+/// The page you leave slides out one side as the next follows it in from the other.
+struct SlidePage: Transition {
+    let turn: PageTurn
+    let width: CGFloat
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.offset(x: side(phase) * width)
+    }
+
+    private func side(_ phase: TransitionPhase) -> CGFloat {
+        switch phase {
+        case .identity: 0
+        case .willAppear: turn.forward ? 1 : -1
+        case .didDisappear: turn.forward ? -1 : 1
         }
-        .buttonStyle(PressStyle(shrinks: false))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(count > 0 ? "\(name), \(count)" : name)
-        .accessibilityAddTraits(id == chosen ? [.isButton, .isSelected] : .isButton)
     }
 }

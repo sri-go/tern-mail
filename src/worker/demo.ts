@@ -340,6 +340,7 @@ export function demoCalendar(from: number, to: number, answers: Record<string, C
         repeats: false,
         calendar: e.home ? "Home" : "Work",
         color: e.home ? "#0b8043" : "#3f51b5",
+        uid: null,
       });
     });
   }

@@ -3,7 +3,7 @@ import WebKit
 
 /// Keeps the single-key shortcuts working wherever you last clicked. A click in an email's text gives
 /// it the keyboard, so you can select and copy, and the list or the calendar then hears no keys. This
-/// passes them on. C and Z work in the whole window, Review and the sidebar too.
+/// passes them on. C, Z and / work in the whole window, Review and the sidebar too.
 struct MacPaneKeys: NSViewRepresentable {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -35,6 +35,11 @@ struct MacPaneKeys: NSViewRepresentable {
             if !event.isARepeat, !ui.writing {
                 if characters == "c" {
                     ui.write(model: model)
+                    return true
+                }
+                // As ⌘F does.
+                if characters == "/" {
+                    ui.searchFocus += 1
                     return true
                 }
                 // Undoes whatever the undo bar is offering, as long as it's showing.

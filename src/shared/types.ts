@@ -258,6 +258,8 @@ export interface CalendarEvent {
   calendar: string;
   /** The calendar's color in Google Calendar, as #rrggbb. */
   color: string;
+  /** The same on every calendar that holds the event, so the apps can tell it's also in Apple Calendar. */
+  uid: string | null;
 }
 
 export type CalendarResponse = "accepted" | "declined" | "tentative" | "needsAction";

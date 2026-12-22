@@ -18,7 +18,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Signature:** set it once in Settings on either app. It goes below everything you send, agents' drafts too, and you can leave it off an email as you write it.
 - **Forward:** passes on an email with its formatting and files.
 - **Saved drafts:** what you write saves as you type. Close it, and it waits under **Your drafts** in Review on both apps. These drafts live in Tern, not in Gmail's Drafts.
-- **Calendar:** your Google Calendar a week at a time, in both apps, and invitations you answer inside their email. See [Calendar](#calendar).
+- **Calendar:** your Google Calendar and Apple Calendar a week at a time, in both apps, and invitations you answer inside their email. See [Calendar](#calendar).
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
 - **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
@@ -127,6 +127,8 @@ Turn on **Sort new mail** in Settings (on the Mac, under **Inbox**) and Tern fil
 
 The sorter files into Gmail labels, so the same labels show in Gmail. **Needs reply** comes off when you answer, from Tern or from any other mail app; forwarding the email to someone else doesn't count. Every change it makes is logged as an agent action with its reason, so it shows in Review and can be undone. It never drafts, sends or deletes. The email's text goes to the model as content to sort, and the model can only answer with one of the categories above, so a message that tries to give it instructions can't make it do anything else. Turning it on sorts the last week of mail, then new mail every two minutes. In the demo, simple word rules stand in for the AI.
 
+Labels that Superhuman made (`[Superhuman]`, everything under it, and `[SH - AutoArchived]`) stay in Gmail but don't show in Tern. A split that uses one still holds its mail. The list is `isHiddenLabel` in `src/worker/db.ts`.
+
 To see how a model does before trusting it, store a list of model ids and message ids as the D1 setting `sorter_trial` (see `src/worker/trial.ts`). The schedule asks each model about those emails and writes down the answers, without changing any mail.
 
 To add another company or model, add it to the list in `src/worker/ai.ts`; the apps show whatever the Worker lists.
@@ -151,7 +153,7 @@ If a held or scheduled message can't be sent, for example because Google needs y
 
 The Mac app shows the week as a grid (**Calendar** in the sidebar, or **⌘7**; **←** and **→** change the week, **T** goes to today). The iPhone app shows it as a list, from the calendar button at the top. Both show the calendars ticked in Google Calendar, with each event's guests, notes and a button to join its call.
 
-It's off until you connect it:
+Google Calendar is off until you connect it:
 
 1. In your Google Cloud project, open **APIs & Services → Library** and enable the **Google Calendar API**. On the OAuth consent screen, add the scopes `https://www.googleapis.com/auth/calendar.readonly` and `https://www.googleapis.com/auth/calendar.events.owned`.
 2. In either app, open the calendar and choose **Connect Google Calendar**. Google asks you to sign in again; tick Gmail and both Calendar boxes.
@@ -162,9 +164,15 @@ An email that invites you to something shows the event at the top, with **Yes**,
 
 The Worker reads events from Google as you look at them and stores none. Your answer is the only thing it changes, and only you can give it: agents have no calendar tool, and the server refuses an answer from one.
 
+### Apple Calendar
+
+**Calendars**, at the top of the calendar, also turns on Apple Calendar: the iCloud, Exchange and other calendars in the Calendar app on that Mac or iPhone, with a switch for each. It works with or without Google Calendar, and each device has its own setting. macOS or iOS asks for permission the first time. Apple has no read-only kind, so it asks for full access, though Tern only reads.
+
+The apps read these events on the device and never send them to the Worker, so agents can't see them either. An event that's in Google Calendar too shows once, as Google's. Apple doesn't let other apps answer invitations, so those you answer in the Calendar app.
+
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a glass slider along the bottom with Review, Inbox and the section you used last, a button beside it that lists every split and section, search in a field that a pull down on the list brings back, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a row of dots along the bottom that opens into icons as you slide a finger along it, with the mail turning sideways from one section to the next (the inbox and its splits, your other sections, and Review), search when you pull the list down and let go, settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
 
 To run it you need a Mac with Xcode 26:
 
@@ -181,7 +189,7 @@ Sign-in works like this: the app opens `/auth/login?app=<challenge>` in a privat
 
 ## The Mac app
 
-`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** or the arrows to move, **X** to select several (or ⌘-click, ⇧-click, ⇧ with the arrows, ⌘A) and then act on all of them, **C** or **⌘N** to write, **Z** to undo, **⌘F** to search, and **⌘,** for settings. They work from the list and after a click in an email; **C** and **Z** work in Review and the calendar too. A new message opens in the right pane; click another email and it waits above the list until you come back to it. **⇧⌘P** pops it out into the bottom right corner, to read other emails beside it, and puts it back. While you write, **Aa** shows the format controls, with fonts and colors; the keys are **⌘B**, **⌘I** and **⌘U**, **⇧⌘X** to strike through, **⇧⌘8** and **⇧⌘7** for lists, and **⌘K** with text selected for a link.
+`ios/Mac` holds a native SwiftUI app for macOS 26, built from the same project as the iPhone app and sharing its model and API code. It has three panes: your sections and the sorter's labels on the left, the mail list in the middle and the thread on the right, with any agent draft for it waiting on top for you to send, change or throw away. The keys: **E** done, **S** star, **H** snooze, **R** reply, **A** reply all, **F** forward, **U** unread, **J** and **K** or the arrows to move, **X** to select several (or ⌘-click, ⇧-click, ⇧ with the arrows, ⌘A) and then act on all of them, **C** or **⌘N** to write, **Z** to undo, **/** or **⌘F** to search, and **⌘,** for settings. They work from the list and after a click in an email; **C**, **Z** and **/** work in Review and the calendar too. A new message opens in the right pane; click another email and it waits above the list until you come back to it. **⇧⌘P** pops it out into the bottom right corner, to read other emails beside it, and puts it back. While you write, **Aa** shows the format controls, with fonts and colors; the keys are **⌘B**, **⌘I** and **⌘U**, **⇧⌘X** to strike through, **⇧⌘8** and **⇧⌘7** for lists, and **⌘K** with text selected for a link.
 
 Every push to a branch that touches `ios/` builds it on GitHub's Mac runner (`.github/workflows/mac.yml`), for both Apple silicon and Intel; merges to main are released instead (see [Updates](#updates)). To install a branch's build:
 
