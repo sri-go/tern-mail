@@ -23,7 +23,9 @@ jobs:
           prepare() {
             cp .github/MeasureHook.swift "$1/ios/Mac/MeasureHook.swift"; cd "$1"
             perl -0pi -e 's/debugOpenThread\(model, ui\)/debugOpenThread(model, ui)\n                        await measureSteps(model, ui)/' ios/Mac/TernMacApp.swift
-            xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > build.log 2>&1 || { grep error: build.log | head; exit 1; }
+            perl -0pi -e 's/shown = Shown\(id: id, focused: ui.focusedMessage\)/print("SWITCH", id, Date.now.timeIntervalSince1970); fflush(stdout); shown = Shown(id: id, focused: ui.focusedMessage)/; s/if !Task.isCancelled \{ show\(id\) \}/if !Task.isCancelled { if shown?.id != id { print("SWITCH late", id) }; show(id) }/' ios/Mac/MacReadingPane.swift
+            perl -0pi -e 's/(func load\(_ document: String, in webView: WKWebView\) \{)/$1 print("SWITCH load", document.count, webView.bounds, Date.now.timeIntervalSince1970)/; s/(finished = true\n)/$1            print("SWITCH loaded", Date.now.timeIntervalSince1970)\n/' ios/Tern/MailHTMLView.swift
+            git diff --stat; xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > build.log 2>&1 || { grep error: build.log | head; exit 1; }
             /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
             codesign --force --sign - ios/build/Debug/Tern.app
           }
@@ -35,14 +37,10 @@ jobs:
             npx wrangler d1 execute tern --local --file "$RUNNER_TEMP/seed.sql" | tail -3
           }
           (seed "$PWD/../before" 8791) & A=$!
-          (prepare "$PWD/../before"); (prepare "$PWD/../after")
+          (prepare "$PWD/../after")
           wait $A
           cp -R ../before/node_modules ../before/.wrangler ../before/.dev.vars ../after/
-      - name: Before
-        run: bash .github/measure.sh before "$PWD/../before"
       - name: After
         run: bash .github/measure.sh after "$PWD/../after"
-      - name: Before, dark
-        run: bash .github/measure.sh before-dark "$PWD/../before" -snapshotDark YES
-      - name: After, dark
-        run: bash .github/measure.sh after-dark "$PWD/../after" -snapshotDark YES
+      - name: Again
+        run: bash .github/measure.sh again "$PWD/../after"

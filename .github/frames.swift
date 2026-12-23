@@ -32,6 +32,7 @@ while let b = out.copyNextSampleBuffer(), let p = CMSampleBufferGetImageBuffer(b
 // The recording's own clock: its first change after the start is matched to the first step below.
 let offset = Double(a[3])!
 let end = Double(steps.last![1])! - offset
+var odd: [Int] = []
 var by: [String: [Double]] = [:], took: [String: [Double]] = [:]
 for (k, s) in steps.dropLast().enumerated() {
     let from = Double(s[1])! - offset, to = Double(steps[k + 1][1])! - offset
@@ -41,6 +42,7 @@ for (k, s) in steps.dropLast().enumerated() {
         if f.color < 0.3 { empty += next - f.t }
         if i > 0, abs(f.hue - frames[i - 1].hue) > 3 || (f.color < 0.3) != (frames[i - 1].color < 0.3) { last = f.t - from }
     }
+    if empty > 0 { let b = frames.filter { $0.t >= from && $0.t < to }; print("EMPTY \(a[4]) step \(k) \(s[0]) \(s[2]): " + b.map { "\(Int(($0.t - from) * 1000))ms c\(Int($0.color * 100)) h\(Int($0.hue))" }.joined(separator: ", ")); odd.append(k) }
     by[String(s[0]), default: []].append(empty * 1000); took[String(s[0]), default: []].append(last * 1000)
 }
 let whole = frames.filter { $0.t > Double(steps[0][1])! - offset && $0.t < end }
@@ -50,9 +52,9 @@ for p in ["new", "again", "scrolled", "fast"] {
     print("RESULT \(a[4]) | \(p) | steps with an empty pane \(e.filter { $0 > 0 }.count) of \(e.count) | empty median \(Int(e.sorted()[e.count / 2])) ms, longest \(Int(e.max()!)) ms | last change after a step, median \(Int(t[t.count / 2])) ms")
 }
 // The frames around one step of each kind, side by side.
-for (p, k) in [("new", 4), ("scrolled", 34)] {
+for (p, k) in odd.prefix(3).enumerated().map({ ("new\($0.offset)", $0.element) }) {
     let at = Double(steps[k][1])! - offset
-    let some = frames.indices.filter { frames[$0].t >= at - 0.03 && frames[$0].t < at + 0.4 }.prefix(12).compactMap { i in images[i].map { (frames[i].t - at, $0) } }
+    let some = frames.indices.filter { frames[$0].t >= at - 0.03 && frames[$0].t < at + 0.62 }.prefix(12).compactMap { i in images[i].map { (frames[i].t - at, $0) } }
     guard let one = some.first?.1 else { continue }
     let sheet = NSImage(size: NSSize(width: one.width * 4, height: (one.height + 14) * ((some.count + 3) / 4)))
     sheet.lockFocus(); NSColor.black.setFill(); NSRect(origin: .zero, size: sheet.size).fill()

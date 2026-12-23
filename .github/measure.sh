@@ -13,5 +13,5 @@ for i in $(seq 1 120); do [ -f "$OUT/ready" ] && break; sleep 0.5; done; cat "$O
 for i in $(seq 1 200); do [ -f "$OUT/steps" ] && break; sleep 0.5; done
 sleep 1; touch "$OUT/stop"; wait $REC; kill $PID 2>/dev/null; pkill -f "wrangler dev"; pkill workerd
 "$ROOT/out/frames" "$OUT/rec.mov" "$OUT" "$(cat "$OUT/began")" "$NAME"
-for s in new scrolled; do [ -f "$OUT/$s.jpg" ] || continue; echo "SHOT-BEGIN $NAME-$s"; base64 -i "$OUT/$s.jpg" | tr -d '\n'; echo; echo SHOT-END; done
-tail -5 "$OUT/app.log"; true
+for s in new0 new1 new2; do [ -f "$OUT/$s.jpg" ] || continue; echo "SHOT-BEGIN $NAME-$s"; base64 -i "$OUT/$s.jpg" | tr -d '\n'; echo; echo SHOT-END; done
+grep SWITCH "$OUT/app.log"; tail -5 "$OUT/app.log"; true
