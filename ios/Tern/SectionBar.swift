@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The bar along the bottom: a faint dot for each list, until you touch there. Slide a finger along the
-/// bottom and the dots open into icons under it, while the mail turns page by page; or tap for the icons, and
-/// again to choose one. It folds back into dots by itself.
+/// The bar along the bottom: a faint dot for each list, and for Review when it has something in it, until
+/// you touch there. Slide a finger along the bottom and the dots open into icons under it, while the mail
+/// turns page by page; or tap for the icons, and again to choose one. It folds back into dots by itself.
 /// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
     static let review = "tern:review"
@@ -24,6 +24,9 @@ struct SectionBar: View {
     @State private var nameWidth: CGFloat = 0
     /// The strip under the bar that holds the home indicator, on phones that have one.
     @State private var home: CGFloat = 0
+    /// Review is on the bar. It comes when there's something in it, and goes once the bar has folded:
+    /// the icons mustn't move from under your finger.
+    @State private var showsReview = false
     @State private var touch = Touch()
     @GestureState private var touching = false
 
@@ -48,8 +51,11 @@ struct SectionBar: View {
     private var items: [Item] {
         let waiting = model.pendingCount
         return model.barPlaces.map { Item(id: $0.id, name: $0.name, icon: $0.icon, count: $0.inInbox ? $0.count : 0) }
-            + [Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting)]
+            + (showsReview ? [Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting)] : [])
     }
+
+    /// While you're on it Review stays, even if you've just cleared it.
+    private var wantsReview: Bool { chosen == Self.review || model.offersReview() || showsReview && out }
 
     var body: some View {
         let items = items
@@ -94,6 +100,9 @@ struct SectionBar: View {
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         .coordinateSpace(.named("bar"))
+        .onChange(of: wantsReview, initial: true) { was, wants in
+            withAnimation(was == wants ? nil : Motion.move) { showsReview = wants }
+        }
         .onChange(of: touching) { if !touching { lifted() } }
         .sensoryFeedback(.selection, trigger: chosen)
         .accessibilityElement(children: .ignore)

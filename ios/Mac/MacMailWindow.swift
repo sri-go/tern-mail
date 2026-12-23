@@ -161,9 +161,12 @@ struct MacSidebar: View {
 
     var body: some View {
         List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
-            Label("Review", systemImage: "text.bubble")
-                .badge(model.pendingCount)
-                .tag("review")
+            // Only with something in it, or while you're there. ⌘1 and ⌘K always go to it.
+            if ui.sidebar == "review" || model.offersReview(open: [ui.compose?.draftId, ui.inlineReply?.draftId]) {
+                Label("Review", systemImage: "text.bubble")
+                    .badge(model.pendingCount)
+                    .tag("review")
+            }
             Label("Calendar", systemImage: "calendar")
                 .tag("calendar")
 

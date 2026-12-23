@@ -234,6 +234,9 @@ nonisolated struct Draft: Codable, Identifiable, Hashable {
     /// Written by you, and saved until you finish it, rather than by an agent.
     var isMine: Bool { createdBy == "human" }
 
+    /// Sent, and held for the few seconds you can undo it, rather than until a time you picked.
+    var heldForUndo: Bool { sendAt.map { $0 - updatedAt < 60_000 } ?? false }
+
     var content: RichText { RichText(text: body, marks: marks ?? []) }
     var hasRecipient: Bool { !(to + cc + (bcc ?? "")).isEmpty }
     /// Everyone it goes to, so nobody is on it unseen.
