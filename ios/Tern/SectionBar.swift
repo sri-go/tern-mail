@@ -56,13 +56,6 @@ struct SectionBar: View {
         let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil, home: home)
         ZStack(alignment: .bottom) {
             Color.clear
-            // Clears the mail from behind the dots.
-            Capsule()
-                .fill(Color(.systemBackground))
-                .frame(width: row.size.width + 16, height: 22)
-                .blur(radius: 6)
-                .opacity(out ? 0 : 0.9)
-                .position(x: width / 2, y: Row.height - row.rise(0))
             Capsule()
                 .fill(.clear)
                 .glassEffect(out ? .regular : .identity, in: .capsule)
@@ -82,6 +75,16 @@ struct SectionBar: View {
         .frame(height: Row.height)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.bottom, 8)
+        .background {
+            // The mail fades out towards the edge, so the dots and icons don't sit on its text.
+            let paper = Color(chosen == Self.review ? .systemGroupedBackground : .systemBackground)
+            LinearGradient(stops: [.init(color: paper.opacity(0), location: 0), .init(color: paper.opacity(0.9), location: 0.6), .init(color: paper, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -16)
+                .padding(.horizontal, -16)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { home = $0 }
         .overlay {
             // On down to the edge of the screen, where a thumb often lands.

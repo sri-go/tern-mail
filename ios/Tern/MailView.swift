@@ -102,11 +102,14 @@ struct MailView: View {
                     if picking.on {
                         PickBar(picking: picking)
                             .padding(.bottom, 8)
+                            .padding(.horizontal, 16)
                     } else {
-                        SectionBar(chosen: page) { open($0, skimming: $1) }
+                        // Room for the section bar, below.
+                        Color.clear
+                            .frame(height: 62)
+                            .allowsHitTesting(false)
                     }
                 }
-                .padding(.horizontal, 16)
             }
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)
@@ -119,6 +122,15 @@ struct MailView: View {
             }
         }
         .overlay(alignment: .top) { PulledBar(pull: pull) }
+        .overlay(alignment: .bottom) {
+            // Out here since a bar inside gets no touches by the home indicator, where thumbs land.
+            if path.isEmpty, !picking.on {
+                SectionBar(chosen: page) { open($0, skimming: $1) }
+                    .padding(.horizontal, 16)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.fade, value: path.isEmpty)
         .opacity(searching ? 0 : 1)
         .accessibilityHidden(searching)
         .overlay {
