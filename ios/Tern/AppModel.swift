@@ -48,15 +48,7 @@ final class AppModel {
     private(set) var token: String? = debugToken() ?? Keychain.read("session")
 
     var account: AccountStatus? { didSet { homeVersion = nil } }
-    var sections: [MailSection] = [] {
-        // Indexed once here, and only when a name changes, so new counts don't redraw every row.
-        didSet {
-            homeVersion = nil
-            let names = Dictionary(sections.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-            if names != sectionNames { sectionNames = names }
-        }
-    }
-    private var sectionNames: [String: String] = [:]
+    var sections: [MailSection] = [] { didSet { homeVersion = nil } }
     var mailbox = "inbox"
     /// The split inbox's tabs, with "other" last. Empty when the person has no splits.
     var splits: [SplitTab] = [] { didSet { homeVersion = nil } }
@@ -96,7 +88,17 @@ final class AppModel {
     /// What goes below the mail you send. Nil until it loads.
     var signature: RichText? { didSet { homeVersion = nil } }
     /// Every label by name.
-    var labels: [MailLabel] = [] { didSet { homeVersion = nil } }
+    var labels: [MailLabel] = [] {
+        // The sorter's own are indexed once here, and only when one changes, so rows aren't redrawn for nothing.
+        didSet {
+            homeVersion = nil
+            let byName = Dictionary(uniqueKeysWithValues: SortCategory.allCases.filter { $0 != .other }.map { ($0.name, $0) })
+            let found = Dictionary(labels.compactMap { label in byName[label.name].map { (label.id, $0) } }, uniquingKeysWith: { first, _ in first })
+            if found != categories { categories = found }
+        }
+    }
+    /// The sorter's categories by the id of their label. One whose label hasn't been made yet isn't here.
+    private(set) var categories: [String: SortCategory] = [:]
     var agentActions: [ActionRecord] = [] { didSet { homeVersion = nil } }
     let calendar = CalendarStore()
     var toast: Toast?
@@ -160,9 +162,9 @@ final class AppModel {
     /// What the list asks the server for: the chosen tab inside the inbox, else the mailbox itself.
     var listMailbox: String { splitsOn ? "split:\(activeSplit)" : mailbox }
 
-    /// A user label's name, for the chips on each row.
+    /// The name of one of the sorter's labels, for the chips on each row.
     func labelName(_ id: String) -> String? {
-        sectionNames["label:\(id)"]
+        categories[id]?.name
     }
 
     // ---------- signing in and out ----------
@@ -468,6 +470,7 @@ final class AppModel {
             held.unread = row.unread
             held.inInbox = row.inInbox
             held.snoozedUntil = row.snoozedUntil
+            held.labels = row.labels
         }
         return held
     }
@@ -612,7 +615,7 @@ final class AppModel {
             inFlight[thread.id] = (actionSeq, action)
             if let i = next.firstIndex(where: { $0.id == thread.id }) {
                 let changed = Self.predicted(current, action)
-                if Self.belongs(changed, in: mailbox) { next[i] = changed } else { next.remove(at: i) }
+                if stays(changed, after: action, in: listMailbox) { next[i] = changed } else { next.remove(at: i) }
             }
         }
         setThreads(next, animation: bar == nil ? Motion.fade : Motion.move)
@@ -672,8 +675,11 @@ final class AppModel {
         if let bar { await resolve(bar, actionIds: ids, waiting: waits) }
         guard !Connection.shared.offline else { return }
         await sendWaiting()
-        // Of several changes in a row, the last to finish asks for the counts.
-        if inFlight.isEmpty { await absorbOwnChange() }
+        // Of several changes in a row, the last to finish asks for the counts. An email that has moved to
+        // another tab has to show there too, so then it's everything.
+        guard inFlight.isEmpty else { return }
+        let moved = changes.contains { if case .categorize = $0.action { true } else { false } }
+        if moved { await refreshAll(quietly: true) } else { await absorbOwnChange() }
     }
 
     /// Changes shown here that the server hasn't confirmed, by thread, each with its number so
@@ -693,19 +699,18 @@ final class AppModel {
     func shown(_ list: [ThreadSummary], in box: String) -> [ThreadSummary] {
         guard !inFlight.isEmpty || !waiting.changes.isEmpty else { return list }
         let steps = Dictionary(grouping: waiting.changes.filter { $0.thread != nil }) { $0.thread?.id ?? "" }
+        /// The thread with its changes, or nil if they take it out of this list.
         func changed(_ thread: ThreadSummary) -> ThreadSummary? {
             var actions = (steps[thread.id] ?? []).compactMap(\.action)
             if let change = inFlight[thread.id] { actions.append(change.action) }
-            return actions.isEmpty ? nil : actions.reduce(thread, Self.predicted)
+            let new = actions.reduce(thread, Self.predicted)
+            return actions.allSatisfy { stays(new, after: $0, in: box) } ? new : nil
         }
-        var out = list.compactMap { thread in
-            guard let new = changed(thread) else { return thread }
-            return Self.belongs(new, in: box) ? new : nil
-        }
+        var out = list.compactMap(changed)
         // Mail you starred, snoozed or brought back while offline joins those lists too.
         guard ["inbox", "starred", "snoozed"].contains(box) else { return out }
         let here = Set(list.map(\.id))
-        let joining = steps.filter { !here.contains($0.key) }.compactMap { $0.value.first?.thread }.compactMap(changed).filter { Self.belongs($0, in: box) }
+        let joining = steps.filter { !here.contains($0.key) }.compactMap { $0.value.first?.thread }.compactMap(changed)
         guard !joining.isEmpty else { return out }
         out += joining
         return out.sorted { box == "snoozed" ? ($0.snoozedUntil ?? 0) < ($1.snoozedUntil ?? 0) : $0.lastMessageAt > $1.lastMessageAt }
@@ -885,8 +890,21 @@ final class AppModel {
         case .unsnooze:
             t.snoozedUntil = nil
             t.inInbox = true
+        case .categorize(_, let add, let remove):
+            t.labels.removeAll(where: remove.contains)
+            if let add, !t.labels.contains(add) { t.labels.append(add) }
         }
         return t
+    }
+
+    /// Whether a thread is still in a list after a change. Its tab depends on its category, so changing
+    /// that can move it to another.
+    func stays(_ changed: ThreadSummary, after action: ThreadAction, in box: String) -> Bool {
+        guard Self.belongs(changed, in: box) else { return false }
+        // Without the id of its new label there's no telling, so then the server's answer moves it.
+        guard box.hasPrefix("split:"), case .categorize(let category, let add, _) = action, add != nil || category == .other else { return true }
+        let tab = splits.first { tab in !tab.isOther && tab.labels.contains { $0 == "STARRED" ? changed.starred : changed.labels.contains($0) } }
+        return box == "split:\(tab?.id ?? "other")"
     }
 
     nonisolated static func belongs(_ t: ThreadSummary, in mailbox: String) -> Bool {

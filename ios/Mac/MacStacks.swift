@@ -89,7 +89,7 @@ extension MacUI {
             return
         }
         let ids = Set(threads.map(\.id))
-        let leaving = threads.filter { !AppModel.belongs(AppModel.predicted($0, action($0)), in: model.mailbox) }
+        let leaving = threads.filter { !model.stays(AppModel.predicted($0, action($0)), after: action($0), in: model.listMailbox) }
         if searchResults == nil, !leaving.isEmpty, let id = selectedThread, ids.contains(id) {
             // The next one down that stays, or the last one above when there's none.
             let all = stops(visible(model))

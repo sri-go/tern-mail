@@ -44,6 +44,13 @@ struct SettingsView: View {
                             Text("Newsletters, notifications and promos leave the inbox. Starred mail stays.")
                         }
                         SorterModelPicker()
+                        if let lessons = sorter.lessons {
+                            NavigationLink {
+                                LessonsPage()
+                            } label: {
+                                LabeledContent("Corrections", value: lessons.isEmpty ? "None" : "\(lessons.count)")
+                            }
+                        }
                         if let problem = sorter.lastError {
                             Text(problem)
                                 .font(.footnote)
@@ -169,7 +176,7 @@ struct SettingsView: View {
     }
 
     private func sorterFooter(_ sorter: SorterStatus) -> String {
-        let what = "Tern labels new mail: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. To fix a wrong one, change its labels in Gmail."
+        let what = "Tern labels new mail: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. To fix a wrong one, change the email's category, and Tern learns from it."
         return what + " " + sorter.modelNote
     }
 }

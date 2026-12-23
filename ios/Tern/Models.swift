@@ -299,6 +299,8 @@ nonisolated struct SorterStatus: Codable {
     /// The chosen model's id. This and `providers` are missing on a server from before the choice.
     var model: String?
     var providers: [AIProvider]?
+    /// What you've taught it, newest first.
+    var lessons: [SortLesson]?
 }
 
 /// A company whose AI models can sort mail.

@@ -12,6 +12,14 @@ struct ThreadDetailView: View {
     /// The star as you last set it here, ahead of the server.
     @State private var starredNow: Bool?
 
+    /// The category as you last set it here. The list has it too, while the email is still in it.
+    @State private var categoryNow: SortCategory?
+
+    private var category: SortCategory {
+        if let row = model.threads.first(where: { $0.id == thread.id }) { return model.category(of: row) }
+        return categoryNow ?? model.category(of: thread)
+    }
+
     private var starred: Bool { starredNow ?? detail?.starred ?? thread.starred }
 
     var body: some View {
@@ -58,6 +66,15 @@ struct ThreadDetailView: View {
                     Image(systemName: "clock")
                 }
                 .accessibilityLabel("Snooze")
+                Menu {
+                    CategoryChoices(current: category) { action in
+                        if case .categorize(let chosen, _, _) = action { categoryNow = chosen }
+                        Task { await model.perform(action, on: thread) }
+                    }
+                } label: {
+                    Image(systemName: "tag")
+                }
+                .accessibilityLabel("Category")
                 Button {
                     dismiss()
                     Task { await model.perform(.archive, on: thread) }

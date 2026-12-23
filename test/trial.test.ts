@@ -66,6 +66,11 @@ it("tells the models what it's given as lessons, and teaches the sorter none of 
   expect(sent.length).toBeGreaterThan(0);
   expect(sent.every((body) => body.includes("A trial lesson"))).toBe(true);
   expect((await db.prepare("SELECT * FROM lessons").all()).results).toEqual([]);
+
+  sent = [];
+  await setSetting(db, TRIAL_KEY, JSON.stringify({ ...(await trial()), results: undefined, taught: "Another wording" }));
+  await runTrial(env, db);
+  expect(sent.every((body) => body.includes("Another wording") && !body.includes("sorted by hand"))).toBe(true);
 });
 
 it("stops at the first error and says why", async () => {

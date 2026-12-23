@@ -10,6 +10,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     case signOut = "Sign out"
     case sorting = "Sort new mail"
     case sortWith = "Sort with"
+    case lessons = "Corrections"
     case noise = "Archive the noise"
     case splits = "Splits"
     case signature = "Signature"
@@ -23,7 +24,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     var page: MacSettingsView.Page {
         switch self {
         case .account, .appleCalendar, .server, .signOut: .account
-        case .sorting, .sortWith, .noise, .splits: .inbox
+        case .sorting, .sortWith, .lessons, .noise, .splits: .inbox
         case .signature, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
         }
@@ -38,6 +39,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .signOut: "log out logout"
         case .sorting: "sorter sorting labels ai needs reply travel receipts newsletters notifications promos"
         case .sortWith: "ai model claude anthropic openai gpt sorter sorting"
+        case .lessons: "teach train learn sorter sorting category wrong forget"
         case .noise: "newsletters notifications promos skip inbox"
         case .splits: "tabs split inbox labels"
         case .signature: "name footer sign off formatting"
@@ -361,10 +363,11 @@ private struct AccountPage: View {
 private struct InboxPage: View {
     @Environment(AppModel.self) private var model
     @State private var editingSplits = false
+    @State private var showingLessons = false
 
     var body: some View {
         SettingsCard {
-            SettingsRow(.sorting, "Labels it Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. To fix a wrong one, change its labels in Gmail.", problem: model.sorter?.lastError) {
+            SettingsRow(.sorting, "Labels it Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. To fix a wrong one, change the email's category.", problem: model.sorter?.lastError) {
                 Toggle("Sort new mail", isOn: Binding(
                     get: { model.sorter?.enabled ?? false },
                     set: { value in Task { await model.setSorter(enabled: value) } }
@@ -374,6 +377,12 @@ private struct InboxPage: View {
                 SettingsRow(.sortWith, sorter.modelNote) {
                     SorterModelPicker()
                         .fixedSize()
+                }
+            }
+            if let lessons = model.sorter?.lessons {
+                SettingsRow(.lessons, LessonsPage.help) {
+                    Button(lessons.isEmpty ? "None yet" : "Show \(lessons.count)…") { showingLessons = true }
+                        .disabled(lessons.isEmpty)
                 }
             }
             SettingsRow(.noise, "Newsletters, notifications and promos leave the inbox. Starred mail stays.") {
@@ -396,6 +405,11 @@ private struct InboxPage: View {
                 }
             }
             .found(.splits)
+        }
+        .sheet(isPresented: $showingLessons) {
+            NavigationStack { LessonsPage() }
+                .environment(model)
+                .frame(width: 520, height: 480)
         }
         .sheet(isPresented: $editingSplits) {
             NavigationStack { SplitsEditor() }

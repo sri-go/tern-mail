@@ -90,6 +90,12 @@ struct PickBar: View {
                         Button(option.label) { act(ThreadChange(action: .snooze(option.date), threads: threads)) }
                     }
                 }
+            Menu {
+                CategoryChoices(current: model.category(of: threads)) { act(ThreadChange(action: $0, threads: threads)) }
+            } label: {
+                face("Category", icon: "tag")
+            }
+            .buttonStyle(PickBarButtonStyle())
             button(read.action == .read ? "Read" : "Unread", icon: read.action == .read ? "envelope.open" : "envelope.badge") { act(read) }
         }
         .padding(.horizontal, 8)
@@ -103,20 +109,22 @@ struct PickBar: View {
     }
 
     private func button(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.body.weight(.medium))
-                    .frame(height: 20)
-                Text(title)
-                    .font(.caption2.weight(.medium))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .contentShape(.rect)
+        Button(action: action) { face(title, icon: icon) }
+            .buttonStyle(PickBarButtonStyle())
+    }
+
+    private func face(_ title: String, icon: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.body.weight(.medium))
+                .frame(height: 20)
+            Text(title)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
         }
-        .buttonStyle(PickBarButtonStyle())
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .contentShape(.rect)
     }
 }
 
