@@ -89,6 +89,7 @@ jobs:
           shoot select "-startTab select"
           shoot search "-startTab search"
           shoot compose "-startTab compose"
+          shoot new-message "-startTab new"
           shoot calendar "-startTab calendar"
           shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
           shoot calendars "-startTab calendars -appleCalendar YES"
