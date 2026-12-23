@@ -30,8 +30,8 @@ import SwiftUI
         ui.selectedThread = id
         try? await Task.sleep(for: .milliseconds(wait))
     }
-    for id in ids[1...15] { await step("new", id, 600) }
-    for id in ids[1...14].reversed() { await step("again", id, 600) }
+    for id in ids[1...15] { await step("new", id, 1500) }
+    for id in ids[1...14].reversed() { await step("again", id, 1400) }
     for id in ids[2...11] {
         pane.contentView.scroll(to: NSPoint(x: 0, y: 900)); pane.reflectScrolledClipView(pane.contentView)
         try? await Task.sleep(for: .milliseconds(500))

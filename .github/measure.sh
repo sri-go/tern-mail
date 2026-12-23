@@ -10,8 +10,8 @@ ditto "$TREE/ios/build/Debug/Tern.app" "$OUT/Tern.app" # the updater replaces th
 "$OUT/Tern.app/Contents/MacOS/Tern" -serverURL http://localhost:8787 -debugToken "$TOKEN" -measureTo "$OUT" "$@" > "$OUT/app.log" 2>&1 & PID=$!
 for i in $(seq 1 120); do [ -f "$OUT/ready" ] && break; sleep 0.5; done; cat "$OUT/ready"; echo
 "$ROOT/out/record" "$OUT" & REC=$!
-for i in $(seq 1 200); do [ -f "$OUT/steps" ] && break; sleep 0.5; done
+for i in $(seq 1 300); do [ -f "$OUT/steps" ] && break; sleep 0.5; done
 sleep 1; touch "$OUT/stop"; wait $REC; kill $PID 2>/dev/null; pkill -f "wrangler dev"; pkill workerd
 "$ROOT/out/frames" "$OUT/rec.mov" "$OUT" "$(cat "$OUT/began")" "$NAME"
 for s in new0 new1 new2; do [ -f "$OUT/$s.jpg" ] || continue; echo "SHOT-BEGIN $NAME-$s"; base64 -i "$OUT/$s.jpg" | tr -d '\n'; echo; echo SHOT-END; done
-grep SWITCH "$OUT/app.log"; tail -5 "$OUT/app.log"; true
+grep "SWITCH height" "$OUT/app.log" | awk '{l[$3]=$4;n[$3]++} END{for(k in l) print "FINAL", l[k], n[k]}' | sort | uniq -c; tail -5 "$OUT/app.log"; true
