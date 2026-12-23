@@ -31,6 +31,25 @@ describe("the apps' API", () => {
     expect(ids(await call<ThreadSummary[]>("/api/threads?mailbox=snoozed"))).toEqual(["demo-dinner"]);
   });
 
+  it("lists sent mail, and says who it went to until someone answers", async () => {
+    const { call } = await signedInApp();
+    const sent = await call<ThreadSummary[]>("/api/threads?mailbox=sent");
+    expect(sent.map((t) => [t.id, t.sentTo])).toEqual([
+      ["demo-project", []],
+      ["demo-sent", ["Sam Lee", "nora@example.net"]],
+      ["demo-lunch", []],
+    ]);
+
+    // The same from every way the apps get a thread, or its row would change under them.
+    const { thread } = await call<{ thread: ThreadSummary }>("/api/threads/demo-sent/actions", { body: { action: "star" } });
+    expect(thread.sentTo).toEqual(["Sam Lee", "nora@example.net"]);
+    const recent = await call<{ threads: ThreadSummary[] }>(`/api/recent?since=${Date.now() - 7 * 86_400_000}`);
+    expect(recent.threads.find((t) => t.id === "demo-sent")!.sentTo).toEqual(["Sam Lee", "nora@example.net"]);
+
+    // Mail from one other person isn't yours.
+    expect((await call<ThreadSummary[]>("/api/threads")).filter((t) => t.sentTo.length)).toEqual([]);
+  });
+
   it("puts an agent's draft in the review queue, and only the app can send it", async () => {
     const { env, call } = await signedInApp();
     const { token: agentToken } = await call<{ token: string }>("/api/settings/mcp-token", { method: "POST" });

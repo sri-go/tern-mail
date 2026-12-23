@@ -16,6 +16,8 @@ export interface ThreadSummary {
   starred: boolean;
   inInbox: boolean;
   snoozedUntil: number | null;
+  /** Who you wrote to, by name, while every email in it is yours. Empty once someone has answered. */
+  sentTo: string[];
 }
 
 /** A file in an email. The file itself stays in Gmail until someone opens it. */

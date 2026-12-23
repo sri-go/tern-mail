@@ -327,7 +327,7 @@ struct ThreadRow: View {
                 .padding(.top, 6)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(thread.sender)
+                    Text(thread.correspondent)
                         .font(.subheadline.weight(thread.unread ? .semibold : .regular))
                         .lineLimit(1)
                     if thread.messageCount > 1 {
