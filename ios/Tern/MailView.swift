@@ -50,7 +50,7 @@ struct MailView: View {
                 } else {
                     // Apart, since a split and a mailbox can share a name.
                     Section("Inbox") { placeButtons(model.inboxPlaces) }
-                    Section("All Mail") { placeButtons(model.otherPlaces) }
+                    Section("More") { placeButtons(model.otherPlaces) }
                 }
             }
             .navigationDestination(for: ThreadSummary.self) { thread in

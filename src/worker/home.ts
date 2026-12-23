@@ -4,7 +4,7 @@ import type { AccountRow, Ask, Db } from "./db";
 import { accountRow, allLabels, ask, askOne, isHiddenLabel, sectionsFrom, settingsFor, threadsIn } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
-import { actionsBy, draftsIn } from "./mailbox";
+import { actionsToReview, draftsIn } from "./mailbox";
 import { parseSignature, SIGNATURE_KEY } from "./signature";
 import { OTHER, parseSplits, shownTabs, SPLITS_KEY, splitTabs } from "./splits";
 import { MAIL_CHANGED_KEY } from "./sync";
@@ -88,7 +88,7 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
     pendingAgentDrafts(db),
     ...draftsIn(db, "pending"),
     ...draftsIn(db, "scheduled"),
-    actionsBy(db, { actor: "agent" }),
+    actionsToReview(db),
   );
   const splits = parseSplits(settings[SPLITS_KEY]);
   // With splits the inbox shows as its tabs, and every email in it is in one of them.

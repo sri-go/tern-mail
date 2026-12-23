@@ -169,7 +169,7 @@ struct SettingsView: View {
     }
 
     private func sorterFooter(_ sorter: SorterStatus) -> String {
-        let what = "Tern labels new mail: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. Every change shows in Review, where you can undo it."
+        let what = "Tern labels new mail: Needs reply, Travel, Receipts, Newsletters, Notifications and Promos. To fix a wrong one, change its labels in Gmail."
         return what + " " + sorter.modelNote
     }
 }

@@ -3,7 +3,7 @@ import type { Attachment, Mailbox, Mark, RichText, SendResult, ThreadDetail, Thr
 import { checkMcpToken, endSession, exchangeAppCode, finishLogin, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
 import type { Db, MessageMark } from "./db";
-import { ask, listSections, listShownLabels, listThreads, messageMarks, messagesIn, settingsFor, threadRow } from "./db";
+import { ask, askOne, listSections, listShownLabels, listThreads, messageMarks, messagesIn, settingsFor, threadRow } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
@@ -258,12 +258,10 @@ app.get("/api/labels", async (c) => c.json(await listShownLabels(db(c.env))));
 
 app.get("/api/actions", async (c) => {
   const actor = c.req.query("actor");
-  return c.json(
-    await mailbox.listActions(db(c.env), {
-      limit: Number(c.req.query("limit")) || 50,
-      actor: actor === "agent" || actor === "human" ? actor : undefined,
-    }),
-  );
+  const limit = Number(c.req.query("limit")) || 50;
+  // Asked for the agents' part, the apps show it in Review. Without an actor it's the whole log.
+  if (actor === "agent") return c.json(await askOne(db(c.env), mailbox.actionsToReview(db(c.env), limit)));
+  return c.json(await mailbox.listActions(db(c.env), { limit, actor: actor === "human" ? actor : undefined }));
 });
 
 app.post("/api/actions/:id/undo", async (c) => {

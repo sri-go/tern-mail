@@ -3,6 +3,7 @@ import type { Db } from "../src/worker/db";
 import { getMessages, getThreadRow, listLabels, upsertThread } from "../src/worker/db";
 import { seedDemo } from "../src/worker/demo";
 import * as mailbox from "../src/worker/mailbox";
+import { handleRpc } from "../src/worker/mcp";
 import type { ParsedMessage } from "../src/worker/mime";
 import { DemoProvider } from "../src/worker/provider";
 import type { Classifier, SortInput, Verdict } from "../src/worker/sorter";
@@ -260,8 +261,25 @@ describe("the sorter's settings over the API", () => {
     expect(await call("/api/sorter")).toMatchObject({ enabled: false, claude: "demo" });
     const on = await call("/api/sorter", { body: { enabled: true } });
     expect(on).toMatchObject({ enabled: true, archiveNoise: false, lastError: null });
-    const actions = await call<{ reason: string }[]>("/api/actions?actor=agent");
+    const actions = await call<{ reason: string }[]>("/api/actions");
     expect(actions.length).toBeGreaterThan(3);
     expect(actions.every((a) => a.reason.startsWith("Sorter: "))).toBe(true);
+  });
+
+  it("keeps its labels out of Review, but not what it archives or what other agents do", async () => {
+    const { env, call } = await signedInApp();
+    await call("/api/sorter", { body: { archiveNoise: true } });
+    await call("/api/sorter", { body: { enabled: true } });
+    const db = env.DB as Db;
+    // An agent writes its own reasons, so posing as the sorter mustn't hide what it did.
+    const args = { thread_id: "demo-dinner", add: ["Travel"], reason: "Sorter: nothing to see", sorter: true, by_sorter: 1 };
+    await handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "label_thread", arguments: args } }, { db, provider: new DemoProvider(db) });
+
+    type Entry = { kind: string; reason: string; threadId: string };
+    const review = await call<Entry[]>("/api/actions?actor=agent");
+    expect(review.filter((a) => a.kind === "label").map((a) => a.threadId)).toEqual(["demo-dinner"]);
+    expect(review.some((a) => a.kind === "archive" && a.reason.startsWith("Sorter: "))).toBe(true);
+    expect((await call<{ agentActions: Entry[] }>("/api/home")).agentActions).toEqual(review);
+    expect((await call<Entry[]>("/api/actions")).filter((a) => a.kind === "label").length).toBeGreaterThan(3);
   });
 });

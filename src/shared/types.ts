@@ -203,7 +203,7 @@ export interface SorterStatus {
 }
 
 export type BaseMailbox = "inbox" | "starred" | "snoozed" | "all" | "sent";
-/** A built-in mailbox, one label's threads as `label:<label id>`, or one tab of the split inbox as `split:<split id>` (`split:other` for the rest). */
+/** A built-in mailbox, one label's threads in the inbox as `label:<label id>`, or one tab of the split inbox as `split:<split id>` (`split:other` for the rest). */
 export type Mailbox = BaseMailbox | `label:${string}` | `split:${string}`;
 
 /** A tab of the split inbox that the person defines: inbox threads that carry any of these labels. */

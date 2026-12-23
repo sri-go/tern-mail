@@ -161,7 +161,8 @@ export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<Threa
   const where: string[] = [];
   const binds: unknown[] = [];
   if (box.startsWith("label:")) {
-    where.push(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`);
+    // Like a split, a label's list is mail to clear: what you mark done leaves it and keeps its label.
+    where.push(`label_ids LIKE ? AND ${MAILBOX_WHERE.inbox}`);
     binds.push(`%${JSON.stringify(box.slice(6))}%`);
   } else if (box.startsWith("split:")) {
     // A split that no longer exists (an app that hasn't caught up) shows nothing rather than the wrong mail.
@@ -366,8 +367,9 @@ export function relabel(db: Db, threadId: string, add: string[], remove: string[
 }
 
 /**
- * The sections a phone swipes between: Inbox and Starred, then the labels with the most
- * mail, then Snoozed when anything is snoozed.
+ * The sections a phone swipes between: Inbox and Starred, then up to four labels, those with mail
+ * in the inbox before the rest, then Snoozed when anything is snoozed. A label counts its mail in
+ * the inbox, which can be none: the apps still need its name.
  */
 export const listSections = async (db: Db): Promise<Section[]> => askOne(db, sectionsFrom(db, await listLabels(db)));
 
@@ -381,7 +383,10 @@ export function sectionsFrom(db: Db, all: Label[]): Ask<Section[]> {
     sum(MAILBOX_WHERE.inbox, "inbox"),
     sum(MAILBOX_WHERE.starred, "starred"),
     sum(MAILBOX_WHERE.snoozed, "snoozed"),
-    ...labels.map((_, i) => sum(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`, `l${i}`)),
+    ...labels.flatMap((_, i) => [
+      sum(`label_ids LIKE ?${i + 1} AND ${MAILBOX_WHERE.inbox}`, `l${i}`),
+      sum(`label_ids LIKE ?${i + 1} AND ${MAILBOX_WHERE.all}`, `all${i}`),
+    ]),
   ];
   return {
     stmt: db.prepare(`SELECT ${columns.join(", ")} FROM threads`).bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`)),
@@ -391,8 +396,14 @@ export function sectionsFrom(db: Db, all: Label[]): Ask<Section[]> {
         { id: "inbox", name: "Inbox", count: count("inbox") },
         { id: "starred", name: "Starred", count: count("starred") },
       ];
-      const withCounts = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: count(`l${i}`) }));
-      sections.push(...withCounts.filter((s) => s.count > 0).sort((a, b) => b.count - a.count).slice(0, 4));
+      const found = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: count(`l${i}`), all: count(`all${i}`) }));
+      const picked = found
+        .filter((s) => s.all > 0)
+        .sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || b.all - a.all)
+        .slice(0, 4)
+        // By all their mail, so they keep their places while you clear them.
+        .sort((a, b) => b.all - a.all);
+      sections.push(...picked.map(({ id, name, count }) => ({ id, name, count })));
       if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", count: count("snoozed") });
       return sections;
     },
