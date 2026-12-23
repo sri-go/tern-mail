@@ -279,8 +279,9 @@ export async function runSorter(
     db
       .prepare(
         // Threads under Needs reply count wherever they are: many are answered and archived in one go.
+        // The label is looked up once, not for every thread.
         `SELECT id FROM threads WHERE sorted_at IS NULL AND last_message_at >= ? AND ((in_inbox = 1${sortable})
-           OR EXISTS (SELECT 1 FROM labels l WHERE l.name = ? AND instr(threads.label_ids, '"' || l.id || '"')))
+           OR instr(label_ids, (SELECT '"' || id || '"' FROM labels WHERE name = ?)))
          ORDER BY last_message_at DESC LIMIT ?`,
       )
       .bind(settings.since, CATEGORY_LABEL.needs_reply, Math.min(Math.max(opts.limit ?? 10, 1), 50))

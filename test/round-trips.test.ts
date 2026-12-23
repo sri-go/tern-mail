@@ -8,6 +8,7 @@ import { GmailClient } from "../src/worker/gmail";
 import { syncAndSort } from "../src/worker/index";
 import * as mailbox from "../src/worker/mailbox";
 import { DemoProvider } from "../src/worker/provider";
+import { getSorterSettings, runSorter } from "../src/worker/sorter";
 import { listSplitTabs, saveSplits } from "../src/worker/splits";
 import { syncGmail } from "../src/worker/sync";
 import { request, signedInApp } from "./api";
@@ -227,6 +228,16 @@ describe("trips to the database", () => {
     expect(plans[0]).toContain("threads_starred");
     for (const p of plans.slice(1)) expect(p).toContain("threads_recent");
     for (const p of plans) expect(p).not.toContain("TEMP B-TREE");
+  });
+
+  it("looks for mail to sort without going through the labels for every thread", async () => {
+    const seen: string[] = [];
+    const watching: Db = { ...db, prepare: (sql) => (seen.push(sql), db.prepare(sql)) };
+    await runSorter(watching, new DemoProvider(db), null, { settings: { ...(await getSorterSettings(db)), enabled: true } });
+    const query = seen.find((sql) => sql.includes("sorted_at IS NULL"))!;
+    const plan = (await db.prepare(`EXPLAIN QUERY PLAN ${query}`).all<{ detail: string }>()).results.map((r) => r.detail).join("; ");
+    expect(plan).toContain("threads_unsorted");
+    expect(plan).not.toContain("CORRELATED");
   });
 });
 
