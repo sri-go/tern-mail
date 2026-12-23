@@ -58,7 +58,7 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     if screen == "conversation" || screen == "offline" { ui.selectedThread = "demo-project" }
     if screen == "invite" { ui.selectedThread = "demo-recruiter" }
     if screen == "draft" { ui.selectedThread = "demo-dinner" }
-    if screen == "write" { ui.writeReply("demo-dinner", model: model) }
+    if screen == "write" { ui.writeReply("demo-project", model: model) }
     if screen == "compose" { debugCompose(model) { ui.compose = $0 } }
     if screen == "popout" {
         debugCompose(model) {
