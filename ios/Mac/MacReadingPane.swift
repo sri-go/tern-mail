@@ -39,7 +39,7 @@ private struct MacOpenThread: View {
     @State private var shown: Shown?
     @State private var scrolled = Scrolled()
     /// How long the next email may take before its pane shows without it.
-    private static let patience = Duration.milliseconds(400)
+    private static let patience = Duration.milliseconds(600)
 
     var body: some View {
         if let id = ui.selectedThread {
