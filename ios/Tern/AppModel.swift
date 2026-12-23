@@ -819,7 +819,8 @@ final class AppModel {
         default:
             // A split is part of the inbox: a thread leaves it when it leaves the inbox.
             if mailbox.hasPrefix("split:") { return t.inInbox && t.snoozedUntil == nil }
-            if mailbox.hasPrefix("label:") { return t.labels.contains(String(mailbox.dropFirst(6))) }
+            // So is a label's list, which holds the inbox's mail with that label.
+            if mailbox.hasPrefix("label:") { return t.inInbox && t.snoozedUntil == nil && t.labels.contains(String(mailbox.dropFirst(6))) }
             return true
         }
     }
