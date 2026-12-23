@@ -14,6 +14,8 @@ private enum Setting: String, CaseIterable, Identifiable {
     case noise = "Archive the noise"
     case splits = "Splits"
     case signature = "Signature"
+    case draftAhead = "Draft replies ahead of time"
+    case writeWith = "Write with"
     case undoSend = "Undo send"
     case readStatus = "Read status"
     case agentAddress = "Address"
@@ -25,7 +27,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         switch self {
         case .account, .appleCalendar, .server, .signOut: .account
         case .sorting, .sortWith, .lessons, .noise, .splits: .inbox
-        case .signature, .undoSend, .readStatus: .writing
+        case .signature, .draftAhead, .writeWith, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
         }
     }
@@ -43,6 +45,8 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .noise: "newsletters notifications promos skip inbox"
         case .splits: "tabs split inbox labels"
         case .signature: "name footer sign off formatting"
+        case .draftAhead: "ai write written answer automatic voice style learn"
+        case .writeWith: "ai model claude anthropic openai gpt replies drafts voice"
         case .undoSend: "delay cancel unsend seconds sent mail"
         case .readStatus: "receipts opened tracking pixel seen sent mail"
         case .agentAddress: "mcp endpoint url connect claude"
@@ -433,6 +437,21 @@ private struct WritingPage: View {
                     .padding(.bottom, 14)
             }
             .found(.signature)
+        }
+        if let replies = model.replies {
+            SettingsCard {
+                SettingsRow(.draftAhead, RepliesStatus.aheadNote + (model.sorter?.enabled == false ? " Needs Sort new mail, which is off." : ""),
+                            problem: replies.ahead ? replies.lastError : nil) {
+                    Toggle("Draft replies ahead of time", isOn: Binding(
+                        get: { replies.ahead },
+                        set: { value in Task { await model.setReplies(ahead: value) } }
+                    ))
+                }
+                SettingsRow(.writeWith, replies.modelNote) {
+                    ReplyModelPicker()
+                        .fixedSize()
+                }
+            }
         }
         SettingsCard {
             SettingsRow(.undoSend, "How long Tern holds a message after you press Send, so you can take it back.") {

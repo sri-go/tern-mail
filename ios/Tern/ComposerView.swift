@@ -26,6 +26,7 @@ struct ComposerView: View {
                     }
                 }
                 Section {
+                    WriteForMe(writer: writer)
                     RichTextEditor(content: $writer.fields.content, control: control, minHeight: 220)
                     SignaturePreview(writer: writer)
                     KeptHereNote(writer: writer)
@@ -92,7 +93,7 @@ struct ComposerView: View {
             }
             .onAppear {
                 // Straight to what's next to fill in: the words of a reply. Otherwise `To` takes the cursor.
-                if isReply && writer.fields.body.isEmpty { control.focus() }
+                if isReply && writer.fields.body.isEmpty && !writer.drafting { control.focus() }
             }
         }
         .interactiveDismissDisabled(writer.sending)

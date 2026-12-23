@@ -41,7 +41,7 @@ export interface Ctx {
   provider: MailProvider;
   actor: Actor;
   reason?: string;
-  /** Set only by Tern's own sorter, never from what an agent sends: Review leaves its labels out. */
+  /** Set only by Tern itself, its sorter and reply writer, never from what an agent sends: Review leaves out what is only its housekeeping. */
   sorter?: true;
   /** The Worker's public address. Sent mail carries a read-status pixel only when this is set. */
   origin?: string;
@@ -226,10 +226,11 @@ export const listActions = (db: Db, opts: { limit?: number; actor?: Actor } = {}
 
 /**
  * What agents did, for the person to look over in Review: not the labels the sorter puts on, which
- * are only filing. Those stay in the log, and mail it archives does show.
+ * are only filing, nor the replies Tern drafts, which wait in Review themselves. Those stay in the
+ * log, and mail the sorter archives does show.
  */
 export function actionsToReview(db: Db, limit?: number): Ask<ActionRecord[]> {
-  return actionsBy(db, { limit, actor: "agent", and: "NOT (a.by_sorter = 1 AND a.kind = 'label')" });
+  return actionsBy(db, { limit, actor: "agent", and: "NOT (a.by_sorter = 1 AND a.kind IN ('label', 'draft', 'discard_draft'))" });
 }
 
 export function actionsBy(db: Db, opts: { limit?: number; actor?: Actor; and?: string } = {}): Ask<ActionRecord[]> {
@@ -627,12 +628,25 @@ function requireUploaded(draft: Draft) {
   if (partial) throw new MailboxError(`"${partial.filename}" didn't finish uploading. Remove it or attach it again, then send.`);
 }
 
+/** Blanks in a text, such as [day]. */
+const blanksIn = (text: string) => text.match(/\[[^[\]\n]{1,80}\]/g) ?? [];
+
+/** A reply Tern wrote can have blanks for what only the person knows. It mustn't go out with one still in it. */
+async function requireFilledIn(db: Db, draft: Draft) {
+  const blanks = draft.threadId ? blanksIn(draft.body) : [];
+  if (!blanks.length) return;
+  const { results } = await db.prepare("SELECT body FROM replies WHERE thread_id = ?").bind(draft.threadId).all<{ body: string }>();
+  const left = blanks.find((b) => results.some((r) => r.body.includes(b)));
+  if (left) throw new MailboxError(`There's still a blank to fill in: ${left}`);
+}
+
 async function requireSendable(db: Db, id: number): Promise<Draft> {
   const draft = await getDraft(db, id);
   if (!draft) throw new MailboxError(`No draft with id ${id}`, 404);
   if (draft.status !== "pending") throw new MailboxError("That draft was already sent or discarded.");
   if (!hasRecipient(draft)) throw new MailboxError("The draft has no valid recipient.");
   requireUploaded(draft);
+  await requireFilledIn(db, draft);
   return draft;
 }
 

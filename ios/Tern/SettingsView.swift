@@ -63,6 +63,28 @@ struct SettingsView: View {
                     }
                 }
 
+                if let replies = model.replies {
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { replies.ahead },
+                            set: { on in Task { await model.setReplies(ahead: on) } }
+                        )) {
+                            Text("Draft replies ahead of time")
+                            if replies.ahead, model.sorter?.enabled == false { Text("Needs Sort new mail, which is off.") }
+                        }
+                        ReplyModelPicker()
+                        if replies.ahead, let problem = replies.lastError {
+                            Text(problem)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    } header: {
+                        Text("Replies")
+                    } footer: {
+                        Text("\(RepliesStatus.aheadNote) \(replies.modelNote)")
+                    }
+                }
+
                 Section {
                     NavigationLink {
                         SplitsEditor()

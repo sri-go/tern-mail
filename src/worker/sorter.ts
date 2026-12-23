@@ -1,6 +1,6 @@
 import type { AiProviderId, Message, SortCategory, SorterStatus, ThreadSummary } from "../shared/types";
 import type { AiModel, AiProvider } from "./ai";
-import { AiError, chosenAi, PROVIDERS } from "./ai";
+import { aiChoices, chosenAi, describeError, PROVIDERS } from "./ai";
 import { CATEGORIES, CATEGORY_LABEL, gmailTab } from "./categories";
 import type { Db } from "./db";
 import { ask, askOne, getSetting, listLabels, rowToMessage, setSetting, settingsFor, storing, threadRow } from "./db";
@@ -21,7 +21,7 @@ import type { MailProvider } from "./provider";
  * themselves where they put it. A thread the person has answered loses Needs reply, wherever they answered from.
  * Every change it makes is an agent action in the log, with a reason and an undo. Review shows the
  * mail it archives, but not its labels: those are filing, not something to look over.
- * It never drafts, sends or deletes anything.
+ * It never drafts (that's replies.ts), sends or deletes anything.
  */
 
 /** Mail that can leave the inbox when "Archive the noise" is on. Needs reply never does. */
@@ -152,13 +152,7 @@ export async function sorterStatus(env: Env, db: Db): Promise<SorterStatus> {
     claude: ai,
     provider: provider.id,
     model: model.id,
-    providers: PROVIDERS.map((p) => ({
-      id: p.id,
-      name: p.name,
-      secret: p.secret,
-      ready: Boolean(env[p.secret]),
-      models: p.models.map(({ id, name }) => ({ id, name })),
-    })),
+    providers: aiChoices(env),
     lastRunAt: Number(stored[LAST_RUN_KEY]) || null,
     lastError: stored[ERROR_KEY] || null,
     lessons: lessons.map(({ gmailTab: _, ...l }) => l),
@@ -347,7 +341,7 @@ export async function runSorter(
   return stoppedBy ? { sorted, stoppedBy } : { sorted };
 }
 
-interface Conversation {
+export interface Conversation {
   thread: ThreadSummary | null;
   /** The newest message. */
   latest: Message | null;
@@ -357,8 +351,8 @@ interface Conversation {
   answered: boolean;
 }
 
-/** Reads a thread to sort it. Drafts don't count, nor does passing the email on to someone else as an answer. */
-async function readConversation(db: Db, threadId: string): Promise<Conversation> {
+/** Reads a thread to sort or answer it. Drafts don't count, nor does passing the email on to someone else as an answer. */
+export async function readConversation(db: Db, threadId: string): Promise<Conversation> {
   const [thread, rows, latest] = await ask(
     db,
     threadRow(db, threadId),
@@ -401,13 +395,4 @@ async function file(db: Db, provider: MailProvider, threadId: string, verdict: V
   // An earlier message in the thread may still be waiting for an answer.
   const needsReply = (await listLabels(db)).find((l) => l.name === CATEGORY_LABEL.needs_reply);
   if (!thread.starred && !(needsReply && thread.labels.includes(needsReply.id))) await mailbox.archive(ctx, threadId);
-}
-
-export function describeError(err: unknown, who: string): string {
-  if (!(err instanceof AiError) || err.status === null) return `Tern couldn't reach ${who}.`;
-  if (err.outOfCredit || err.status === 402) return `${who} says the API account is out of credit or over its spending limit.`;
-  if (err.status === 401) return `${who} didn't accept the API key.`;
-  if (err.status === 403 || err.status === 404) return "That API key can't use the sorting model.";
-  if (err.status === 429) return `${who} asked Tern to slow down. Sorting picks up again in a few minutes.`;
-  return `${who} returned an error (${err.status}).`;
 }

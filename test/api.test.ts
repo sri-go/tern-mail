@@ -37,6 +37,7 @@ describe("the apps' API", () => {
     expect(sent.map((t) => [t.id, t.sentTo])).toEqual([
       ["demo-project", []],
       ["demo-sent", ["Sam Lee", "nora@example.net"]],
+      ["demo-lunch", []],
     ]);
 
     // The same from every way the apps get a thread, or its row would change under them.

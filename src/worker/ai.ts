@@ -1,4 +1,4 @@
-import type { AiProviderId } from "../shared/types";
+import type { AiChoice, AiProviderId } from "../shared/types";
 import type { Env } from "./env";
 
 /**
@@ -15,6 +15,8 @@ export interface AiQuestion {
   content: string;
   /** The JSON the answer must be: every property required, no others allowed. */
   schema: { type: "object"; properties: Record<string, unknown>; required: readonly string[]; additionalProperties: false };
+  /** The most it may think and answer in, when a short answer's room isn't enough. */
+  maxTokens?: number;
 }
 
 export interface AiModel {
@@ -29,8 +31,10 @@ export interface AiProvider {
   name: string;
   /** The Worker secret that holds its API key. */
   secret: "ANTHROPIC_API_KEY" | "OPENAI_API_KEY";
-  /** The first one is used until the person picks another. */
+  /** The first one sorts until the person picks another. */
   models: [AiModel, ...AiModel[]];
+  /** The one that writes replies until they pick another: writing takes more than sorting does. */
+  writer: string;
   /** The answer as JSON text, or null when the model declined to give one. Throws AiError. */
   ask(apiKey: string, question: AiQuestion): Promise<string | null>;
 }
@@ -49,7 +53,7 @@ export class AiError extends Error {
 /** Room for a model's thinking as well as its short answer. */
 const MAX_OUTPUT_TOKENS = 4000;
 
-/** Posts a question and returns the answer. One that fails is asked again on the sorter's next run, so not here. */
+/** Posts a question and returns the answer. One that fails is asked again on the next run, or by the person, so not here. */
 async function post(url: string, headers: Record<string, string>, body: unknown): Promise<Response> {
   try {
     return await fetch(url, {
@@ -81,7 +85,7 @@ async function askClaude(apiKey: string, q: AiQuestion): Promise<string | null> 
     },
     {
       model: q.model.id,
-      max_tokens: MAX_OUTPUT_TOKENS,
+      max_tokens: q.maxTokens ?? MAX_OUTPUT_TOKENS,
       system: q.instructions,
       messages: [{ role: "user", content: q.content }],
       output_config: { effort: "low", format: { type: "json_schema", schema: q.schema } },
@@ -113,7 +117,7 @@ async function askOpenAi(apiKey: string, q: AiQuestion): Promise<string | null> 
       model: q.model.id,
       instructions: q.instructions,
       input: [{ role: "user", content: q.content }],
-      max_output_tokens: MAX_OUTPUT_TOKENS,
+      max_output_tokens: q.maxTokens ?? MAX_OUTPUT_TOKENS,
       reasoning: { effort: "low" },
       text: { format: { type: "json_schema", name: "answer", strict: true, schema: q.schema } },
       // OpenAI otherwise keeps each response, email and all, for its API to look up again.
@@ -145,6 +149,7 @@ export const PROVIDERS: [AiProvider, ...AiProvider[]] = [
       { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", fallback: true },
       { id: "claude-opus-5-6", name: "Claude Opus 5.6", fallback: true },
     ],
+    writer: "claude-sonnet-5-6",
     ask: askClaude,
   },
   {
@@ -156,6 +161,7 @@ export const PROVIDERS: [AiProvider, ...AiProvider[]] = [
       { id: "gpt-6.1-terra", name: "GPT-6.1 Terra" },
       { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
     ],
+    writer: "gpt-6.1-terra",
     ask: askOpenAi,
   },
 ];
@@ -168,4 +174,18 @@ export function chosenAi(env: Env, choice: { provider?: string; model?: string }
   const provider = PROVIDERS.find((p) => p.id === choice.provider) ?? PROVIDERS.find((p) => env[p.secret]) ?? PROVIDERS[0];
   const model = provider.models.find((m) => m.id === choice.model) ?? provider.models[0];
   return { provider, model, apiKey: env[provider.secret] || null };
+}
+
+/** The companies and models as the apps list them. */
+export const aiChoices = (env: Env): AiChoice[] =>
+  PROVIDERS.map((p) => ({ id: p.id, name: p.name, secret: p.secret, ready: Boolean(env[p.secret]), models: p.models.map(({ id, name }) => ({ id, name })) }));
+
+/** Why a company gave no answer, for the person to read. `doing` is what it was asked for. */
+export function describeError(err: unknown, who: string, doing: "sorting" | "writing" = "sorting"): string {
+  if (!(err instanceof AiError) || err.status === null) return `Tern couldn't reach ${who}.`;
+  if (err.outOfCredit || err.status === 402) return `${who} says the API account is out of credit or over its spending limit.`;
+  if (err.status === 401) return `${who} didn't accept the API key.`;
+  if (err.status === 403 || err.status === 404) return `That API key can't use the ${doing} model.`;
+  if (err.status === 429) return `${who} asked Tern to slow down. ${doing === "sorting" ? "Sorting picks up again" : "Try again"} in a few minutes.`;
+  return `${who} returned an error (${err.status}).`;
 }

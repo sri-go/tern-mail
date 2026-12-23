@@ -95,6 +95,15 @@ jobs:
           shoot calendars "-startTab calendars -appleCalendar YES"
           shoot invite "-startTab invite"
           shoot pictures "-startTab pictures"
+          shoot write "-startTab write"
+          # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
+          source .github/demo-token.sh
+          setting() {
+            curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d "$2" | head -c 300; echo
+          }
+          setting sorter '{"enabled":true}'
+          setting replies '{"ahead":true}'
+          shoot draft "-startTab draft"
           xcrun simctl ui "$UDID" appearance dark
           shoot inbox-dark ""
           # The same without a connection: load the mail, stop the server, and work.

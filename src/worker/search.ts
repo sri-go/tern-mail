@@ -30,13 +30,7 @@ export async function searchMail(env: Env, db: Db, query: string, limit: number,
   let remote: ThreadSummary[];
   try {
     const ids = ((await listing).threads ?? []).map((t) => t.id);
-    const stored = await getThreadRows(db, ids);
-    const known = new Set(stored.map((t) => t.id));
-    const missing = ids.filter((id) => !known.has(id)).slice(0, GMAIL_FETCH_PER_SEARCH);
-    for (let i = 0; i < missing.length; i += 5) {
-      await Promise.all(missing.slice(i, i + 5).map((id) => refreshThread(client, db, id)));
-    }
-    remote = [...stored, ...(await getThreadRows(db, missing))];
+    remote = await bringIn(client, db, ids, GMAIL_FETCH_PER_SEARCH);
   } catch (err) {
     console.warn("Gmail search failed; showing local results", err);
     return local;
@@ -44,4 +38,15 @@ export async function searchMail(env: Env, db: Db, query: string, limit: number,
 
   const byId = new Map([...local, ...remote].map((t) => [t.id, t]));
   return [...byId.values()].sort((a, b) => b.lastMessageAt - a.lastMessageAt).slice(0, limit);
+}
+
+/** The threads with these ids that Tern has, after fetching up to `max` that it lacks. */
+export async function bringIn(gmail: GmailClient, db: Db, ids: string[], max: number): Promise<ThreadSummary[]> {
+  const stored = await getThreadRows(db, ids);
+  const known = new Set(stored.map((t) => t.id));
+  const missing = ids.filter((id) => !known.has(id)).slice(0, max);
+  for (let i = 0; i < missing.length; i += 5) {
+    await Promise.all(missing.slice(i, i + 5).map((id) => refreshThread(gmail, db, id)));
+  }
+  return [...stored, ...(await getThreadRows(db, missing))];
 }

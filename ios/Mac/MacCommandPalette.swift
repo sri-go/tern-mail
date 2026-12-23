@@ -264,6 +264,9 @@ struct MacCommandPalette: View {
                 MacCommand(id: "replyAll", group: "This thread", title: "Reply all", shortcut: "A", icon: "arrowshape.turn.up.left.2", keywords: ["respond all"]) {
                     ui.reply(t.id, all: true, model: model)
                 },
+                MacCommand(id: "writeReply", group: "This thread", title: "Write a reply for me", shortcut: "D", icon: "sparkles", keywords: ["ai", "draft", "respond"]) {
+                    ui.writeReply(t.id, model: model)
+                },
                 MacCommand(id: "forward", group: "This thread", title: "Forward", shortcut: "F", icon: "arrowshape.turn.up.right", keywords: ["fwd", "pass on"]) {
                     ui.forward(t.id, model: model)
                 },
