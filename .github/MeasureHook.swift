@@ -37,3 +37,11 @@ import SwiftUI
     let again = await open(Array(ids[2..<62].reversed()))
     mark("opened", "first \(line(first)); again \(line(again))")
 }
+
+@MainActor func measureState(_ model: AppModel) async {
+    NSApp.activate()
+    for i in 0..<6 {
+        mark("state\(i)", "signedIn \(model.signedIn) token \(UserDefaults.standard.string(forKey: "debugToken")?.count ?? -1) threads \(model.threads.count) offline \(Connection.shared.offline) windows \(NSApp.windows.filter(\.isVisible).count) problem \(model.loadProblem ?? "")")
+        try? await Task.sleep(for: .seconds(1.5))
+    }
+}

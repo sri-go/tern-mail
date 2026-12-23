@@ -269,7 +269,8 @@ final class AppModel {
         if account != home.account { account = home.account }
         if splits != home.splits { splits = home.splits }
         if sections != home.sections { sections = home.sections }
-        lists.merge(home.lists) { _, new in new }
+        // Without those of splits that are gone.
+        lists = lists.filter { !$0.key.hasPrefix("split:") }.merging(home.lists) { _, new in new }
         let box = listMailbox
         // The first list just appears; after that, new mail slides in.
         if let list = home.lists[box] { setThreads(shown(list, in: box), animation: threads.isEmpty ? nil : Motion.move) }
@@ -322,7 +323,8 @@ final class AppModel {
     /// One check, also run when the app comes back to the front.
     func reloadIfChanged() async {
         guard signedIn, let changed = try? await api.changes(), signedIn else { return }
-        let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? false
+        // The first time there's nothing to compare with, and mail may have come since the lists loaded.
+        let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? (homeShown > 0)
         seenChange = changed
         if var now = account, now.lastSyncAt != changed.lastSyncAt || now.lastSyncError != changed.lastSyncError {
             now.lastSyncAt = changed.lastSyncAt
@@ -562,8 +564,8 @@ final class AppModel {
     /// Keeps the week on screen current for as long as it's showing.
     func followCalendar() async {
         while !Task.isCancelled, signedIn {
-            await refreshCalendar()
-            try? await Task.sleep(for: .seconds(120))
+            if Self.inView { await refreshCalendar() }
+            try? await Task.sleep(for: .seconds(120), tolerance: .seconds(20))
         }
     }
 

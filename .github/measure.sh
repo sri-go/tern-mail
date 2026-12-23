@@ -20,9 +20,9 @@ use() { # cpu seconds of the app and of WebKit's page processes, memory in MB, p
 start() { "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -measureTo "$OUT" "$@" > "$OUT/app.log" 2>&1 & PID=$!; }
 until_file() { for i in $(seq 1 $2); do [ -f "$OUT/$1" ] && return; sleep 0.5; done; echo "no $1"; }
 
-start; sleep 35; use "first launch, copying the mail, 35 s"; kill $PID; sleep 2
-start; sleep 10; use "second launch, 10 s"; kill $PID; sleep 2
-start -measureSteps YES; until_file ready 80; use "before opening emails"
+start; sleep 25; use "first launch, copying the mail, 35 s"; kill $PID; sleep 2; head -c 400 "$OUT"/state*; tail -5 "$OUT/app.log"; rm -f "$OUT"/state*; curl -s -o /dev/null -w "changes %{http_code}\n" http://localhost:8787/api/changes -H "authorization: Bearer $TOKEN" -H "x-tern: 1"; echo "token ${#TOKEN}"
+start; sleep 10; use "second launch, 10 s"; kill $PID; sleep 2; head -c 400 "$OUT"/state*; tail -5 "$OUT/app.log"; rm -f "$OUT"/state*; curl -s -o /dev/null -w "changes %{http_code}\n" http://localhost:8787/api/changes -H "authorization: Bearer $TOKEN" -H "x-tern: 1"; echo "token ${#TOKEN}"
+start -measureSteps YES; until_file ready 80; use "before opening emails"; head -c 400 "$OUT"/state*; tail -5 "$OUT/app.log"
 until_file shown 200; sleep 1; screencapture -x "$OUT/shown.png"
 until_file opened 200; use "after opening 60 emails twice"; echo "RESULT $NAME | open to painted | $(cat "$OUT/opened")"; screencapture -x "$OUT/opened.png"
 sleep 45; use "then 45 s idle"; kill $PID
