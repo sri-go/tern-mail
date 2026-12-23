@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The bar along the bottom: a faint dot for each list, and for Review when it has something in it, until
-/// you touch there. Slide a finger along the bottom and the dots open into icons under it, while the mail
-/// turns page by page; or tap for the icons, and again to choose one. It folds back into dots by itself.
+/// you touch there. The dot of a list in the inbox lights up while it has unread mail. Slide a finger along
+/// the bottom and the dots open into icons under it, while the mail turns page by page; or tap for the
+/// icons, and again to choose one. It folds back into dots by itself.
 /// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
     static let review = "tern:review"
@@ -46,12 +47,22 @@ struct SectionBar: View {
         let icon: String
         /// Only for the lists you clear.
         var count = 0
+        var unread = 0
+        /// Lit when something there is new to you: unread mail, or a draft waiting in Review.
+        var light: Color?
     }
 
     private var items: [Item] {
         let waiting = model.pendingCount
-        return model.barPlaces.map { Item(id: $0.id, name: $0.name, icon: $0.icon, count: $0.inInbox ? $0.count : 0) }
-            + (showsReview ? [Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting)] : [])
+        var items = model.barPlaces.map { place -> Item in
+            // Starred and Snoozed hold mail you've dealt with, so they stay plain.
+            guard place.inInbox else { return Item(id: place.id, name: place.name, icon: place.icon) }
+            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread > 0 ? .accentColor : nil)
+        }
+        if showsReview {
+            items.append(Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting, light: waiting > 0 ? .orange : nil))
+        }
+        return items
     }
 
     /// While you're on it Review stays, even if you've just cleared it.
@@ -107,7 +118,7 @@ struct SectionBar: View {
         .sensoryFeedback(.selection, trigger: chosen)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Section")
-        .accessibilityValue(items.first { $0.id == chosen }.map(Self.title) ?? "")
+        .accessibilityValue(items.first { $0.id == chosen }.map { Self.title($0) + ($0.unread > 0 ? ", \($0.unread.formatted()) unread" : "") } ?? "")
         .accessibilityAdjustableAction { step in
             guard let i = items.firstIndex(where: { $0.id == chosen }) else { return }
             let next = step == .increment ? i + 1 : i - 1
@@ -137,19 +148,25 @@ struct SectionBar: View {
     /// A dot, and the icon it opens into.
     private func mark(_ item: Item, under: Bool) -> some View {
         let on = item.id == chosen
-        // A draft is waiting for you, which nothing else on the inbox says.
-        let waiting = item.id == Self.review && item.count > 0
+        let lit = item.light != nil
         // Both are drawn at the icon's largest size and scaled down, so it's sharp at every size.
         return ZStack {
-            Circle()
-                .fill(on ? Color.accentColor : waiting ? .orange : .secondary)
-                .frame(width: on || waiting ? 30 : 24)
-                .opacity(out ? 0 : on || waiting ? 1 : 0.45)
+            // The list you're on is the long one, since color says what's new.
+            Capsule()
+                .fill(item.light ?? .secondary)
+                .frame(width: on ? 60 : lit ? 30 : 24, height: on || lit ? 30 : 24)
+                .opacity(out ? 0 : lit ? 1 : on ? 0.8 : 0.45)
+            RoundedRectangle(cornerRadius: 13)
+                .fill((item.light ?? .primary).opacity(0.14))
+                .frame(width: 48, height: 48)
+                .opacity(out && on && !sliding ? 1 : 0)
             Image(systemName: item.icon)
                 .font(.system(size: Row.largest, weight: .medium))
-                .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .foregroundStyle(item.light.map { AnyShapeStyle($0) } ?? (on || under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
                 .opacity(out ? 1 : 0)
         }
+        .animation(Motion.quick, value: on)
+        .animation(Motion.quick, value: lit)
     }
 
     private func name(_ item: Item) -> some View {
@@ -241,7 +258,7 @@ private struct Row {
     static let height: CGFloat = 54
     static let largest: CGFloat = 34
     /// From one icon to the next while hidden, as dots.
-    private static let folded: CGFloat = 13
+    private static let folded: CGFloat = 14
     /// How far the icons beside the finger move apart.
     private static let push: CGFloat = 14
 

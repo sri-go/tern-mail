@@ -240,6 +240,8 @@ export interface Section {
   id: Mailbox;
   name: string;
   count: number;
+  /** How many of those are unread. */
+  unread: number;
 }
 
 /** One event from Google Calendar, read when an app shows its week. Tern doesn't store any. */

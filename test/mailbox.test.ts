@@ -146,6 +146,12 @@ describe("sections", () => {
     expect(sections.map((s) => s.name)).toEqual(["Inbox", "Starred", "Travel", "Receipts"]);
     expect(sections[0]!.count).toBe(12);
     expect(sections.find((s) => s.name === "Travel")!.count).toBe(1);
+    const unread = async () => (await listSections(db)).map((s) => [s.name, s.unread]);
+    const before = Object.fromEntries(await unread());
+    expect(before.Inbox).toBe((await listThreads(db, { mailbox: "inbox" })).filter((t) => t.unread).length);
+    expect(before.Travel).toBe(0);
+    await mailbox.markRead(human(), "demo-flight", false);
+    expect(Object.fromEntries(await unread())).toEqual({ ...before, Inbox: Number(before.Inbox) + 1, Travel: 1 });
     const travel = await listThreads(db, { mailbox: "label:Label_travel" });
     expect(travel.map((t) => t.id)).toEqual(["demo-flight"]);
     await mailbox.snooze(agent(), "demo-dinner", Date.now() + 60_000);
@@ -160,7 +166,7 @@ describe("sections", () => {
     const { actionId } = await mailbox.archive(human(), "demo-flight");
     expect(await inTravel()).toEqual([]);
     // Still listed, so the apps know its name; it keeps its label too.
-    expect(await travel()).toEqual({ id: "label:Label_travel", name: "Travel", count: 0 });
+    expect(await travel()).toEqual({ id: "label:Label_travel", name: "Travel", count: 0, unread: 0 });
     expect((await getThreadRow(db, "demo-flight"))!.labels).toContain("Label_travel");
 
     await mailbox.undoAction(human(), actionId!);
