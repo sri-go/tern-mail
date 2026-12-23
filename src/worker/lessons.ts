@@ -62,7 +62,7 @@ export const forgettingLesson = (db: Db, threadId: string): Stmt => db.prepare("
 const SHARED = new Set(["gmail.com", "googlemail.com", "icloud.com", "me.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "aol.com", "proton.me", "protonmail.com"]);
 
 /** Whose mail it is: shop.com for deals@news.shop.com, and the whole address where many share a domain. */
-function owner(email: string): string {
+export function owner(email: string): string {
   const parts = email.slice(email.lastIndexOf("@") + 1).split(".");
   // shop.co.uk has three parts to its name.
   const name = parts.slice(parts.length > 2 && parts.at(-1)!.length === 2 && parts.at(-2)!.length <= 3 ? -3 : -2).join(".");
