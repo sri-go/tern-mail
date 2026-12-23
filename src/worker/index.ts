@@ -22,7 +22,7 @@ import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import type { SorterSettings } from "./sorter";
 import { classifierFor, parseSorterSettings, runSorter, SORTER_KEY, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
-import { listShownSplitTabs, saveSplits, SplitError } from "./splits";
+import { getSplits, listShownSplitTabs, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushEnabled, verifyPushToken, WATCH_KEY, watchEndsSoon } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
@@ -239,7 +239,7 @@ app.get("/api/calendar", async (c) => {
   return c.json(await readCalendar(c.env, db(c.env), from, to));
 });
 
-app.get("/api/sections", async (c) => c.json(await listSections(db(c.env))));
+app.get("/api/sections", async (c) => c.json(await listSections(db(c.env), (await getSplits(db(c.env))).length > 0)));
 
 app.get("/api/splits", async (c) => c.json(await listShownSplitTabs(db(c.env))));
 

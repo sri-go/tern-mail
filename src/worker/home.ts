@@ -64,7 +64,7 @@ const changesNow = (db: Db): Ask<Changes> => ({
 export const getChanges = (db: Db): Promise<Changes> => askOne(db, changesNow(db));
 
 const countsOf = (db: Db, labels: Label[], splits: Split[]): [Ask<Section[]>, Ask<SplitTab[]>] => [
-  sectionsFrom(db, labels),
+  sectionsFrom(db, labels, splits.length > 0),
   splits.length ? splitTabs(db, splits) : { stmt: db.prepare("SELECT 1"), read: () => [] },
 ];
 

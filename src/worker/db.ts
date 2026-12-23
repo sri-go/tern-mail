@@ -370,10 +370,13 @@ export function relabel(db: Db, threadId: string, add: string[], remove: string[
  * The sections a phone swipes between: Inbox and Starred, then up to four labels, those with mail
  * in the inbox before the rest, then Snoozed when anything is snoozed. A label counts its mail in
  * the inbox, which can be none: the apps still need its name.
+ *
+ * With `split`, the inbox is divided into tabs and every email in it already has one, so labels count
+ * nothing: the iPhone leaves an empty label out, and no email shows under both a tab and a label.
  */
-export const listSections = async (db: Db): Promise<Section[]> => askOne(db, sectionsFrom(db, await listLabels(db)));
+export const listSections = async (db: Db, split = false): Promise<Section[]> => askOne(db, sectionsFrom(db, await listLabels(db), split));
 
-export function sectionsFrom(db: Db, all: Label[]): Ask<Section[]> {
+export function sectionsFrom(db: Db, all: Label[], split = false): Ask<Section[]> {
   // Only the sorter's own labels: labels from other mail apps would crowd the sections.
   const sorted = new Set<string>(Object.values(CATEGORY_LABEL));
   const labels = all.filter((l) => l.type === "user" && sorted.has(l.name));
@@ -403,7 +406,7 @@ export function sectionsFrom(db: Db, all: Label[]): Ask<Section[]> {
         .slice(0, 4)
         // By all their mail, so they keep their places while you clear them.
         .sort((a, b) => b.all - a.all);
-      sections.push(...picked.map(({ id, name, count }) => ({ id, name, count })));
+      sections.push(...picked.map(({ id, name, count }) => ({ id, name, count: split ? 0 : count })));
       if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", count: count("snoozed") });
       return sections;
     },
