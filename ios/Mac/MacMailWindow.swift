@@ -175,7 +175,8 @@ struct MacSidebar: View {
                 }
             }
 
-            if !ui.sortedLabels.isEmpty {
+            // With splits, the tabs above the list already hold this mail. ⌘K still goes to a label.
+            if model.splits.isEmpty, !ui.sortedLabels.isEmpty {
                 Section("Sorted") {
                     ForEach(ui.sortedLabels) { label in
                         Label(label.name, systemImage: MailLabel.icon(for: label.name))

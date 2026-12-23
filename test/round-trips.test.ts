@@ -140,6 +140,20 @@ describe("trips to the database", () => {
     expect(await call("/api/counts")).toEqual({ changes: home.changes, sections: home.sections, splits: home.splits });
   });
 
+  it("counts an email in its tab only, not under its label too", async () => {
+    const { call, get, db } = await app();
+    const travel = async () => {
+      const home = (await (await get("/api/home")).json()) as Home;
+      return [home.sections.find((s) => s.name === "Travel"), home.splits.find((s) => s.name === "Travel")?.count];
+    };
+    // Still named, for the label on each email.
+    expect(await travel()).toEqual([{ id: "label:Label_travel", name: "Travel", count: 0 }, 1]);
+
+    await saveSplits(db, []);
+    expect(await travel()).toEqual([{ id: "label:Label_travel", name: "Travel", count: 1 }, undefined]);
+    expect(await call("/api/sections")).toContainEqual({ id: "label:Label_travel", name: "Travel", count: 1 });
+  });
+
   it("sends the window again only when something in it changed", async () => {
     const { call, get, db } = await app();
     const tag = (await get("/api/home")).headers.get("etag")!;
