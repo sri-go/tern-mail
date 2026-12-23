@@ -1,4 +1,4 @@
-import type { Db } from "./db";
+import type { AccountRow, Db } from "./db";
 import { getAccount } from "./db";
 import type { Env } from "./env";
 import type { GmailMessage } from "./mime";
@@ -64,6 +64,16 @@ export class GmailClient {
    * don't each read the account row; one refresh is shared by calls made at the same time. */
   private token?: { value: string; expiresAt: number };
   private refreshing?: Promise<string>;
+
+  /** Loads the access token now, for a call that is about to come. If that fails, the call says so. */
+  prepare() {
+    this.accessToken().catch(() => undefined);
+  }
+
+  /** Takes the token from an account row that was just read, which saves reading it again. */
+  use(account: AccountRow) {
+    if (account.access_token) this.token = { value: account.access_token, expiresAt: account.access_expires_at ?? 0 };
+  }
 
   private async accessToken(force = false): Promise<string> {
     if (!force && this.token && this.token.expiresAt > Date.now() + 60_000) return this.token.value;
@@ -151,8 +161,9 @@ export class GmailClient {
     return this.request<{ threads?: { id: string }[]; nextPageToken?: string }>(`/threads?${params}`);
   }
 
-  getThread(id: string) {
-    return this.request<GmailThread>(`/threads/${encodeURIComponent(id)}?format=full`);
+  /** `minimal` leaves out the emails themselves: each comes with its id and its labels. */
+  getThread(id: string, format: "full" | "minimal" = "full") {
+    return this.request<GmailThread>(`/threads/${encodeURIComponent(id)}?format=${format}`);
   }
 
   listHistory(startHistoryId: string, pageToken?: string) {

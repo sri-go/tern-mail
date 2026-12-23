@@ -1,15 +1,21 @@
-import type { ActionKind, ActionRecord, Actor, CalendarResponse, Draft, DraftAttachment, Label } from "../shared/types";
+import type { ActionKind, ActionRecord, Actor, CalendarResponse, Draft, DraftAttachment, Label, Message, ThreadSummary } from "../shared/types";
 import { AnswerError } from "./calendar";
-import type { Db } from "./db";
+import type { Ask, Db, Stmt } from "./db";
 import {
-  applyLabelsLocally,
+  accountRow,
+  allLabels,
+  ask,
+  askOne,
   getAccount,
-  getMessages,
   getThreadRow,
-  listLabels,
+  messageHeads,
+  relabel,
   rowToAction,
   rowToDraft,
+  rowToMessage,
+  rowToThread,
   SNOOZE_LABEL_NAME,
+  threadRow,
 } from "./db";
 import { GmailError } from "./gmail";
 import type { OutgoingAttachment } from "./mime";
@@ -49,112 +55,113 @@ type UndoSpec =
 
 const PROTECTED_LABELS = new Set(["TRASH", "SPAM", "SENT", "DRAFT", "CHAT"]);
 
-async function record(
-  ctx: Ctx,
-  kind: ActionKind,
-  threadId: string | null,
-  params: Record<string, unknown>,
-  undo: UndoSpec | null,
-): Promise<number> {
-  const res = await ctx.db
+function logEntry(ctx: Ctx, kind: ActionKind, threadId: string | null, params: Record<string, unknown>, undo: UndoSpec | null): Stmt {
+  return ctx.db
     .prepare("INSERT INTO actions (created_at, actor, kind, thread_id, params, reason, undo) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(Date.now(), ctx.actor, kind, threadId, JSON.stringify(params), (ctx.reason ?? "").slice(0, 500), undo ? JSON.stringify(undo) : null)
-    .run();
+    .bind(Date.now(), ctx.actor, kind, threadId, JSON.stringify(params), (ctx.reason ?? "").slice(0, 500), undo ? JSON.stringify(undo) : null);
+}
+
+async function record(ctx: Ctx, kind: ActionKind, threadId: string | null, params: Record<string, unknown>, undo: UndoSpec | null): Promise<number> {
+  const res = await logEntry(ctx, kind, threadId, params, undo).run();
   return Number(res.meta.last_row_id ?? 0);
 }
 
-async function requireThread(db: Db, threadId: string) {
-  const thread = await getThreadRow(db, threadId);
+function found(thread: ThreadSummary | null, threadId: string): ThreadSummary {
   if (!thread) throw new MailboxError(`No thread with id ${threadId}`, 404);
   return thread;
 }
+
+const requireThread = async (db: Db, threadId: string) => found(await getThreadRow(db, threadId), threadId);
 
 export interface ChangeResult {
   actionId: number | null;
   changed: boolean;
 }
 
-/** Adds and removes label ids, logging only what actually changed. */
+/** What a change did, and the thread as it is now. */
+export interface ThreadChange extends ChangeResult {
+  thread: ThreadSummary;
+}
+
+/**
+ * Adds and removes label ids on a thread, as it was just read, logging only what actually changed.
+ * Gmail hears first. Then the thread and the log change together, so neither can be without the other.
+ */
 async function changeLabels(
   ctx: Ctx,
   kind: ActionKind,
-  threadId: string,
+  thread: ThreadSummary,
   add: string[],
   remove: string[],
   params: Record<string, unknown> = {},
-  snooze?: { before: number | null; after: number | null },
-): Promise<ChangeResult> {
-  const thread = await requireThread(ctx.db, threadId);
+  snoozeUntil?: number | null,
+): Promise<ThreadChange> {
   const toAdd = add.filter((l) => !thread.labels.includes(l));
   const toRemove = remove.filter((l) => thread.labels.includes(l));
-  const snoozeChanged = snooze !== undefined && snooze.before !== snooze.after;
-  if (!toAdd.length && !toRemove.length && !snoozeChanged) return { actionId: null, changed: false };
-  if (toAdd.length || toRemove.length) {
-    await ctx.provider.modifyThread(threadId, toAdd, toRemove);
-    await applyLabelsLocally(ctx.db, threadId, toAdd, toRemove);
-  }
-  if (snooze !== undefined) {
-    await ctx.db.prepare("UPDATE threads SET snoozed_until = ? WHERE id = ?").bind(snooze.after, threadId).run();
-  }
+  const labelsChange = toAdd.length > 0 || toRemove.length > 0;
+  if (!labelsChange && (snoozeUntil === undefined || snoozeUntil === thread.snoozedUntil)) return { actionId: null, changed: false, thread };
+  if (labelsChange) await ctx.provider.modifyThread(thread.id, toAdd, toRemove);
   const undo: UndoSpec = { type: "labels", add: toRemove, remove: toAdd };
-  if (snooze !== undefined) undo.snoozedUntil = snooze.before;
-  const actionId = await record(ctx, kind, threadId, params, undo);
-  return { actionId, changed: true };
+  if (snoozeUntil !== undefined) undo.snoozedUntil = thread.snoozedUntil;
+  const change = relabel(ctx.db, thread.id, toAdd, toRemove, snoozeUntil);
+  const [row, entry] = await ctx.db.batch([change.stmt, logEntry(ctx, kind, thread.id, params, undo)]);
+  return { actionId: Number(entry!.meta.last_row_id ?? 0), changed: true, thread: change.read(row!.results) ?? thread };
 }
 
-export const archive = (ctx: Ctx, threadId: string) => changeLabels(ctx, "archive", threadId, [], ["INBOX"]);
-export const unarchive = (ctx: Ctx, threadId: string) => changeLabels(ctx, "unarchive", threadId, ["INBOX"], []);
+/** Reads the thread while the connection to Gmail gets ready, then changes its labels. */
+async function change(ctx: Ctx, kind: ActionKind, threadId: string, add: string[], remove: string[]): Promise<ThreadChange> {
+  ctx.provider.prepare();
+  return changeLabels(ctx, kind, await requireThread(ctx.db, threadId), add, remove);
+}
+
+export const archive = (ctx: Ctx, threadId: string) => change(ctx, "archive", threadId, [], ["INBOX"]);
+export const unarchive = (ctx: Ctx, threadId: string) => change(ctx, "unarchive", threadId, ["INBOX"], []);
 export const markRead = (ctx: Ctx, threadId: string, read: boolean) =>
-  read ? changeLabels(ctx, "mark_read", threadId, [], ["UNREAD"]) : changeLabels(ctx, "mark_unread", threadId, ["UNREAD"], []);
+  read ? change(ctx, "mark_read", threadId, [], ["UNREAD"]) : change(ctx, "mark_unread", threadId, ["UNREAD"], []);
 export const star = (ctx: Ctx, threadId: string, on: boolean) =>
-  on ? changeLabels(ctx, "star", threadId, ["STARRED"], []) : changeLabels(ctx, "unstar", threadId, [], ["STARRED"]);
+  on ? change(ctx, "star", threadId, ["STARRED"], []) : change(ctx, "unstar", threadId, [], ["STARRED"]);
 
-async function resolveLabel(ctx: Ctx, nameOrId: string, createIfMissing: boolean): Promise<Label | null> {
-  const wanted = nameOrId.trim();
-  if (!wanted) return null;
-  const labels = await listLabels(ctx.db);
-  const found = labels.find((l) => l.id === wanted || l.name.toLowerCase() === wanted.toLowerCase());
-  if (found) return found;
-  if (!createIfMissing) return null;
-  return ctx.provider.createLabel(wanted);
+/** A thread and every label, for a change that goes by label names. */
+async function threadAndLabels(ctx: Ctx, threadId: string): Promise<[ThreadSummary, Label[]]> {
+  ctx.provider.prepare();
+  const [thread, labels] = await ask(ctx.db, threadRow(ctx.db, threadId), allLabels(ctx.db));
+  return [found(thread, threadId), labels];
 }
 
-export async function label(ctx: Ctx, threadId: string, addNames: string[], removeNames: string[]): Promise<ChangeResult> {
-  await requireThread(ctx.db, threadId);
+const findLabel = (labels: Label[], nameOrId: string) => {
+  const wanted = nameOrId.trim();
+  return labels.find((l) => l.id === wanted || l.name.toLowerCase() === wanted.toLowerCase());
+};
+
+export async function label(ctx: Ctx, threadId: string, addNames: string[], removeNames: string[]): Promise<ThreadChange> {
+  const [thread, labels] = await threadAndLabels(ctx, threadId);
   const add: string[] = [];
   const remove: string[] = [];
-  for (const name of addNames) {
-    const l = await resolveLabel(ctx, name, true);
+  for (const name of addNames.filter((n) => n.trim())) {
+    let l = findLabel(labels, name);
     if (l && PROTECTED_LABELS.has(l.id)) throw new MailboxError(`The ${l.name} label can't be set from here.`);
-    if (l) add.push(l.id);
+    if (!l) labels.push((l = await ctx.provider.createLabel(name.trim())));
+    add.push(l.id);
   }
   for (const name of removeNames) {
-    const l = await resolveLabel(ctx, name, false);
+    const l = findLabel(labels, name);
     if (l && PROTECTED_LABELS.has(l.id)) throw new MailboxError(`The ${l.name} label can't be changed from here.`);
     if (l) remove.push(l.id);
   }
-  return changeLabels(ctx, "label", threadId, add, remove, { add: addNames, remove: removeNames });
+  return changeLabels(ctx, "label", thread, add, remove, { add: addNames, remove: removeNames });
 }
 
-async function snoozeLabelId(ctx: Ctx): Promise<string> {
-  const l = await resolveLabel(ctx, SNOOZE_LABEL_NAME, true);
-  return l!.id;
-}
+const snoozeLabelId = async (ctx: Ctx, labels: Label[]) => (findLabel(labels, SNOOZE_LABEL_NAME) ?? (await ctx.provider.createLabel(SNOOZE_LABEL_NAME))).id;
 
-export async function snooze(ctx: Ctx, threadId: string, until: number): Promise<ChangeResult> {
+export async function snooze(ctx: Ctx, threadId: string, until: number): Promise<ThreadChange> {
   if (!Number.isFinite(until) || until <= Date.now()) throw new MailboxError("Snooze time must be in the future.");
-  const thread = await requireThread(ctx.db, threadId);
-  const labelId = await snoozeLabelId(ctx);
-  return changeLabels(ctx, "snooze", threadId, [labelId], ["INBOX"], { until: new Date(until).toISOString() }, {
-    before: thread.snoozedUntil,
-    after: until,
-  });
+  const [thread, labels] = await threadAndLabels(ctx, threadId);
+  return changeLabels(ctx, "snooze", thread, [await snoozeLabelId(ctx, labels)], ["INBOX"], { until: new Date(until).toISOString() }, until);
 }
 
-export async function unsnooze(ctx: Ctx, threadId: string): Promise<ChangeResult> {
-  const thread = await requireThread(ctx.db, threadId);
-  const labelId = await snoozeLabelId(ctx);
-  return changeLabels(ctx, "unsnooze", threadId, ["INBOX", "UNREAD"], [labelId], {}, { before: thread.snoozedUntil, after: null });
+export async function unsnooze(ctx: Ctx, threadId: string): Promise<ThreadChange> {
+  const [thread, labels] = await threadAndLabels(ctx, threadId);
+  return changeLabels(ctx, "unsnooze", thread, ["INBOX", "UNREAD"], [await snoozeLabelId(ctx, labels)], {}, null);
 }
 
 /** Brings back every thread whose snooze has run out. */
@@ -169,34 +176,39 @@ export async function wakeSnoozed(db: Db, provider: MailProvider): Promise<numbe
 
 // ---------- actions log ----------
 
-export async function listActions(db: Db, opts: { limit?: number; actor?: Actor } = {}): Promise<ActionRecord[]> {
+export const listActions = (db: Db, opts: { limit?: number; actor?: Actor } = {}): Promise<ActionRecord[]> => askOne(db, actionsBy(db, opts));
+
+export function actionsBy(db: Db, opts: { limit?: number; actor?: Actor } = {}): Ask<ActionRecord[]> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
   const where = opts.actor ? "WHERE a.actor = ?" : "";
   const stmt = db.prepare(
     `SELECT a.*, t.subject AS thread_subject FROM actions a LEFT JOIN threads t ON t.id = a.thread_id ${where} ORDER BY a.id DESC LIMIT ${limit}`,
   );
-  const { results } = await (opts.actor ? stmt.bind(opts.actor) : stmt).all();
-  return results.map(rowToAction);
+  return { stmt: opts.actor ? stmt.bind(opts.actor) : stmt, read: (rows) => rows.map(rowToAction) };
 }
 
 export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
-  const row = await ctx.db.prepare("SELECT * FROM actions WHERE id = ?").bind(actionId).first();
+  ctx.provider.prepare();
+  const [row, thread] = await ask(
+    ctx.db,
+    { stmt: ctx.db.prepare("SELECT * FROM actions WHERE id = ?").bind(actionId), read: ([r]) => r },
+    {
+      stmt: ctx.db.prepare("SELECT * FROM threads WHERE id = (SELECT thread_id FROM actions WHERE id = ?)").bind(actionId),
+      read: ([r]) => (r ? rowToThread(r) : null),
+    },
+  );
   if (!row) throw new MailboxError(`No action with id ${actionId}`, 404);
   if (row.undone_at != null) throw new MailboxError("That action was already undone.");
   if (row.undo == null) throw new MailboxError("That action can't be undone.");
   const spec = JSON.parse(String(row.undo)) as UndoSpec;
+  const undone = ctx.db.prepare("UPDATE actions SET undone_at = ? WHERE id = ?").bind(Date.now(), actionId);
   if (spec.type === "labels") {
-    const threadId = String(row.thread_id);
-    const thread = await requireThread(ctx.db, threadId);
-    const add = spec.add.filter((l) => !thread.labels.includes(l));
-    const remove = spec.remove.filter((l) => thread.labels.includes(l));
-    if (add.length || remove.length) {
-      await ctx.provider.modifyThread(threadId, add, remove);
-      await applyLabelsLocally(ctx.db, threadId, add, remove);
-    }
-    if (spec.snoozedUntil !== undefined) {
-      await ctx.db.prepare("UPDATE threads SET snoozed_until = ? WHERE id = ?").bind(spec.snoozedUntil, threadId).run();
-    }
+    const { id, labels } = found(thread, String(row.thread_id));
+    const add = spec.add.filter((l) => !labels.includes(l));
+    const remove = spec.remove.filter((l) => labels.includes(l));
+    if (add.length || remove.length) await ctx.provider.modifyThread(id, add, remove);
+    await ctx.db.batch([relabel(ctx.db, id, add, remove, spec.snoozedUntil).stmt, undone]);
+    return;
   } else if (spec.type === "cancel_send") {
     await cancelSend(ctx, spec.draftId);
   } else if (spec.type === "answer") {
@@ -210,7 +222,7 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
       .run();
     if (res.meta.changes) await dropAttachments(ctx.db, spec.draftId);
   }
-  await ctx.db.prepare("UPDATE actions SET undone_at = ? WHERE id = ?").bind(Date.now(), actionId).run();
+  await undone.run();
 }
 
 // ---------- invitations ----------
@@ -254,17 +266,27 @@ export type DraftList = keyof typeof DRAFT_LISTS;
 export const isDraftList = (s: string | undefined): s is DraftList => s !== undefined && Object.hasOwn(DRAFT_LISTS, s);
 
 export async function listDrafts(db: Db, list: DraftList = "pending", limit = 50): Promise<Draft[]> {
-  const { results } = await db
-    .prepare(`${DRAFT_SELECT} WHERE ${DRAFT_LISTS[list]} LIMIT ?`)
-    .bind(Math.min(Math.max(limit, 1), 200))
-    .all();
-  const files = await attachmentsOf(db, results.map((r) => Number(r.id)));
-  return results.map((r) => rowToDraft(r, files.get(Number(r.id))));
+  const [drafts, files] = await ask(db, ...draftsIn(db, list, limit));
+  return drafts(files);
+}
+
+type DraftFiles = Map<number, DraftAttachment[]>;
+
+/** One list of drafts, which its second question's answer, their files, completes. */
+export function draftsIn(db: Db, list: DraftList, limit = 50): [Ask<(files: DraftFiles) => Draft[]>, Ask<DraftFiles>] {
+  const max = Math.min(Math.max(limit, 1), 200);
+  return [
+    {
+      stmt: db.prepare(`${DRAFT_SELECT} WHERE ${DRAFT_LISTS[list]} LIMIT ?`).bind(max),
+      read: (rows) => (files) => rows.map((r) => rowToDraft(r, files.get(Number(r.id)))),
+    },
+    filesOf(db, `SELECT id FROM (SELECT d.id FROM drafts d WHERE ${DRAFT_LISTS[list]} LIMIT ?)`, max),
+  ];
 }
 
 export async function getDraft(db: Db, id: number): Promise<Draft | null> {
-  const r = await db.prepare(`${DRAFT_SELECT} WHERE d.id = ?`).bind(id).first();
-  return r ? rowToDraft(r, (await attachmentsOf(db, [id])).get(id)) : null;
+  const [draft, files] = await ask(db, { stmt: db.prepare(`${DRAFT_SELECT} WHERE d.id = ?`).bind(id), read: ([r]) => r }, filesOf(db, "?", id));
+  return draft ? rowToDraft(draft, files.get(id)) : null;
 }
 
 export interface DraftInput {
@@ -283,9 +305,8 @@ export interface DraftInput {
 
 /** Works out who a reply goes to: the last person who wrote, plus everyone else for reply-all. */
 export async function replyRecipients(db: Db, threadId: string, replyAll: boolean) {
-  const account = await getAccount(db);
+  const [account, messages] = await ask(db, accountRow(db), messageHeads(db, threadId));
   const me = (account?.email ?? "").toLowerCase();
-  const messages = await getMessages(db, threadId);
   if (!messages.length) throw new MailboxError(`No messages in thread ${threadId}`, 404);
   const last = [...messages].reverse().find((m) => m.fromEmail.toLowerCase() !== me) ?? messages[messages.length - 1]!;
   const fromMe = last.fromEmail.toLowerCase() === me;
@@ -317,10 +338,12 @@ export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
   let subject = input.subject ?? "";
   let inReplyTo: string | null = null;
   if (input.threadId) {
-    await requireThread(ctx.db, input.threadId);
-    const r = await replyRecipients(ctx.db, input.threadId, Boolean(input.replyAll));
+    const [r] = await Promise.all([
+      replyRecipients(ctx.db, input.threadId, Boolean(input.replyAll)),
+      requireThread(ctx.db, input.threadId),
+      input.forwardOf ? requireMessage(ctx.db, input.threadId, input.forwardOf, "id") : null,
+    ]);
     if (input.forwardOf) {
-      await requireMessage(ctx.db, input.threadId, input.forwardOf);
       inReplyTo = input.forwardOf;
     } else {
       // What the person typed stands, even a field they emptied.
@@ -347,8 +370,11 @@ export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
     )
     .run();
   const draftId = Number(res.meta.last_row_id);
-  await record(ctx, "draft", input.threadId ?? null, { draftId, to, subject }, { type: "discard_draft", draftId });
-  return (await getDraft(ctx.db, draftId))!;
+  const [draft] = await Promise.all([
+    getDraft(ctx.db, draftId),
+    record(ctx, "draft", input.threadId ?? null, { draftId, to, subject }, { type: "discard_draft", draftId }),
+  ]);
+  return draft!;
 }
 
 async function requireEditable(db: Db, id: number): Promise<Draft> {
@@ -359,10 +385,11 @@ async function requireEditable(db: Db, id: number): Promise<Draft> {
   return draft;
 }
 
-async function requireMessage(db: Db, threadId: string, messageId: string) {
-  const message = (await getMessages(db, threadId)).find((m) => m.id === messageId);
-  if (!message) throw new MailboxError("The email you're forwarding is no longer in this thread.", 404);
-  return message;
+/** The email a draft forwards, with only these columns filled in. */
+async function requireMessage(db: Db, threadId: string, messageId: string, columns = "*"): Promise<Message> {
+  const row = await db.prepare(`SELECT ${columns} FROM messages WHERE id = ? AND thread_id = ?`).bind(messageId, threadId).first();
+  if (!row) throw new MailboxError("The email you're forwarding is no longer in this thread.", 404);
+  return rowToMessage(row);
 }
 
 export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draft, "to" | "cc" | "bcc" | "subject" | "body" | "signature">> & { marks?: unknown }) {
@@ -417,19 +444,17 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 /** The most one piece can hold, so that as wrapped base64 it fits in a D1 row (2 MB). */
 export const MAX_CHUNK_BYTES = 1_200_000;
 
-async function attachmentsOf(db: Db, draftIds: number[]): Promise<Map<number, DraftAttachment[]>> {
-  const found = new Map<number, DraftAttachment[]>();
-  // D1 binds at most 100 values a query.
-  for (let i = 0; i < draftIds.length; i += 100) {
-    const ids = draftIds.slice(i, i + 100);
-    const { results } = await db
-      .prepare(
-        `SELECT a.*, (SELECT COALESCE(SUM(c.bytes), 0) FROM draft_attachment_chunks c WHERE c.attachment_id = a.id) AS received
-         FROM draft_attachments a WHERE a.draft_id IN (${ids.map(() => "?").join(",")}) ORDER BY a.id`,
-      )
-      .bind(...ids)
-      .all();
-    for (const r of results) {
+/** The files on the drafts that `ids`, some SQL, picks out. */
+const filesOf = (db: Db, ids: string, ...binds: unknown[]): Ask<DraftFiles> => ({
+  stmt: db
+    .prepare(
+      `SELECT a.*, (SELECT COALESCE(SUM(c.bytes), 0) FROM draft_attachment_chunks c WHERE c.attachment_id = a.id) AS received
+       FROM draft_attachments a WHERE a.draft_id IN (${ids}) ORDER BY a.id`,
+    )
+    .bind(...binds),
+  read: (rows) => {
+    const files: DraftFiles = new Map();
+    for (const r of rows) {
       const file: DraftAttachment = {
         id: Number(r.id),
         filename: String(r.filename),
@@ -439,11 +464,11 @@ async function attachmentsOf(db: Db, draftIds: number[]): Promise<Map<number, Dr
         uploaded: Number(r.received) === Number(r.size),
       };
       const draftId = Number(r.draft_id);
-      found.set(draftId, [...(found.get(draftId) ?? []), file]);
+      files.set(draftId, [...(files.get(draftId) ?? []), file]);
     }
-  }
-  return found;
-}
+    return files;
+  },
+});
 
 async function dropAttachments(db: Db, draftId: number) {
   await db.batch([
@@ -660,10 +685,13 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
     let inReplyTo: string | undefined;
     let references: string | undefined;
     if (draft.threadId && draft.inReplyToMessageId) {
-      const parent = (await getMessages(ctx.db, draft.threadId)).find((m) => m.id === draft.inReplyToMessageId);
-      if (parent?.messageIdHeader) {
-        inReplyTo = parent.messageIdHeader;
-        references = [parent.referencesHeader, parent.messageIdHeader].filter(Boolean).join(" ");
+      const parent = await ctx.db
+        .prepare("SELECT message_id_header AS id, references_header AS refs FROM messages WHERE id = ? AND thread_id = ?")
+        .bind(draft.inReplyToMessageId, draft.threadId)
+        .first<{ id: string; refs: string }>();
+      if (parent?.id) {
+        inReplyTo = parent.id;
+        references = [parent.refs, parent.id].filter(Boolean).join(" ");
       }
     }
     const attachments = await loadAttachments(ctx.db, draft);
@@ -713,19 +741,26 @@ const STUCK_MS = 5 * 60 * 1000;
 export async function sendDue(db: Db, provider: MailProvider, now = Date.now()): Promise<number> {
   const ctx: Ctx = { db, provider, actor: "human" };
   // A run that died between claiming a draft and hearing from Gmail leaves it marked sent with no message.
-  const stuck = await db
-    .prepare("SELECT id FROM drafts WHERE status = 'sent' AND sent_message_id IS NULL AND send_at IS NOT NULL AND updated_at < ? LIMIT 5")
-    .bind(now - STUCK_MS)
-    .all<{ id: number }>();
-  for (const { id } of stuck.results) await returnToReview(ctx, (await getDraft(db, id))!, MAYBE_SENT, true);
+  const [stuck, due] = await ask(
+    db,
+    {
+      stmt: db
+        .prepare("SELECT id FROM drafts WHERE status = 'sent' AND sent_message_id IS NULL AND send_at IS NOT NULL AND updated_at < ? LIMIT 5")
+        .bind(now - STUCK_MS),
+      read: (rows) => rows.map((r) => Number(r.id)),
+    },
+    {
+      stmt: db
+        .prepare("SELECT id, send_origin FROM drafts WHERE status = 'pending' AND send_at <= ? ORDER BY send_at LIMIT ?")
+        .bind(now, SENDS_PER_RUN),
+      read: (rows) => rows as { id: number; send_origin: string | null }[],
+    },
+  );
+  for (const id of stuck) await returnToReview(ctx, (await getDraft(db, id))!, MAYBE_SENT, true);
 
-  const { results } = await db
-    .prepare("SELECT id, send_origin FROM drafts WHERE status = 'pending' AND send_at <= ? ORDER BY send_at LIMIT ?")
-    .bind(now, SENDS_PER_RUN)
-    .all<{ id: number; send_origin: string | null }>();
-  for (const { id, send_origin } of results) {
+  for (const { id, send_origin } of due) {
     // One that fails is already back in review (or waiting to be tried again); the rest still go.
     await deliver({ ...ctx, origin: send_origin ?? undefined }, id, now).catch((err) => console.error(`scheduled send of draft ${id} failed`, err));
   }
-  return results.length;
+  return due.length;
 }

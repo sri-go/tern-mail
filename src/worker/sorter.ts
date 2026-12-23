@@ -1,8 +1,8 @@
-import type { AiProviderId, Message, SorterStatus } from "../shared/types";
+import type { AiProviderId, Message, SorterStatus, ThreadSummary } from "../shared/types";
 import type { AiModel, AiProvider } from "./ai";
 import { AiError, chosenAi, PROVIDERS } from "./ai";
 import type { Db } from "./db";
-import { getSetting, getThreadRow, listLabels, rowToMessage, setSetting } from "./db";
+import { ask, askOne, getSetting, listLabels, rowToMessage, setSetting, settingsFor, storing, threadRow } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { exclusively } from "./lease";
@@ -83,7 +83,7 @@ function gmailTab(labels: string[]): string | null {
 
 // ---------- settings ----------
 
-interface SorterSettings {
+export interface SorterSettings {
   enabled: boolean;
   archiveNoise: boolean;
   since: number;
@@ -94,9 +94,14 @@ interface SorterSettings {
 
 export class SorterError extends Error {}
 
-export async function getSorterSettings(db: Db): Promise<SorterSettings> {
-  const raw = await getSetting(db, "sorter");
-  const parsed = raw ? (JSON.parse(raw) as Partial<SorterSettings>) : {};
+export const SORTER_KEY = "sorter";
+const LAST_RUN_KEY = "sorter_last_run";
+const ERROR_KEY = "sorter_error";
+
+export const getSorterSettings = async (db: Db): Promise<SorterSettings> => parseSorterSettings((await getSetting(db, SORTER_KEY)) ?? undefined);
+
+export function parseSorterSettings(stored: string | undefined): SorterSettings {
+  const parsed = stored ? (JSON.parse(stored) as Partial<SorterSettings>) : {};
   return {
     enabled: Boolean(parsed.enabled),
     archiveNoise: Boolean(parsed.archiveNoise),
@@ -128,12 +133,13 @@ export async function updateSorterSettings(
     }
     next.enabled = Boolean(patch.enabled);
   }
-  await setSetting(db, "sorter", JSON.stringify(next));
+  await setSetting(db, SORTER_KEY, JSON.stringify(next));
   return next;
 }
 
 export async function sorterStatus(env: Env, db: Db): Promise<SorterStatus> {
-  const settings = await getSorterSettings(db);
+  const stored = await askOne(db, settingsFor(db, SORTER_KEY, LAST_RUN_KEY, ERROR_KEY));
+  const settings = parseSorterSettings(stored[SORTER_KEY]);
   const { provider, model, apiKey } = chosenAi(env, settings);
   const ai = isDemo(env) ? "demo" : apiKey ? "connected" : "missing";
   return {
@@ -150,8 +156,8 @@ export async function sorterStatus(env: Env, db: Db): Promise<SorterStatus> {
       ready: Boolean(env[p.secret]),
       models: p.models.map(({ id, name }) => ({ id, name })),
     })),
-    lastRunAt: Number(await getSetting(db, "sorter_last_run")) || null,
-    lastError: (await getSetting(db, "sorter_error")) || null,
+    lastRunAt: Number(stored[LAST_RUN_KEY]) || null,
+    lastError: stored[ERROR_KEY] || null,
   };
 }
 
@@ -262,21 +268,21 @@ export async function runSorter(
   db: Db,
   provider: MailProvider,
   classifier: Classifier | null,
-  opts: { limit?: number } = {},
+  opts: { limit?: number; settings?: SorterSettings } = {},
 ): Promise<SortRun> {
-  const settings = await getSorterSettings(db);
+  const settings = opts.settings ?? (await getSorterSettings(db));
   if (!settings.enabled) return { sorted: 0 };
   // With no AI to ask, only mail that Gmail's tabs settle is taken; the rest waits for a key.
   const sortable = classifier ? "" : ` AND (${Object.keys(GMAIL_TABS).map((t) => `label_ids LIKE '%"${t}"%'`).join(" OR ")})`;
-  // Threads under Needs reply count wherever they are: many are answered and archived in one go.
-  const needsReply = (await listLabels(db)).find((l) => l.name === CATEGORY_LABEL.needs_reply)?.id ?? "";
   const unsorted = () =>
     db
       .prepare(
-        `SELECT id FROM threads WHERE sorted_at IS NULL AND last_message_at >= ? AND ((in_inbox = 1${sortable}) OR label_ids LIKE ?)
+        // Threads under Needs reply count wherever they are: many are answered and archived in one go.
+        `SELECT id FROM threads WHERE sorted_at IS NULL AND last_message_at >= ? AND ((in_inbox = 1${sortable})
+           OR EXISTS (SELECT 1 FROM labels l WHERE l.name = ? AND instr(threads.label_ids, '"' || l.id || '"')))
          ORDER BY last_message_at DESC LIMIT ?`,
       )
-      .bind(settings.since, `%${JSON.stringify(needsReply)}%`, Math.min(Math.max(opts.limit ?? 10, 1), 50))
+      .bind(settings.since, CATEGORY_LABEL.needs_reply, Math.min(Math.max(opts.limit ?? 10, 1), 50))
       .all<{ id: string }>();
   let sorted = 0;
   let stoppedBy: string | undefined;
@@ -288,9 +294,8 @@ export async function runSorter(
       // Read the list again inside the turn: another run may have sorted these meanwhile.
       const { results } = await unsorted();
       for (const { id } of results) {
-        const thread = await getThreadRow(db, id);
+        const { thread, latest, mine, answered } = await readConversation(db, id);
         if (!thread) continue;
-        const { latest, mine, answered } = await readConversation(db, id);
         let verdict: Verdict | null = null;
         if (thread.inInbox && !mine) {
           verdict = fromGmailTab(thread.labels);
@@ -315,25 +320,43 @@ export async function runSorter(
     });
     if (!ran) return { sorted: 0 };
   }
-  await setSetting(db, "sorter_last_run", String(Date.now()));
-  await setSetting(db, "sorter_error", stoppedBy ?? "");
+  await db.batch([storing(db, LAST_RUN_KEY, String(Date.now())), storing(db, ERROR_KEY, stoppedBy ?? "")]);
   return stoppedBy ? { sorted, stoppedBy } : { sorted };
 }
 
-/**
- * The newest message in a thread, whether it's the person's own, and whether the person has answered
- * what came before it. Drafts don't count, nor does passing the email on to someone else.
- */
-async function readConversation(db: Db, threadId: string): Promise<{ latest: Message | null; mine: boolean; answered: boolean }> {
-  const { results: rows } = await db
-    .prepare(
-      `SELECT id, from_email, reply_to, to_addrs, cc_addrs, label_ids FROM messages
-       WHERE thread_id = ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date ASC, rowid ASC`,
-    )
-    .bind(threadId)
-    .all<{ id: string; from_email: string; reply_to: string; to_addrs: string; cc_addrs: string; label_ids: string }>();
+interface Conversation {
+  thread: ThreadSummary | null;
+  /** The newest message. */
+  latest: Message | null;
+  /** Whether it's the person's own. */
+  mine: boolean;
+  /** Whether the person has answered what came before it. */
+  answered: boolean;
+}
+
+/** Reads a thread to sort it. Drafts don't count, nor does passing the email on to someone else as an answer. */
+async function readConversation(db: Db, threadId: string): Promise<Conversation> {
+  const [thread, rows, latest] = await ask(
+    db,
+    threadRow(db, threadId),
+    {
+      stmt: db
+        .prepare(
+          `SELECT from_email, reply_to, to_addrs, cc_addrs, label_ids FROM messages
+           WHERE thread_id = ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date ASC, rowid ASC`,
+        )
+        .bind(threadId),
+      read: (found) => found as { from_email: string; reply_to: string; to_addrs: string; cc_addrs: string; label_ids: string }[],
+    },
+    {
+      stmt: db
+        .prepare(`SELECT * FROM messages WHERE thread_id = ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date DESC, rowid DESC LIMIT 1`)
+        .bind(threadId),
+      read: ([row]) => (row ? rowToMessage(row) : null),
+    },
+  );
   const last = rows[rows.length - 1];
-  if (!last) return { latest: null, mine: false, answered: false };
+  if (!last) return { thread, latest: null, mine: false, answered: false };
   // Mail the person sends to themselves is in the inbox too, and is sorted like any other.
   const isMine = (r: { label_ids: string }) => r.label_ids.includes('"SENT"') && !r.label_ids.includes('"INBOX"');
   const mine = isMine(last);
@@ -344,19 +367,17 @@ async function readConversation(db: Db, threadId: string): Promise<{ latest: Mes
     const wrote = new Set(others.flatMap((r) => [r.from_email, ...parseAddressList(r.reply_to).map((a) => a.email)]).map((e) => e.toLowerCase()));
     answered = parseAddressList(`${reply.to_addrs}, ${reply.cc_addrs}`).some((a) => wrote.has(a.email.toLowerCase()));
   }
-  const row = await db.prepare("SELECT * FROM messages WHERE id = ?").bind(last.id).first();
-  return { latest: row ? rowToMessage(row) : null, mine, answered };
+  return { thread, latest, mine, answered };
 }
 
 async function file(db: Db, provider: MailProvider, threadId: string, verdict: Verdict, archiveNoise: boolean) {
   if (verdict.category === "other") return;
   const ctx: mailbox.Ctx = { db, provider, actor: "agent", reason: `Sorter: ${verdict.reason}` };
-  await mailbox.label(ctx, threadId, [CATEGORY_LABEL[verdict.category]], []);
+  const { thread } = await mailbox.label(ctx, threadId, [CATEGORY_LABEL[verdict.category]], []);
   if (!archiveNoise || !NOISE.has(verdict.category)) return;
-  const thread = await getThreadRow(db, threadId);
   // An earlier message in the thread may still be waiting for an answer.
   const needsReply = (await listLabels(db)).find((l) => l.name === CATEGORY_LABEL.needs_reply);
-  if (thread && !thread.starred && !(needsReply && thread.labels.includes(needsReply.id))) await mailbox.archive(ctx, threadId);
+  if (!thread.starred && !(needsReply && thread.labels.includes(needsReply.id))) await mailbox.archive(ctx, threadId);
 }
 
 export function describeError(err: unknown, who: string): string {

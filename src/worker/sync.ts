@@ -1,8 +1,25 @@
-import type { Db } from "./db";
-import { getAccount, getSetting, getThreadRow, getThreadRows, listLabels, setSetting, SNOOZE_LABEL_NAME, upsertLabel, upsertThread } from "./db";
+import type { ThreadSummary } from "../shared/types";
+import type { Db, Stmt } from "./db";
+import {
+  accountRow,
+  ask,
+  getAccount,
+  getSetting,
+  getThreadRows,
+  listLabels,
+  relabel,
+  setSetting,
+  settingsFor,
+  SNOOZE_LABEL_NAME,
+  storing,
+  threadRow,
+  upsertLabel,
+  upsertThread,
+} from "./db";
 import type { Env } from "./env";
+import type { GmailThread } from "./gmail";
 import { GmailClient, GmailError } from "./gmail";
-import { parseGmailMessage, type ParsedMessage } from "./mime";
+import { parseGmailMessage } from "./mime";
 
 /**
  * Cloudflare limits how many outbound requests one Worker run can make, so sync works
@@ -30,9 +47,9 @@ function parseQueue(raw: string | null): string[] {
 }
 
 /** Saves the queue, unless it is what `stored` already holds, as on most runs, when no mail came. */
-async function writeQueue(db: Db, ids: string[], stored: string | null) {
+function queueWrite(db: Db, ids: string[], stored: string | undefined): Stmt[] {
   const next = JSON.stringify([...new Set(ids)]);
-  if (next !== (stored ?? "[]")) await setSetting(db, QUEUE_KEY, next);
+  return next === (stored ?? "[]") ? [] : [storing(db, QUEUE_KEY, next)];
 }
 
 /** Thread ids matching a Gmail search, newest first, up to `max` (500 a page, Gmail's largest). */
@@ -53,22 +70,51 @@ export async function syncLabels(gmail: GmailClient, db: Db) {
   }
 }
 
-/** Fetches one thread from Gmail and stores it, keeping a local snooze unless new mail arrived. */
-/** Stores Gmail's copy of a thread. Returns whether anything stored changed, so a label change
- * Tern already made (and applied locally) doesn't rewrite the thread or wake the apps again. */
-export async function refreshThread(gmail: GmailClient, db: Db, threadId: string): Promise<boolean> {
-  let thread;
+/** What's stored of a thread, to tell whether Gmail's copy says anything new. */
+interface StoredThread {
+  thread: ThreadSummary | null;
+  messages: { id: string; labels: string[]; incomplete: boolean }[];
+}
+
+async function storedThread(db: Db, threadId: string): Promise<StoredThread> {
+  const [thread, messages] = await ask(db, threadRow(db, threadId), {
+    stmt: db.prepare("SELECT id, label_ids, attachments IS NULL AS incomplete FROM messages WHERE thread_id = ?").bind(threadId),
+    read: (rows) => rows.map((r) => ({ id: String(r.id), labels: JSON.parse(String(r.label_ids)) as string[], incomplete: Boolean(r.incomplete) })),
+  });
+  return { thread, messages };
+}
+
+const sameSet = (a: string[], b: string[]) => {
+  const inA = new Set(a);
+  return inA.size === new Set(b).size && b.every((x) => inA.has(x));
+};
+
+/** Whether these are the emails that are stored. Gmail never edits one in place; a changed draft gets a new id.
+ * One stored before Tern kept attachments counts as different, so there is something new to write. */
+const sameMessages = (stored: StoredThread, ids: string[]) =>
+  !stored.messages.some((m) => m.incomplete) && ids.length === stored.messages.length && sameSet(stored.messages.map((m) => m.id), ids);
+
+/** Gmail's copy of a thread, or null when it's gone from there. */
+async function fetchThread(gmail: GmailClient, threadId: string, format?: "minimal"): Promise<GmailThread | null> {
   try {
-    thread = await gmail.getThread(threadId);
+    return await gmail.getThread(threadId, format);
   } catch (err) {
-    if (err instanceof GmailError && err.status === 404) {
-      const gone = await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
-      return (gone.meta?.changes ?? 1) > 0;
-    }
+    if (err instanceof GmailError && err.status === 404) return null;
     throw err;
   }
+}
+
+/** Stores Gmail's copy of a thread, keeping a local snooze unless new mail arrived. Returns whether
+ * anything stored changed, so a label change Tern already made (and applied locally) doesn't rewrite
+ * the thread or wake the apps again. */
+export async function refreshThread(gmail: GmailClient, db: Db, threadId: string): Promise<boolean> {
+  const [thread, stored] = await Promise.all([fetchThread(gmail, threadId), storedThread(db, threadId)]);
+  if (!thread) {
+    if (stored.thread) await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
+    return stored.thread !== null;
+  }
   const messages = (thread.messages ?? []).map(parseGmailMessage);
-  const existing = await getThreadRow(db, threadId);
+  const existing = stored.thread;
   let snoozedUntil = existing?.snoozedUntil ?? null;
   const labels = new Set(messages.flatMap((m) => m.labelIds));
   if (snoozedUntil && labels.has("INBOX")) {
@@ -80,27 +126,37 @@ export async function refreshThread(gmail: GmailClient, db: Db, threadId: string
       for (const m of messages) m.labelIds = m.labelIds.filter((l) => l !== snoozeLabel.id);
     }
   }
-  if (existing && snoozedUntil === existing.snoozedUntil && (await unchanged(db, threadId, messages, existing.labels))) {
-    return false;
-  }
+  const unchanged =
+    existing && snoozedUntil === existing.snoozedUntil && sameSet(existing.labels, messages.flatMap((m) => m.labelIds)) && sameMessages(stored, messages.map((m) => m.id));
+  if (unchanged) return false;
   await upsertThread(db, threadId, messages, snoozedUntil);
   return true;
 }
 
-/** Same messages (Gmail never edits a message in place; a changed draft gets a new id) and the
- * same thread labels as stored. */
-async function unchanged(db: Db, threadId: string, messages: ParsedMessage[], storedLabels: string[]) {
-  const labels = new Set(messages.flatMap((m) => m.labelIds));
-  if (labels.size !== new Set(storedLabels).size || storedLabels.some((l) => !labels.has(l))) return false;
-  const stored = await db.prepare("SELECT id, attachments IS NULL AS incomplete FROM messages WHERE thread_id = ?").bind(threadId).all<{ id: string; incomplete: number }>();
-  // Stored before Tern kept attachments, so there is something new to write.
-  if (stored.results.some((r) => r.incomplete)) return false;
-  const ids = new Set(stored.results.map((r) => r.id));
-  return ids.size === messages.length && messages.every((m) => ids.has(m.id));
+/**
+ * For a thread that only had labels change: asks Gmail for those alone, not for every email in it
+ * again. Falls back to `refreshThread` when there turns out to be more to it.
+ */
+export async function refreshLabels(gmail: GmailClient, db: Db, threadId: string): Promise<boolean> {
+  const [thread, stored] = await Promise.all([fetchThread(gmail, threadId, "minimal"), storedThread(db, threadId)]);
+  const messages = (thread?.messages ?? []).map((m) => ({ id: m.id, labels: m.labelIds ?? [] }));
+  const labels = [...new Set(messages.flatMap((m) => m.labels))];
+  const endsSnooze = stored.thread?.snoozedUntil != null && labels.includes("INBOX");
+  if (!thread || !stored.thread || endsSnooze || !sameMessages(stored, messages.map((m) => m.id))) return refreshThread(gmail, db, threadId);
+  const before = stored.thread.labels;
+  if (sameSet(before, labels)) return false;
+  const known = new Map(stored.messages.map((m) => [m.id, m.labels]));
+  await db.batch([
+    relabel(db, threadId, labels.filter((l) => !before.includes(l)), before.filter((l) => !labels.includes(l))).stmt,
+    ...messages
+      .filter((m) => !sameSet(known.get(m.id)!, m.labels))
+      .map((m) => db.prepare("UPDATE messages SET label_ids = ? WHERE id = ?").bind(JSON.stringify(m.labels), m.id)),
+  ]);
+  return true;
 }
 
 /** Set once every stored email has its list of attachments. */
-const ATTACHMENTS_FILLED_KEY = "attachments_filled_v1";
+export const ATTACHMENTS_FILLED_KEY = "attachments_filled_v1";
 /** Gmail allows about 50 whole threads a minute, and people and sync come first. */
 const FILLS_PER_RUN = 10;
 
@@ -136,11 +192,17 @@ export interface SyncResult {
  * when an earlier round of the same Worker run has used part of the allowance.
  */
 export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, db), maxThreads = THREADS_PER_RUN): Promise<SyncResult> {
-  const account = await getAccount(db);
+  const [account, settings] = await ask(db, accountRow(db), settingsFor(db, QUEUE_KEY, CATCH_UP_KEY));
   if (!account?.refresh_token) return { queued: 0, fetched: 0, remaining: 0, fullResync: false };
+  gmail.use(account);
 
-  const stored = await getSetting(db, QUEUE_KEY);
-  let queue = parseQueue(stored);
+  const stored = settings[QUEUE_KEY];
+  let queue = parseQueue(stored ?? null);
+  /** How far this run followed Gmail's history. It's saved together with the queue, so no change falls between them. */
+  let reached: string | null = null;
+  const historyId = () => (reached === account.history_id ? null : reached);
+  /** Threads that need fetching in full. The others in this run only had their labels changed. */
+  const whole = new Set(queue);
   let fullResync = false;
   const before = queue.length;
 
@@ -153,7 +215,8 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
       const priority = await listThreadIds(gmail, PRIORITY_QUERY, PRIORITY_MAX_THREADS);
       const recent = await listThreadIds(gmail, RECENT_QUERY, RECENT_MAX_THREADS);
       queue = [...priority, ...queue, ...recent];
-      await db.prepare("UPDATE account SET history_id = ? WHERE id = 1").bind(profile.historyId).run();
+      for (const id of queue) whole.add(id);
+      reached = profile.historyId;
       await setSetting(db, CATCH_UP_KEY, "1");
     } else {
       let pageToken: string | undefined;
@@ -163,14 +226,13 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
         do {
           const page = await gmail.listHistory(account.history_id, pageToken);
           for (const h of page.history ?? []) {
-            const touched = [
-              ...(h.messages ?? []),
-              ...(h.messagesAdded ?? []).map((x) => x.message),
-              ...(h.messagesDeleted ?? []).map((x) => x.message),
-              ...(h.labelsAdded ?? []).map((x) => x.message),
-              ...(h.labelsRemoved ?? []).map((x) => x.message),
-            ];
-            queue.push(...touched.map((m) => m.threadId));
+            const relabeled = [...(h.labelsAdded ?? []), ...(h.labelsRemoved ?? [])].map((x) => x.message.threadId);
+            const mail = [...(h.messagesAdded ?? []), ...(h.messagesDeleted ?? [])].map((x) => x.message.threadId);
+            // `messages` repeats the ones above. Any it alone names changed in a way Gmail doesn't say.
+            const named = new Set([...relabeled, ...mail]);
+            for (const m of h.messages ?? []) if (!named.has(m.threadId)) mail.push(m.threadId);
+            for (const id of mail) whole.add(id);
+            queue.push(...mail, ...relabeled);
           }
           if (page.historyId) latest = page.historyId;
           pageToken = page.nextPageToken;
@@ -184,16 +246,16 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
         }
         throw err;
       }
-      if (latest !== account.history_id) {
-        await db.prepare("UPDATE account SET history_id = ? WHERE id = 1").bind(latest).run();
-      }
+      reached = latest;
 
       // Accounts first synced with a 200-thread cap can be missing older inbox and starred
       // threads. Queue those once, ahead of everything else.
-      if (!(await getSetting(db, CATCH_UP_KEY))) {
+      if (!settings[CATCH_UP_KEY]) {
         const ids = await listThreadIds(gmail, PRIORITY_QUERY, PRIORITY_MAX_THREADS);
         const known = new Set((await getThreadRows(db, ids)).map((t) => t.id));
-        queue = [...ids.filter((id) => !known.has(id)), ...queue];
+        const missed = ids.filter((id) => !known.has(id));
+        for (const id of missed) whole.add(id);
+        queue = [...missed, ...queue];
         await setSetting(db, CATCH_UP_KEY, "1");
       }
     }
@@ -202,20 +264,23 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
     const batch = queue.slice(0, Math.max(0, Math.min(maxThreads, THREADS_PER_RUN)));
     let changed = 0;
     for (let i = 0; i < batch.length; i += 5) {
-      const results = await Promise.all(batch.slice(i, i + 5).map((id) => refreshThread(gmail, db, id)));
+      const results = await Promise.all(batch.slice(i, i + 5).map((id) => (whole.has(id) ? refreshThread : refreshLabels)(gmail, db, id)));
       changed += results.filter(Boolean).length;
     }
     queue = queue.slice(batch.length);
-    await writeQueue(db, queue, stored);
-    if (changed) await setSetting(db, MAIL_CHANGED_KEY, String(Date.now()));
-    await db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL WHERE id = 1").bind(Date.now()).run();
+    await db.batch([
+      ...queueWrite(db, queue, stored),
+      ...(changed ? [storing(db, MAIL_CHANGED_KEY, String(Date.now()))] : []),
+      db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL, history_id = COALESCE(?, history_id) WHERE id = 1").bind(Date.now(), historyId()),
+    ]);
     return { queued: queue.length - before + batch.length, fetched: batch.length, remaining: queue.length, fullResync };
   } catch (err) {
-    await writeQueue(db, queue, stored);
-    await db
-      .prepare("UPDATE account SET last_sync_error = ? WHERE id = 1")
-      .bind(err instanceof Error ? err.message.slice(0, 500) : String(err))
-      .run();
+    await db.batch([
+      ...queueWrite(db, queue, stored),
+      db
+        .prepare("UPDATE account SET last_sync_error = ?, history_id = COALESCE(?, history_id) WHERE id = 1")
+        .bind(err instanceof Error ? err.message.slice(0, 500) : String(err), historyId()),
+    ]);
     throw err;
   }
 }

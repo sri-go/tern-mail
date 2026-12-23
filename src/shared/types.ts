@@ -291,3 +291,41 @@ export interface InvitationReply {
   canAnswer: boolean;
   setupUrl: string | null;
 }
+
+/** What the apps ask for every few seconds, to know when to load again. */
+export interface Changes {
+  /** The later of the two below, for apps from before they were told apart. */
+  changedAt: number;
+  /** When sync last stored changed mail. */
+  syncedAt: number;
+  /** When a change was last made, here or by an agent. */
+  actedAt: number;
+  lastSyncAt: number | null;
+  lastSyncError: string | null;
+}
+
+/** How much is in each section and tab. */
+export interface Counts {
+  changes: Changes;
+  sections: Section[];
+  splits: SplitTab[];
+}
+
+/** Everything the apps show before an email is opened. */
+export interface Home extends Counts {
+  account: AccountStatus;
+  /** The list of each tab, or of the inbox without tabs, and of the mailbox that is open. */
+  lists: Record<string, ThreadSummary[]>;
+  drafts: Draft[];
+  scheduled: Draft[];
+  agentActions: ActionRecord[];
+  labels: Label[];
+  signature: RichText;
+}
+
+/** The mail an app keeps on its device. */
+export interface RecentMail {
+  threads: ThreadSummary[];
+  /** The top of some mailboxes, as ids of threads above. */
+  lists: Record<string, string[]>;
+}

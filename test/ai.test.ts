@@ -23,8 +23,7 @@ let sent: { url: string; headers: Headers; body: Record<string, any> }[];
 function answerWith(status: number, body: unknown) {
   vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
     sent.push({ url: String(url instanceof Request ? url.url : url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
-    // Tells the Anthropic client not to try again, which would slow the tests down.
-    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "x-should-retry": "false" } });
+    return Response.json(body, { status });
   });
 }
 
@@ -116,6 +115,9 @@ describe("what's particular to each company", () => {
     await classifierFor(bothKeys, { provider: "claude", model: "claude-haiku-5-5" })!.classify(email);
     await classifierFor(bothKeys, { provider: "claude", model: "claude-opus-5-6" })!.classify(email);
     expect(sent.map((s) => s.body.fallbacks)).toEqual([undefined, "default"]);
+    expect(sent.map((s) => s.headers.get("anthropic-beta"))).toEqual([null, "server-side-fallback-2026-07-01"]);
+    expect(sent[0]!.headers.get("anthropic-version")).toBe("2026-10-21");
+    expect(sent[0]!.headers.get("authorization")).toBe("Bearer key-a");
   });
 });
 

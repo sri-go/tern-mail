@@ -1,6 +1,3 @@
-import { BaseAnthropic } from "@anthropic-ai/sdk/client";
-import { APIError } from "@anthropic-ai/sdk/core/error";
-import { Messages as BetaMessages } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { AiProviderId } from "../shared/types";
 import type { Env } from "./env";
 
@@ -52,33 +49,49 @@ export class AiError extends Error {
 /** Room for a model's thinking as well as its short answer. */
 const MAX_OUTPUT_TOKENS = 4000;
 
-// ---------- Anthropic ----------
-
-/**
- * The Anthropic client with only the endpoint Tern uses. The full client brings every
- * API resource along, which would make the Worker several times larger.
- */
-class AnthropicClient extends BaseAnthropic {
-  beta = { messages: new BetaMessages(this) };
+/** Posts a question and returns the answer. One that fails is asked again on the sorter's next run, so not here. */
+async function post(url: string, headers: Record<string, string>, body: unknown): Promise<Response> {
+  try {
+    return await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new AiError(null);
+  }
 }
 
+// ---------- Anthropic ----------
+
+interface ClaudeReply {
+  stop_reason?: string | null;
+  content?: { type: string; text?: string }[];
+}
+
+/** One plain request. Anthropic's own client is more code than all of Tern, and every start of the Worker would load it. */
 async function askClaude(apiKey: string, q: AiQuestion): Promise<string | null> {
-  const client = new AnthropicClient({ apiKey, maxRetries: 1 });
-  try {
-    const response = await client.beta.messages.create({
+  const res = await post(
+    "https://api.anthropic.com/v1/messages",
+    {
+      authorization: `Bearer ${apiKey}`,
+      "anthropic-version": "2026-10-21",
+      ...(q.model.fallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
+    },
+    {
       model: q.model.id,
       max_tokens: MAX_OUTPUT_TOKENS,
       system: q.instructions,
       messages: [{ role: "user", content: q.content }],
       output_config: { effort: "low", format: { type: "json_schema", schema: q.schema } },
-      ...(q.model.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-    });
-    if (response.stop_reason === "refusal") return null;
-    return response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-  } catch (err) {
-    if (err instanceof APIError) throw new AiError(err.status ?? null);
-    throw err;
-  }
+      ...(q.model.fallback ? { fallbacks: "default" } : {}),
+    },
+  );
+  if (!res.ok) throw new AiError(res.status);
+  const reply = (await res.json().catch(() => ({}))) as ClaudeReply;
+  if (reply.stop_reason === "refusal") return null;
+  return (reply.content ?? []).flatMap((b) => (b.type === "text" ? [b.text ?? ""] : [])).join("");
 }
 
 // ---------- OpenAI ----------
@@ -93,26 +106,20 @@ interface OpenAiReply {
 const OPENAI_NO_CREDIT = /quota|credit|spend_limit|usage_limit/;
 
 async function askOpenAi(apiKey: string, q: AiQuestion): Promise<string | null> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        model: q.model.id,
-        instructions: q.instructions,
-        input: [{ role: "user", content: q.content }],
-        max_output_tokens: MAX_OUTPUT_TOKENS,
-        reasoning: { effort: "low" },
-        text: { format: { type: "json_schema", name: "answer", strict: true, schema: q.schema } },
-        // OpenAI otherwise keeps each response, email and all, for its API to look up again.
-        store: false,
-      }),
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch {
-    throw new AiError(null);
-  }
+  const res = await post(
+    "https://api.openai.com/v1/responses",
+    { authorization: `Bearer ${apiKey}` },
+    {
+      model: q.model.id,
+      instructions: q.instructions,
+      input: [{ role: "user", content: q.content }],
+      max_output_tokens: MAX_OUTPUT_TOKENS,
+      reasoning: { effort: "low" },
+      text: { format: { type: "json_schema", name: "answer", strict: true, schema: q.schema } },
+      // OpenAI otherwise keeps each response, email and all, for its API to look up again.
+      store: false,
+    },
+  );
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: { code?: string | null; type?: string | null } | null } | null;
     throw new AiError(res.status, OPENAI_NO_CREDIT.test(`${body?.error?.code} ${body?.error?.type}`));

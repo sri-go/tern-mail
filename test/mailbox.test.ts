@@ -33,7 +33,7 @@ describe("mailbox actions", () => {
 
   it("logs nothing when a change does nothing", async () => {
     const res = await mailbox.archive(agent(), "demo-old");
-    expect(res).toEqual({ actionId: null, changed: false });
+    expect(res).toMatchObject({ actionId: null, changed: false });
     expect(await mailbox.listActions(db)).toHaveLength(0);
   });
 

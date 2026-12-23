@@ -1,12 +1,14 @@
 import { type Context, Hono } from "hono";
-import type { AccountStatus, Attachment, Mailbox, Mark, RichText, SendResult, ThreadDetail } from "../shared/types";
-import { checkMcpToken, endSession, exchangeAppCode, finishLogin, hasMcpToken, rotateMcpToken, sessionEmail, startLogin } from "./auth";
+import type { Attachment, Mailbox, Mark, RichText, SendResult, ThreadDetail, ThreadSummary } from "../shared/types";
+import { checkMcpToken, endSession, exchangeAppCode, finishLogin, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
-import type { Db } from "./db";
-import { getAccount, getMessages, getSetting, getThreadRow, listSections, listShownLabels, listThreads } from "./db";
+import type { Db, MessageMark } from "./db";
+import { ask, listSections, listShownLabels, listThreads, messageMarks, messagesIn, settingsFor, threadRow } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
+import { fingerprint, hasVersion, versioned } from "./etag";
+import { accountStatus, counts, getChanges, home, recentMail } from "./home";
 import { exclusively } from "./lease";
 import { listContacts } from "./contacts";
 import * as mailbox from "./mailbox";
@@ -18,14 +20,15 @@ import { handleRpc } from "./mcp";
 import { isCalendarFile } from "./mime";
 import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
-import { classifierFor, getSorterSettings, runSorter, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
+import type { SorterSettings } from "./sorter";
+import { classifierFor, parseSorterSettings, runSorter, SORTER_KEY, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
 import { listShownSplitTabs, saveSplits, SplitError } from "./splits";
-import { ensureWatch, pushEnabled, verifyPushToken } from "./push";
+import { ensureWatch, pushEnabled, verifyPushToken, WATCH_KEY, watchEndsSoon } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
-import { runTrial } from "./trial";
+import { runTrial, TRIAL_KEY } from "./trial";
 import type { SyncResult } from "./sync";
-import { fillAttachments, MAIL_CHANGED_KEY, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
+import { ATTACHMENTS_FILLED_KEY, fillAttachments, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
 type App = AppEnv;
 const app = new Hono<App>();
@@ -87,22 +90,26 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
-app.get("/api/me", async (c) => {
-  const [account, pending, mcpTokenSet] = await Promise.all([
-    getAccount(db(c.env)),
-    db(c.env).prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending' AND created_by = 'agent' AND send_at IS NULL").first<{ n: number }>(),
-    hasMcpToken(db(c.env)),
-  ]);
-  const status: AccountStatus = {
-    email: c.get("email"),
-    demo: isDemo(c.env),
-    gmailConnected: Boolean(account?.refresh_token),
-    lastSyncAt: account?.last_sync_at ?? null,
-    lastSyncError: account?.last_sync_error ?? null,
-    pendingDrafts: Number(pending?.n ?? 0),
-    mcpTokenSet,
-  };
-  return c.json(status);
+app.get("/api/me", async (c) => c.json(await accountStatus(c.env, db(c.env), c.get("email"))));
+
+app.get("/api/home", async (c) => {
+  const answer = await home(c.env, db(c.env), c.get("email"), (c.req.query("mailbox") as Mailbox) || undefined);
+  answer.drafts = answer.drafts.map((d) => forApp(c, d));
+  answer.scheduled = answer.scheduled.map((d) => forApp(c, d));
+  answer.signature = forApp(c, answer.signature);
+  // Sync runs every two minutes and mostly finds nothing. The apps get its time from /api/changes too, so it alone isn't news.
+  const news = { ...answer, changes: null, account: { ...answer.account, lastSyncAt: null } };
+  return versioned(c, await fingerprint(JSON.stringify(news)), () => JSON.stringify(answer));
+});
+
+app.get("/api/counts", async (c) => c.json(await counts(db(c.env))));
+
+app.get("/api/recent", async (c) => {
+  const days = Math.min(Math.max(Number(c.req.query("days")) || 30, 1), 90);
+  // From the start of a day, so the answer doesn't change by the minute.
+  const today = Math.floor(Date.now() / 86_400_000);
+  const body = JSON.stringify(await recentMail(db(c.env), (today - days) * 86_400_000));
+  return versioned(c, await fingerprint(body), body);
 });
 
 app.get("/api/threads", async (c) => {
@@ -117,23 +124,46 @@ app.get("/api/threads", async (c) => {
   return c.json(threads);
 });
 
+/** Raise this when what a thread's answer holds changes, so apps don't keep the old shape. */
+const DETAIL_VERSION = 1;
+
+/** A thread's version, in two parts: its emails, and everything else about it, such as whether it's read. */
+async function detailVersion(thread: ThreadSummary, messages: MessageMark[]) {
+  const [emails, rest] = await Promise.all([fingerprint(JSON.stringify([DETAIL_VERSION, messages])), fingerprint(JSON.stringify(thread))]);
+  return { emails, whole: `${emails}.${rest}` };
+}
+
 app.get("/api/threads/:id", async (c) => {
-  const thread = await getThreadRow(db(c.env), c.req.param("id"));
-  if (!thread) return c.json({ error: "Not found" }, 404);
-  let messages = await getMessages(db(c.env), thread.id);
+  const d = db(c.env);
+  const id = c.req.param("id");
+  const complete = (marks: MessageMark[]) => isDemo(c.env) || marks.every((m) => !m.incomplete);
+  // An app that has the thread first asks whether it's still the same, which takes none of its emails' text to answer.
+  if (c.req.header("if-none-match")) {
+    const [thread, marks] = await ask(d, threadRow(d, id), messageMarks(d, id));
+    if (!thread) return c.json({ error: "Not found" }, 404);
+    const { emails, whole } = await detailVersion(thread, marks);
+    if (complete(marks)) {
+      if (hasVersion(c, whole)) return versioned(c, whole, "");
+      // Reading or starring an email changes nothing in it. An app that says it can fill in the emails itself gets only the rest.
+      if (c.req.header("x-tern-partial") === "1" && hasVersion(c, emails, "start")) return versioned(c, whole, () => JSON.stringify(thread));
+    }
+  }
+  const read = () => ask(d, threadRow(d, id), messageMarks(d, id), messagesIn(d, id));
+  let [thread, marks, messages] = await read();
   // Mail stored before Tern kept attachments, which the schedule (fillAttachments) hasn't got to yet:
   // ask Gmail now, as a forward needs to know which files to take along.
-  if (messages.some((m) => m.attachments === null) && !isDemo(c.env)) {
+  if (thread && !complete(marks)) {
     try {
-      await refreshThread(new GmailClient(c.env, db(c.env)), db(c.env), thread.id);
-      const fresh = await getMessages(db(c.env), thread.id);
-      if (fresh.length) messages = fresh;
+      await refreshThread(new GmailClient(c.env, d), d, id);
+      const fresh = await read();
+      if (fresh[0]) [thread, marks, messages] = fresh;
     } catch (err) {
       console.warn("couldn't look up attachments", err);
     }
   }
+  if (!thread) return c.json({ error: "Not found" }, 404);
   const detail: ThreadDetail = { ...thread, messages };
-  return c.json(detail);
+  return versioned(c, (await detailVersion(thread, marks)).whole, () => JSON.stringify(detail));
 });
 
 // A file from an email, straight from Gmail: { size, data }, with data in base64url for the app to decode.
@@ -153,7 +183,7 @@ app.post("/api/threads/:id/actions", async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json<{ action: string; until?: number; add?: string[]; remove?: string[] }>();
   const ctx = human(c.env);
-  let result: mailbox.ChangeResult;
+  let result: mailbox.ThreadChange;
   switch (body.action) {
     case "archive":
       result = await mailbox.archive(ctx, id);
@@ -185,7 +215,7 @@ app.post("/api/threads/:id/actions", async (c) => {
     default:
       throw new MailboxError(`Unknown action ${body.action}`);
   }
-  return c.json({ ...result, thread: await getThreadRow(db(c.env), id) });
+  return c.json(result);
 });
 
 // The event an email invites you to, found through the calendar file on the email.
@@ -332,17 +362,7 @@ app.post("/api/drafts/:id/discard", async (c) => {
   return c.json({ ok: true });
 });
 
-// What the apps check every few seconds: when sync last stored changed mail, and when the
-// last change was made. Kept apart so an app can skip reloading for its own change.
-app.get("/api/changes", async (c) => {
-  const [synced, acted] = await Promise.all([
-    getSetting(db(c.env), MAIL_CHANGED_KEY),
-    db(c.env).prepare("SELECT MAX(created_at) AS t FROM actions").first<{ t: number | null }>(),
-  ]);
-  const syncedAt = Number(synced) || 0;
-  const actedAt = Number(acted?.t ?? 0);
-  return c.json({ changedAt: Math.max(syncedAt, actedAt), syncedAt, actedAt });
-});
+app.get("/api/changes", async (c) => c.json(await getChanges(db(c.env))));
 
 app.post("/api/sync", async (c) => c.json(await syncAndSort(c.env)));
 
@@ -353,7 +373,7 @@ app.post("/api/sorter", async (c) => {
   const body = await c.req.json<Patch>().catch(() => ({}) as Patch);
   try {
     const settings = await updateSorterSettings(c.env, db(c.env), body);
-    if (settings.enabled) await sortNewMail(c.env, 25);
+    if (settings.enabled) await sortNewMail(c.env, settings, 25);
   } catch (err) {
     if (err instanceof SorterError) return c.json({ error: err.message }, 400);
     throw err;
@@ -419,10 +439,31 @@ app.post("/mcp", async (c) => {
 });
 
 /** Files new inbox mail when the sorter is on. Gmail's tabs are used even without an AI key. */
-async function sortNewMail(env: Env, limit = 10) {
-  const settings = await getSorterSettings(db(env));
+async function sortNewMail(env: Env, settings: SorterSettings, limit = 10) {
   if (!settings.enabled) return { sorted: 0 };
-  return runSorter(db(env), providerFor(env, db(env)), classifierFor(env, settings), { limit });
+  return runSorter(db(env), providerFor(env, db(env)), classifierFor(env, settings), { limit, settings });
+}
+
+/**
+ * What there is to do, looked up in one go: most runs have nothing to send or wake, and none of the
+ * upkeep is due, so they needn't ask about each on its own.
+ */
+async function lookAhead(d: Db, now = Date.now()) {
+  const [due, settings] = await ask(
+    d,
+    {
+      stmt: d
+        .prepare(
+          `SELECT EXISTS (SELECT 1 FROM drafts WHERE send_at IS NOT NULL
+             AND ((status = 'pending' AND send_at <= ?1) OR (status = 'sent' AND sent_message_id IS NULL))) AS sends,
+           EXISTS (SELECT 1 FROM threads WHERE snoozed_until IS NOT NULL AND snoozed_until <= ?1) AS wakes`,
+        )
+        .bind(now),
+      read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes) }),
+    },
+    settingsFor(d, SORTER_KEY, TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY),
+  );
+  return { ...due, settings };
 }
 
 /**
@@ -430,16 +471,20 @@ async function sortNewMail(env: Env, limit = 10) {
  * and pull-to-refresh. Only one run syncs at a time. A second one that arrives meanwhile reports `busy` and leaves
  * the first to go round again for it (see lease.ts).
  */
-async function syncAndSort(env: Env, gmail?: GmailClient) {
+async function syncAndSort(env: Env, gmail?: GmailClient, ahead?: Awaited<ReturnType<typeof lookAhead>>) {
   const d = db(env);
+  ahead ??= await lookAhead(d);
+  const { sends: sendsDue, wakes, settings } = ahead;
   const done: { woke: number; fetched: number; synced: SyncResult | { demo: true } | null } = { woke: 0, fetched: 0, synced: null };
   // Outside the lease and first, so a long or failing sync never holds up a scheduled message.
-  const sends = await mailbox.sendDue(d, providerFor(env, d)).catch((err) => {
-    console.error("scheduled sends failed", err);
-    return 0;
-  });
-  const ran = await exclusively(d, "sync", async () => {
-    done.woke += await mailbox.wakeSnoozed(d, providerFor(env, d));
+  const sends = !sendsDue
+    ? 0
+    : await mailbox.sendDue(d, providerFor(env, d)).catch((err) => {
+        console.error("scheduled sends failed", err);
+        return 0;
+      });
+  const ran = await exclusively(d, "sync", async (round) => {
+    if (wakes || round) done.woke += await mailbox.wakeSnoozed(d, providerFor(env, d));
     if (isDemo(env)) {
       done.synced = { demo: true };
       return;
@@ -450,7 +495,7 @@ async function syncAndSort(env: Env, gmail?: GmailClient) {
     done.synced = { ...result, fetched: done.fetched };
   });
   if (!ran) return { busy: true, woke: 0, sorted: 0 };
-  const sorted = await sortNewMail(env);
+  const sorted = await sortNewMail(env, parseSorterSettings(settings[SORTER_KEY]));
   return { ...done.synced, woke: done.woke, sorted: sorted.sorted };
 }
 
@@ -459,10 +504,15 @@ export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
       (async () => {
-        const synced = await syncAndSort(env);
-        await runTrial(env, db(env));
-        await ensureWatch(env, db(env));
-        if (!isDemo(env)) await fillAttachments(db(env), new GmailClient(env, db(env)), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
+        const d = db(env);
+        const ahead = await lookAhead(d);
+        const { settings } = ahead;
+        const synced = await syncAndSort(env, undefined, ahead);
+        if (settings[TRIAL_KEY]) await runTrial(env, d);
+        if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
+        if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) {
+          await fillAttachments(d, new GmailClient(env, d), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
+        }
       })().catch((err) => console.error("scheduled sync failed", err)),
     );
   },

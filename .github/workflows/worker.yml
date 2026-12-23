@@ -90,4 +90,4 @@ jobs:
         # Wrangler lists every setting as it deploys; those lines are left out of this public log.
         run: |
           set -o pipefail
-          npx wrangler deploy -c wrangler.deploy.jsonc 2>&1 | sed -E '/^[[:space:]]*env\./d'
+          npx wrangler deploy --minify -c wrangler.deploy.jsonc 2>&1 | sed -E '/^[[:space:]]*env\./d'

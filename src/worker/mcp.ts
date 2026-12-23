@@ -1,6 +1,6 @@
 import type { Mailbox } from "../shared/types";
 import type { Db } from "./db";
-import { getMessages, getThreadRow, listShownLabels, listThreads } from "./db";
+import { ask, listShownLabels, listThreads, messagesIn, threadRow } from "./db";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { htmlToText } from "./mime";
@@ -56,6 +56,12 @@ function agentCtx(ctx: { db: Db; provider: MailProvider }, args: Args): mailbox.
   return { ...ctx, actor: "agent", reason: str(args, "reason") };
 }
 
+/** An agent hears whether its change happened. The thread itself is in get_thread. */
+const changed = async (change: Promise<mailbox.ThreadChange>): Promise<mailbox.ChangeResult> => {
+  const { actionId, changed } = await change;
+  return { actionId, changed };
+};
+
 const MAX_BODY = 8000;
 
 export const TOOLS: ToolDef[] = [
@@ -104,9 +110,8 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (args, { db }) => {
       const id = str(args, "thread_id");
-      const thread = await getThreadRow(db, id);
+      const [thread, messages] = await ask(db, threadRow(db, id), messagesIn(db, id));
       if (!thread) throw new MailboxError(`No thread with id ${id}`, 404);
-      const messages = await getMessages(db, id);
       return {
         id: thread.id,
         subject: thread.subject,
@@ -135,7 +140,7 @@ export const TOOLS: ToolDef[] = [
     description: "Take a thread out of the inbox. It stays in All Mail and can be undone.",
     inputSchema: { type: "object", properties: { thread_id: threadProp, reason: reasonProp }, required: ["thread_id", "reason"] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: (args, ctx) => mailbox.archive(agentCtx(ctx, args), str(args, "thread_id")),
+    run: (args, ctx) => changed(mailbox.archive(agentCtx(ctx, args), str(args, "thread_id"))),
   },
   {
     name: "move_to_inbox",
@@ -143,7 +148,7 @@ export const TOOLS: ToolDef[] = [
     description: "Put an archived thread back in the inbox.",
     inputSchema: { type: "object", properties: { thread_id: threadProp, reason: reasonProp }, required: ["thread_id", "reason"] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: (args, ctx) => mailbox.unarchive(agentCtx(ctx, args), str(args, "thread_id")),
+    run: (args, ctx) => changed(mailbox.unarchive(agentCtx(ctx, args), str(args, "thread_id"))),
   },
   {
     name: "mark_read",
@@ -155,7 +160,7 @@ export const TOOLS: ToolDef[] = [
       required: ["thread_id", "reason"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: (args, ctx) => mailbox.markRead(agentCtx(ctx, args), str(args, "thread_id"), bool(args, "read", true)),
+    run: (args, ctx) => changed(mailbox.markRead(agentCtx(ctx, args), str(args, "thread_id"), bool(args, "read", true))),
   },
   {
     name: "star_thread",
@@ -167,7 +172,7 @@ export const TOOLS: ToolDef[] = [
       required: ["thread_id", "reason"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: (args, ctx) => mailbox.star(agentCtx(ctx, args), str(args, "thread_id"), bool(args, "starred", true)),
+    run: (args, ctx) => changed(mailbox.star(agentCtx(ctx, args), str(args, "thread_id"), bool(args, "starred", true))),
   },
   {
     name: "label_thread",
@@ -184,7 +189,7 @@ export const TOOLS: ToolDef[] = [
       required: ["thread_id", "reason"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: (args, ctx) => mailbox.label(agentCtx(ctx, args), str(args, "thread_id"), strList(args, "add"), strList(args, "remove")),
+    run: (args, ctx) => changed(mailbox.label(agentCtx(ctx, args), str(args, "thread_id"), strList(args, "add"), strList(args, "remove"))),
   },
   {
     name: "snooze_thread",
@@ -203,7 +208,7 @@ export const TOOLS: ToolDef[] = [
     run: (args, ctx) => {
       const until = Date.parse(str(args, "until"));
       if (Number.isNaN(until)) throw new MailboxError('"until" must be an ISO 8601 time.');
-      return mailbox.snooze(agentCtx(ctx, args), str(args, "thread_id"), until);
+      return changed(mailbox.snooze(agentCtx(ctx, args), str(args, "thread_id"), until));
     },
   },
   {
@@ -212,7 +217,7 @@ export const TOOLS: ToolDef[] = [
     description: "Bring a snoozed thread back to the inbox now.",
     inputSchema: { type: "object", properties: { thread_id: threadProp, reason: reasonProp }, required: ["thread_id", "reason"] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    run: (args, ctx) => mailbox.unsnooze(agentCtx(ctx, args), str(args, "thread_id")),
+    run: (args, ctx) => changed(mailbox.unsnooze(agentCtx(ctx, args), str(args, "thread_id"))),
   },
   {
     name: "draft_reply",

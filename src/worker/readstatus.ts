@@ -51,12 +51,19 @@ export function networkOf(ip: string | undefined): string | null {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+/** Every app checks in every few seconds, so a network it's still on is written down again only this often. */
+const NOTE_EVERY_MS = 3_600_000;
+
 /** Remembers that a signed-in app is on this network, and forgets networks it has left. */
 export async function noteOwnAddress(db: Db, ip: string | undefined, at = Date.now()) {
   const network = networkOf(ip);
   if (!network) return;
   await db.batch([
-    db.prepare("INSERT INTO own_addresses (address, seen_at) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET seen_at = excluded.seen_at").bind(network, at),
+    db
+      .prepare(
+        "INSERT INTO own_addresses (address, seen_at) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET seen_at = excluded.seen_at WHERE seen_at <= ?",
+      )
+      .bind(network, at, at - NOTE_EVERY_MS),
     db.prepare("DELETE FROM own_addresses WHERE seen_at <= ?").bind(at - OWN_ADDRESS_MS),
   ]);
 }

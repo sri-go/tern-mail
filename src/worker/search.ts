@@ -17,10 +17,12 @@ export const GMAIL_FETCH_PER_SEARCH = 15;
  */
 export async function searchMail(env: Env, db: Db, query: string, limit: number, gmail?: GmailClient): Promise<ThreadSummary[]> {
   const searchLocal = () => listThreads(db, { mailbox: "all", query, limit });
-  if (isDemo(env) || !(await getAccount(db))?.refresh_token) return searchLocal();
+  const account = isDemo(env) ? null : await getAccount(db);
+  if (!account?.refresh_token) return searchLocal();
 
   // Gmail looks while Tern reads its own copy, so a search waits for the slower one, not for both.
   const client = gmail ?? new GmailClient(env, db);
+  client.use(account);
   const listing = client.listThreads(query, Math.min(limit, 50));
   listing.catch(() => {}); // handled below; this keeps an early failure from going unhandled
   const local = await searchLocal();
@@ -28,12 +30,13 @@ export async function searchMail(env: Env, db: Db, query: string, limit: number,
   let remote: ThreadSummary[];
   try {
     const ids = ((await listing).threads ?? []).map((t) => t.id);
-    const known = new Set((await getThreadRows(db, ids)).map((t) => t.id));
+    const stored = await getThreadRows(db, ids);
+    const known = new Set(stored.map((t) => t.id));
     const missing = ids.filter((id) => !known.has(id)).slice(0, GMAIL_FETCH_PER_SEARCH);
     for (let i = 0; i < missing.length; i += 5) {
       await Promise.all(missing.slice(i, i + 5).map((id) => refreshThread(client, db, id)));
     }
-    remote = await getThreadRows(db, ids);
+    remote = [...stored, ...(await getThreadRows(db, missing))];
   } catch (err) {
     console.warn("Gmail search failed; showing local results", err);
     return local;

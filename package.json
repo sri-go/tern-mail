@@ -9,14 +9,13 @@
     "dev": "wrangler dev --port 8787",
     "db:migrate:local": "wrangler d1 migrations apply tern --local",
     "db:migrate:remote": "wrangler d1 migrations apply tern --remote",
-    "deploy": "wrangler d1 migrations apply tern --remote && wrangler deploy",
+    "deploy": "wrangler d1 migrations apply tern --remote && wrangler deploy --minify",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit",
     "test": "vitest run",
     "mac": "sh scripts/install-mac.sh",
     "release": "sh scripts/release-mac.sh"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.23.0",
     "hono": "^5.0.3"
   },
   "devDependencies": {
