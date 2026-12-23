@@ -10,6 +10,7 @@ import { GmailClient, GmailError } from "./gmail";
 import { fingerprint, hasVersion, versioned } from "./etag";
 import { accountStatus, counts, getChanges, home, recentMail } from "./home";
 import { exclusively } from "./lease";
+import { forgettingLesson } from "./lessons";
 import { listContacts } from "./contacts";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
@@ -181,7 +182,7 @@ app.get("/api/threads/:id/reply", async (c) =>
 
 app.post("/api/threads/:id/actions", async (c) => {
   const id = c.req.param("id");
-  const body = await c.req.json<{ action: string; until?: number; add?: string[]; remove?: string[] }>();
+  const body = await c.req.json<{ action: string; until?: number; add?: string[]; remove?: string[]; category?: string }>();
   const ctx = human(c.env);
   let result: mailbox.ThreadChange;
   switch (body.action) {
@@ -211,6 +212,9 @@ app.post("/api/threads/:id/actions", async (c) => {
       break;
     case "label":
       result = await mailbox.label(ctx, id, body.add ?? [], body.remove ?? []);
+      break;
+    case "categorize":
+      result = await mailbox.categorize(ctx, id, String(body.category ?? ""));
       break;
     default:
       throw new MailboxError(`Unknown action ${body.action}`);
@@ -376,6 +380,12 @@ app.post("/api/sorter", async (c) => {
     if (err instanceof SorterError) return c.json({ error: err.message }, 400);
     throw err;
   }
+  return c.json(await sorterStatus(c.env, db(c.env)));
+});
+
+// Has the sorter forget one thing it was taught. The email keeps its category.
+app.delete("/api/sorter/lessons/:thread", async (c) => {
+  await forgettingLesson(db(c.env), c.req.param("thread")).run();
   return c.json(await sorterStatus(c.env, db(c.env)));
 });
 

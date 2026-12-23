@@ -3,6 +3,8 @@ import type { Db } from "./db";
 import { getSetting, rowToMessage, setSetting } from "./db";
 import type { Env } from "./env";
 import { exclusively } from "./lease";
+import type { Lesson } from "./lessons";
+import { lessonsAbout } from "./lessons";
 import type { Verdict } from "./sorter";
 import { classifierFor, describeError, sortInput } from "./sorter";
 
@@ -10,7 +12,7 @@ import { classifierFor, describeError, sortInput } from "./sorter";
  * A trial of the sorter: what each of some AI models would say about emails that are already here.
  * It only writes its own setting. No label moves, nothing is marked as sorted and nothing shows in
  * Review. Whoever runs the server starts one by storing the setting `sorter_trial` as
- * {"models": [model ids], "messages": [message ids]}; the 2-minute schedule works through it and
+ * {"models": [model ids], "messages": [message ids]}, with "lessons" to try what it learns from; the 2-minute schedule works through it and
  * adds `results` and, when it can't go on, `error`. Delete the setting when done with it.
  */
 export const TRIAL_KEY = "sorter_trial";
@@ -18,6 +20,8 @@ export const TRIAL_KEY = "sorter_trial";
 export interface Trial {
   models: string[];
   messages: string[];
+  /** What to tell the models the person has taught the sorter. What they really taught it isn't used. */
+  lessons?: Lesson[];
   /** What each model said, by message id and then model id. */
   results?: Record<string, Record<string, Verdict>>;
   /** Set when a model couldn't be asked. The trial stops there, so a bad key isn't tried over and over. */
@@ -52,10 +56,12 @@ export async function runTrial(env: Env, db: Db): Promise<number> {
             results[id] = {};
             return;
           }
-          const input = sortInput(rowToMessage(row), JSON.parse(String(row.label_ids ?? "[]")) as string[]);
+          const message = rowToMessage(row);
+          const lessons = lessonsAbout(trial.lessons ?? [], message.fromEmail);
+          const input = sortInput(message, JSON.parse(String(row.label_ids ?? "[]")) as string[]);
           const said: Record<string, Verdict> = {};
           for (const m of models) {
-            said[m.id] = await m.classifier.classify(input).catch((err) => {
+            said[m.id] = await m.classifier.classify(input, lessons).catch((err) => {
               throw new TrialError(`${m.id}: ${describeError(err, m.classifier.name)}`);
             });
           }

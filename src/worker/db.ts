@@ -1,7 +1,7 @@
 import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, Split, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
 import { cleanMarks } from "./richtext";
-import { CATEGORY_LABEL } from "./sorter";
+import { CATEGORY_LABEL } from "./categories";
 import { getSplits, splitWhere } from "./splits";
 
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.

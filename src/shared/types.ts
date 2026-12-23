@@ -183,6 +183,19 @@ export interface SendResult {
   threadId?: string;
 }
 
+/** What the built-in sorter files an email as; "other" files it nowhere. */
+export type SortCategory = "needs_reply" | "travel" | "receipts" | "newsletters" | "notifications" | "promos" | "other";
+
+/** An email the person sorted by hand, which the sorter goes by for later mail like it. */
+export interface SortLesson {
+  threadId: string;
+  createdAt: number;
+  category: SortCategory;
+  fromName: string;
+  fromEmail: string;
+  subject: string;
+}
+
 /** A company whose AI models Tern can use. */
 export type AiProviderId = "claude" | "openai";
 
@@ -200,6 +213,8 @@ export interface SorterStatus {
   providers: { id: AiProviderId; name: string; secret: string; ready: boolean; models: { id: string; name: string }[] }[];
   lastRunAt: number | null;
   lastError: string | null;
+  /** What the person has taught it, newest first. */
+  lessons: SortLesson[];
 }
 
 export type BaseMailbox = "inbox" | "starred" | "snoozed" | "all" | "sent";
