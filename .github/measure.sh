@@ -4,7 +4,7 @@ NAME=$1; TREE=$2; shift 2; OUT=$PWD/out/$NAME; mkdir -p "$OUT"; ROOT=$PWD
 defaults delete dev.tern.mail >/dev/null 2>&1; rm -rf ~/Library/Application\ Support/dev.tern.mail* ~/Library/Containers/dev.tern.mail*
 cd "$TREE"
 npx wrangler dev --port 8787 > "$OUT/worker.log" 2>&1 &
-for i in $(seq 1 40); do curl -sf http://localhost:8787/auth/info >/dev/null && break; sleep 1; done
+for i in $(seq 1 120); do curl -sf http://localhost:8787/auth/info >/dev/null && break; sleep 1; done
 source "$ROOT/.github/demo-token.sh"
 ditto "$TREE/ios/build/Debug/Tern.app" "$OUT/Tern.app" # the updater replaces the one it runs from
 "$OUT/Tern.app/Contents/MacOS/Tern" -serverURL http://localhost:8787 -debugToken "$TOKEN" -measureTo "$OUT" "$@" > "$OUT/app.log" 2>&1 & PID=$!

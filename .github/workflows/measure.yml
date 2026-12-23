@@ -30,14 +30,14 @@ jobs:
           seed() {
             cd "$1"; npm ci --silent; cp .dev.vars.example .dev.vars
             npx wrangler d1 migrations apply tern --local >/dev/null
-            npx wrangler dev --port $2 > /dev/null 2>&1 & W=$!; for i in $(seq 1 40); do curl -sf http://localhost:$2/auth/info && break; sleep 1; done
+            npx wrangler dev --port $2 > /dev/null 2>&1 & W=$!; for i in $(seq 1 120); do curl -sf http://localhost:$2/auth/info && break; sleep 1; done
             curl -s -o /dev/null "http://localhost:$2/auth/login?app=x"; sleep 2; kill $W; sleep 1
             npx wrangler d1 execute tern --local --file "$RUNNER_TEMP/seed.sql" | tail -3
           }
           (seed "$PWD/../before" 8791) & A=$!
-          (seed "$PWD/../after" 8792) & B=$!
           (prepare "$PWD/../before"); (prepare "$PWD/../after")
-          wait $A; wait $B
+          wait $A
+          cp -R ../before/node_modules ../before/.wrangler ../before/.dev.vars ../after/
       - name: Before
         run: bash .github/measure.sh before "$PWD/../before"
       - name: After
