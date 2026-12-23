@@ -291,6 +291,20 @@ final class MacUI {
         }
     }
 
+    /// Opens the reply and has Tern write it. One that already waits here opens instead, and one you'd
+    /// started is left as it is.
+    func writeReply(_ threadId: String, model: AppModel) {
+        func isHere(_ writer: DraftWriter?) -> Bool { writer?.threadId == threadId && writer?.forwardOf == nil }
+        if !isHere(inlineReply), !isHere(compose), model.savedReply(in: threadId) == nil, let waiting = model.waitingReply(in: threadId) {
+            picked = []
+            selectedThread = threadId
+            compose = DraftWriter(ComposeContext(waiting), model: model)
+            return
+        }
+        reply(threadId, all: isHere(inlineReply) && inlineReplyAll, model: model)
+        if let writer = isHere(compose) ? compose : inlineReply, writer.fields.body.isEmpty { writer.writeForYou() }
+    }
+
     /// Opens the right pane on a forward of one email: the one named, the one picked in the list, or the newest.
     func forward(_ threadId: String, messageId: String? = nil, model: AppModel) {
         let picked = messageId ?? (threadId == selectedThread ? focusedMessage : nil)
@@ -344,7 +358,7 @@ final class MacUI {
     }
 
     /// The single-key shortcuts from the web app: E done, S star, H snooze, L category, Return or R reply,
-    /// A reply all, F forward, U unread, J and K to move (as the arrows do). C to write and Z to undo work in the whole
+    /// A reply all, D a reply written for you, F forward, U unread, J and K to move (as the arrows do). C to write and Z to undo work in the whole
     /// window, so they're in MacPaneKeys. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
     /// extend the selection, and then E, S, H, L and U act on all of them until Esc lets go.
@@ -412,6 +426,7 @@ final class MacUI {
         case "l": filing = t
         case "\r", "r": reply(t.id, all: false, model: model)
         case "a": reply(t.id, all: true, model: model)
+        case "d": writeReply(t.id, model: model)
         case "f": forward(t.id, model: model)
         case "u": toggleRead(all, model: model)
         default: return .ignored

@@ -3,7 +3,7 @@ import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|settings|search|compose|calendar|calendars|invite|select|sections|offline` to open on another tab.
+/// and `-startTab review|settings|search|compose|calendar|calendars|invite|write|draft|select|sections|offline` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")

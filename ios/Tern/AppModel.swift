@@ -956,6 +956,11 @@ final class AppModel {
         return yourDrafts.first { $0.threadId == threadId && $0.forwardOfMessageId == nil }.map { ComposeContext($0) }
     }
 
+    /// The reply that already waits for you in this thread, by Tern or one of your agents.
+    func waitingReply(in threadId: String) -> Draft? {
+        agentDrafts.first { $0.threadId == threadId && $0.forwardOfMessageId == nil }
+    }
+
     /// A forward of one email in a thread, or of its newest.
     func forwardContext(for threadId: String, messageId: String? = nil) async throws -> ComposeContext {
         var detail = await keptDetail(threadId)
@@ -1011,6 +1016,18 @@ final class AppModel {
             async let reads = api.readStatus()
             async let undo = api.undoSend()
             (sorter, readStatusOn, undoSend) = try await (status, reads, undo)
+        }
+        // On its own, so a server from before it still shows the rest.
+        if let latest = try? await api.replies() { replies = latest }
+    }
+
+    /// How Tern writes replies for you. Nil until settings load.
+    var replies: RepliesStatus?
+
+    func setReplies(ahead: Bool? = nil, model: String? = nil) async {
+        if let updated = await guarded({ try await api.setReplies(ahead: ahead, model: model) }) {
+            replies = updated
+            if ahead != nil { await refreshAll(quietly: true) }
         }
     }
 

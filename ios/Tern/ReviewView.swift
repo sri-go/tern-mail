@@ -46,25 +46,7 @@ struct ReviewView: View {
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)
             }
-            .confirmationDialog(
-                "Send this draft?",
-                isPresented: Binding(get: { confirmSend != nil }, set: { if !$0 { confirmSend = nil } }),
-                titleVisibility: .visible,
-                presenting: confirmSend
-            ) { draft in
-                Button("Send") {
-                    Task {
-                        do {
-                            try await model.sendDraft(draft.id)
-                        } catch {
-                            model.showProblem(error.localizedDescription)
-                        }
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { draft in
-                Text("It goes out from your Gmail. \(draft.recipients)")
-            }
+            .asksToSend($confirmSend)
     }
 
     private func rows(_ drafts: [Draft]) -> some View {
@@ -80,8 +62,42 @@ struct ReviewView: View {
     }
 }
 
+private struct AskToSend: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var draft: Draft?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Send this draft?",
+            isPresented: Binding(get: { draft != nil }, set: { if !$0 { draft = nil } }),
+            titleVisibility: .visible,
+            presenting: draft
+        ) { draft in
+            Button("Send") {
+                Task {
+                    do {
+                        try await model.sendDraft(draft.id)
+                    } catch {
+                        model.showProblem(error.localizedDescription)
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { draft in
+            Text("It goes out from your Gmail. \(draft.recipients)")
+        }
+    }
+}
+
+extension View {
+    /// Before a draft goes out from a list: says who it's to, and asks.
+    func asksToSend(_ draft: Binding<Draft?>) -> some View { modifier(AskToSend(draft: draft)) }
+}
+
 struct DraftRow: View {
     let draft: Draft
+    /// On its thread there's room for all of it, and its subject is already there.
+    var whole = false
     let send: () -> Void
     let edit: () -> Void
     let discard: () -> Void
@@ -89,7 +105,7 @@ struct DraftRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(draft.createdBy == "agent" ? "Agent draft" : "Your draft")
+                Text(draft.isMine ? "Your draft" : "Draft, waiting for you")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                 Spacer()
@@ -99,16 +115,16 @@ struct DraftRow: View {
             }
             Text(draft.recipients)
                 .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            if !draft.subject.isEmpty {
+                .lineLimit(whole ? nil : 1)
+            if !draft.subject.isEmpty, !whole {
                 Text(draft.subject)
                     .font(.subheadline)
                     .lineLimit(1)
             }
             Text(draft.content.attributed)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(4)
+                .font(whole ? .body : .footnote)
+                .foregroundStyle(whole ? .primary : .secondary)
+                .lineLimit(whole ? nil : 4)
             DraftExtras(draft: draft)
             SendProblem(draft: draft)
             if !draft.reason.isEmpty {

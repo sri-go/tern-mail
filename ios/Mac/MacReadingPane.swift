@@ -14,6 +14,7 @@ struct MacReadingPane: View {
                     CategoryButton()
                     ReplyButton(all: false)
                     ReplyButton(all: true)
+                    WriteReplyButton()
                     ForwardButton()
                 }
             }
@@ -172,6 +173,20 @@ private struct ReplyButton: View {
             Label(all ? "Reply All" : "Reply", systemImage: all ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left")
         }
         .help(all ? "Reply all (A)" : "Reply (R)")
+    }
+}
+
+private struct WriteReplyButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        Button {
+            if let id = ui.selectedThread { ui.writeReply(id, model: model) }
+        } label: {
+            Label("Write a Reply for Me", systemImage: "sparkles")
+        }
+        .help("Write a reply for me (D)")
     }
 }
 
@@ -442,7 +457,7 @@ struct MacMessageCard: View {
     }
 }
 
-/// A reply an agent wrote, or one you left unfinished. It waits here until you send it, change it or throw it away.
+/// A reply Tern or an agent wrote, or one you left unfinished. It waits here until you send it, change it or throw it away.
 struct MacDraftCard: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -451,7 +466,7 @@ struct MacDraftCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(draft.isMine ? "Your draft" : "Agent draft, waiting for you", systemImage: draft.isMine ? "pencil" : "sparkles")
+            Label(draft.isMine ? "Your draft" : "Draft, waiting for you", systemImage: draft.isMine ? "pencil" : "sparkles")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
             if !draft.reason.isEmpty {
@@ -528,6 +543,7 @@ struct MacInlineReply: View {
                 .frame(minHeight: 110, maxHeight: 360)
                 .disabled(writer.sending)
             SignaturePreview(writer: writer)
+            WriteForMe(writer: writer, keys: !ui.dockFocused)
             KeptHereNote(writer: writer)
             DraftFiles(writer: writer)
             if let error = writer.error {

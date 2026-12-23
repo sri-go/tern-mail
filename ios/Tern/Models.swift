@@ -303,7 +303,18 @@ nonisolated struct SorterStatus: Codable {
     var lessons: [SortLesson]?
 }
 
-/// A company whose AI models can sort mail.
+/// The replies Tern writes: whether it also drafts them before you ask, and the AI model it asks.
+nonisolated struct RepliesStatus: Codable {
+    var ahead: Bool
+    /// Whether it can reach the chosen model: "connected", "missing" (no API key) or "demo".
+    var ai: String
+    var model: String
+    var providers: [AIProvider]
+    /// Why the last draft it tried to write by itself didn't work.
+    var lastError: String?
+}
+
+/// A company whose AI models can sort mail and write replies.
 nonisolated struct AIProvider: Codable, Identifiable {
     var id: String
     var name: String

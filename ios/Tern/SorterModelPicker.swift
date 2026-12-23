@@ -7,14 +7,25 @@ struct SorterModelPicker: View {
 
     var body: some View {
         if let sorter = model.sorter, let chosen = sorter.model, let providers = sorter.providers {
-            Picker("Sort with", selection: Binding(
-                get: { chosen },
-                set: { id in Task { await model.setSorter(model: id) } }
-            )) {
-                ForEach(providers) { provider in
-                    Section(provider.name) {
-                        ForEach(provider.models) { Text($0.name).tag($0.id) }
-                    }
+            AIModelPicker(title: "Sort with", chosen: chosen, providers: providers) { id in
+                Task { await model.setSorter(model: id) }
+            }
+        }
+    }
+}
+
+/// The AI models there are, by company.
+struct AIModelPicker: View {
+    let title: String
+    let chosen: String
+    let providers: [AIProvider]
+    let choose: (String) -> Void
+
+    var body: some View {
+        Picker(title, selection: Binding(get: { chosen }, set: choose)) {
+            ForEach(providers) { provider in
+                Section(provider.name) {
+                    ForEach(provider.models) { Text($0.name).tag($0.id) }
                 }
             }
         }

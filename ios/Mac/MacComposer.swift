@@ -141,6 +141,7 @@ struct MacDraftForm: View {
                     .onTapGesture { control.focus() }
             }
             VStack(alignment: .leading, spacing: 12) {
+                WriteForMe(writer: writer, keys: hasKeys)
                 KeptHereNote(writer: writer)
                 if writer.forwardOf != nil {
                     Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
@@ -184,7 +185,7 @@ struct MacDraftForm: View {
         .onChange(of: ui.dockFocus) { if docked { control.focus() } }
     }
 
-    /// Whether ⌘Return and ⇧⌘A are for this email. With one popped out there can be two on screen,
+    /// Whether ⌘Return, ⇧⌘A and ⌘J are for this email. With one popped out there can be two on screen,
     /// and the wrong one must never go out.
     private var hasKeys: Bool { docked == ui.dockFocused }
 
