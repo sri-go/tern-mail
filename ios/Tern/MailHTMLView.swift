@@ -213,9 +213,17 @@ nonisolated enum MailHTML {
     private static let ownHeight = "data-tern-own-height"
     /// Marks an image that keeps the proportions its sender wrote on it, whatever its width.
     private static let ownRatio = "data-tern-own-ratio"
+    /// On the body of an email drawn smaller to fit: how much smaller, and the style its sender gave the body.
+    static let scale = "data-tern-scale"
+    private static let keptStyle = "data-tern-kept-style"
 
-    /// Gives images the size their sender meant, as far as it fits. Run it in the app's own script
-    /// world as images load, and again whenever the width changes.
+    /// Fits the email to the view: the whole of it when it's too wide, then each image. Run it in the
+    /// app's own script world as images load, and again whenever the width changes.
+    ///
+    /// Many emails are laid out in a table of a fixed width, often 600, and on a phone the right of it would
+    /// be cut off. Such an email is laid out as wide as it needs and drawn smaller, as in Apple's Mail. It's
+    /// scaled rather than zoomed, so everything measured here stays in the email's own sizes. It never gets
+    /// smaller than 40%, where nothing can be read any more.
     ///
     /// The page caps images at their container's width so big ones can't spill out. But a table
     /// column counts a capped image as having no width of its own, so a logo in a column the sender
@@ -227,12 +235,20 @@ nonisolated enum MailHTML {
     /// drops the height="20" of a one-dot image stretched into a thin gap, which then grows as tall as it's
     /// wide. So an image goes by the width and height written on it, not by its file's proportions, unless
     /// the sender's own styles say otherwise.
-    static let fitImagesScript = """
+    static let fitScript = """
     (() => { try {
       const mark = "\(ownWidth)", heightMark = "\(ownHeight)", ratioMark = "\(ownRatio)";
       const keptHeight = "data-tern-kept-height", root = document.documentElement;
       const images = [...document.querySelectorAll("img")];
-      if (!images.length) return;
+      const body = document.body, scaleMark = "\(scale)", keptStyle = "\(keptStyle)";
+      if (!body) return;
+      const unscale = () => {
+        if (!body.hasAttribute(scaleMark)) return;
+        body.setAttribute("style", body.getAttribute(keptStyle) ?? "");
+        body.removeAttribute(scaleMark);
+        body.removeAttribute(keptStyle);
+      };
+      unscale();
       // Back to how the sender had it. The heights changed below are kept on the images themselves.
       for (const img of images) {
         for (const name of [mark, heightMark, ratioMark]) img.removeAttribute(name);
@@ -269,6 +285,33 @@ nonisolated enum MailHTML {
           if (Math.min(img.naturalWidth, img.naturalHeight) <= 2 || Math.abs(h / w / own - 1) < 0.05) img.setAttribute(heightMark, "");
         }
       }
+
+      const room = root.clientWidth, smallest = 0.4;
+      if (room > 0 && root.scrollWidth > room + 1) {
+        const { marginLeft, marginRight, marginTop } = getComputedStyle(body);
+        const [left, right, top] = [marginLeft, marginRight, marginTop].map(v => parseFloat(v) || 0);
+        const rightToLeft = getComputedStyle(root).direction === "rtl";
+        body.setAttribute(keptStyle, body.getAttribute("style") ?? "");
+        const set = (name, value) => body.style.setProperty(name, value, "important");
+        // The email's own width, with the margin that it ran over.
+        const before = root.scrollWidth, whole = Math.min(before + (rightToLeft ? left : right), room / smallest);
+        body.setAttribute(scaleMark, room / whole);
+        set("box-sizing", "border-box");
+        set("min-width", "0");
+        set("max-width", "none");
+        set("width", whole - left - right + "px");
+        set("margin-left", left + "px");
+        set("margin-right", right + "px");
+        set("transform-origin", (rightToLeft ? `calc(100% + ${right}px)` : -left + "px") + " " + -top + "px");
+        // A part wider than 100% runs over however much room there is, so making the email smaller wouldn't help.
+        if (root.scrollWidth / whole > 0.95 * before / room) unscale();
+      }
+      // Last, as it changes what the page measures.
+      const shrink = () => {
+        const scale = body.getAttribute(scaleMark);
+        if (scale) body.style.setProperty("transform", `scale(${scale})`, "important");
+      };
+      if (!images.length) return shrink();
 
       const sizes = () => images.map(img => img.getBoundingClientRect());
       const width = e => e.getBoundingClientRect().width;
@@ -313,6 +356,7 @@ nonisolated enum MailHTML {
         images[i].setAttribute(keptHeight, style.getPropertyValue("height") + "!" + style.getPropertyPriority("height"));
         style.setProperty("height", height + "px", "important");
       }
+      shrink();
     } catch {} })();
     """
 
@@ -696,7 +740,7 @@ struct MailWebView: PlatformViewRepresentable {
             guard readable else { return }
             guard !measuring else { measureAgain = true; return }
             measuring = true
-            webView.evaluateJavaScript(MailHTML.fitImagesScript + Self.measureScript, in: nil, in: .defaultClient) { [weak self, weak webView] result in
+            webView.evaluateJavaScript(MailHTML.fitScript + Self.measureScript, in: nil, in: .defaultClient) { [weak self, weak webView] result in
                 guard let self else { return }
                 measuring = false
                 if case .success(let value) = result, let h = value as? Double, h > 0, height.wrappedValue != CGFloat(h) {
@@ -723,7 +767,8 @@ struct MailWebView: PlatformViewRepresentable {
           b.style.setProperty("height", "max-content", "important");
           b.style.setProperty("min-height", "0", "important");
           const s = getComputedStyle(b);
-          const height = Math.ceil(b.scrollHeight + parseFloat(s.marginTop) + parseFloat(s.marginBottom));
+          const scale = parseFloat(b.getAttribute("\(MailHTML.scale)")) || 1;
+          const height = Math.ceil((b.scrollHeight + parseFloat(s.marginTop) + parseFloat(s.marginBottom)) * scale);
           [h, b].forEach((e, i) => kept[i] === null ? e.removeAttribute("style") : e.setAttribute("style", kept[i]));
           return height;
         })()
