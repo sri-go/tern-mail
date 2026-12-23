@@ -34,6 +34,8 @@ export interface Ctx {
   provider: MailProvider;
   actor: Actor;
   reason?: string;
+  /** Set only by Tern's own sorter, never from what an agent sends: Review leaves its labels out. */
+  sorter?: true;
   /** The Worker's public address. Sent mail carries a read-status pixel only when this is set. */
   origin?: string;
 }
@@ -57,8 +59,8 @@ const PROTECTED_LABELS = new Set(["TRASH", "SPAM", "SENT", "DRAFT", "CHAT"]);
 
 function logEntry(ctx: Ctx, kind: ActionKind, threadId: string | null, params: Record<string, unknown>, undo: UndoSpec | null): Stmt {
   return ctx.db
-    .prepare("INSERT INTO actions (created_at, actor, kind, thread_id, params, reason, undo) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(Date.now(), ctx.actor, kind, threadId, JSON.stringify(params), (ctx.reason ?? "").slice(0, 500), undo ? JSON.stringify(undo) : null);
+    .prepare("INSERT INTO actions (created_at, actor, kind, thread_id, params, reason, undo, by_sorter) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(Date.now(), ctx.actor, kind, threadId, JSON.stringify(params), (ctx.reason ?? "").slice(0, 500), undo ? JSON.stringify(undo) : null, ctx.sorter ? 1 : 0);
 }
 
 async function record(ctx: Ctx, kind: ActionKind, threadId: string | null, params: Record<string, unknown>, undo: UndoSpec | null): Promise<number> {
@@ -178,9 +180,18 @@ export async function wakeSnoozed(db: Db, provider: MailProvider): Promise<numbe
 
 export const listActions = (db: Db, opts: { limit?: number; actor?: Actor } = {}): Promise<ActionRecord[]> => askOne(db, actionsBy(db, opts));
 
-export function actionsBy(db: Db, opts: { limit?: number; actor?: Actor } = {}): Ask<ActionRecord[]> {
+/**
+ * What agents did, for the person to look over in Review: not the labels the sorter puts on, which
+ * are only filing. Those stay in the log, and mail it archives does show.
+ */
+export function actionsToReview(db: Db, limit?: number): Ask<ActionRecord[]> {
+  return actionsBy(db, { limit, actor: "agent", and: "NOT (a.by_sorter = 1 AND a.kind = 'label')" });
+}
+
+export function actionsBy(db: Db, opts: { limit?: number; actor?: Actor; and?: string } = {}): Ask<ActionRecord[]> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
-  const where = opts.actor ? "WHERE a.actor = ?" : "";
+  const wanted = [opts.actor && "a.actor = ?", opts.and].filter(Boolean);
+  const where = wanted.length ? `WHERE ${wanted.join(" AND ")}` : "";
   const stmt = db.prepare(
     `SELECT a.*, t.subject AS thread_subject FROM actions a LEFT JOIN threads t ON t.id = a.thread_id ${where} ORDER BY a.id DESC LIMIT ${limit}`,
   );
