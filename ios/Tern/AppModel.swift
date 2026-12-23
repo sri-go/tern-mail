@@ -134,6 +134,7 @@ final class AppModel {
     /// Emails you started and haven't sent.
     var yourDrafts: [Draft] { drafts.filter(\.isMine) }
     var pendingCount: Int { agentDrafts.count }
+    var nothingToReview: Bool { waitingEmails.isEmpty && drafts.isEmpty && scheduled.isEmpty && agentActions.isEmpty }
     /// The name of the list on screen: the chosen tab inside the inbox, else the mailbox.
     var mailboxTitle: String {
         if splitsOn, let tab = splits.first(where: { $0.id == activeSplit }) { return tab.name }

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The bar along the bottom, out of sight until you touch there. Slide a finger along the bottom and an
-/// icon for each list comes out under it, while the mail turns page by page; or tap for the icons, and
-/// again to choose one. It goes away by itself.
+/// The bar along the bottom: a faint dot for each list, until you touch there. Slide a finger along the
+/// bottom and the dots open into icons under it, while the mail turns page by page; or tap for the icons, and
+/// again to choose one. It folds back into dots by itself.
 /// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
     static let review = "tern:review"
@@ -16,12 +16,14 @@ struct SectionBar: View {
     /// The icons are showing.
     @State private var out = false
     @State private var sliding = false
-    /// It has shown itself once, since nothing else says it's there.
+    /// It has shown itself once, to say what the dots are.
     @AppStorage("sectionBarSeen") private var seen = false
     /// Where the finger is or last was, from the bar's left edge.
     @State private var finger: CGFloat = 0
     @State private var width: CGFloat = 0
     @State private var nameWidth: CGFloat = 0
+    /// The strip under the bar that holds the home indicator, on phones that have one.
+    @State private var home: CGFloat = 0
     @State private var touch = Touch()
     @GestureState private var touching = false
 
@@ -51,7 +53,7 @@ struct SectionBar: View {
 
     var body: some View {
         let items = items
-        let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil)
+        let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil, home: home)
         ZStack(alignment: .bottom) {
             Color.clear
             Capsule()
@@ -72,11 +74,24 @@ struct SectionBar: View {
         }
         .frame(height: Row.height)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .overlay(alignment: .bottom) {
+        .padding(.bottom, 8)
+        .background {
+            // The mail fades out towards the edge, so the dots and icons don't sit on its text.
+            let paper = Color(chosen == Self.review && !model.nothingToReview ? .systemGroupedBackground : .systemBackground)
+            LinearGradient(stops: [.init(color: paper.opacity(0), location: 0), .init(color: paper.opacity(0.9), location: 0.6), .init(color: paper, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -16)
+                .padding(.horizontal, -16)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { home = $0 }
+        .overlay {
+            // On down to the edge of the screen, where a thumb often lands.
             Color.clear
-                .frame(height: out ? Row.height : 44)
                 .contentShape(.rect)
                 .gesture(slide(items, row))
+                .ignoresSafeArea(.container, edges: .bottom)
         }
         .coordinateSpace(.named("bar"))
         .onChange(of: touching) { if !touching { lifted() } }
@@ -110,12 +125,22 @@ struct SectionBar: View {
         item.count > 0 ? "\(item.name) \(item.count.formatted())" : item.name
     }
 
+    /// A dot, and the icon it opens into.
     private func mark(_ item: Item, under: Bool) -> some View {
-        // Drawn at its largest and scaled down, so it's sharp at every size.
-        Image(systemName: item.icon)
-            .font(.system(size: Row.largest, weight: .medium))
-            .foregroundStyle(item.id == chosen ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            .opacity(out ? 1 : 0)
+        let on = item.id == chosen
+        // A draft is waiting for you, which nothing else on the inbox says.
+        let waiting = item.id == Self.review && item.count > 0
+        // Both are drawn at the icon's largest size and scaled down, so it's sharp at every size.
+        return ZStack {
+            Circle()
+                .fill(on ? Color.accentColor : waiting ? .orange : .secondary)
+                .frame(width: on || waiting ? 30 : 24)
+                .opacity(out ? 0 : on || waiting ? 1 : 0.45)
+            Image(systemName: item.icon)
+                .font(.system(size: Row.largest, weight: .medium))
+                .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .opacity(out ? 1 : 0)
+        }
     }
 
     private func name(_ item: Item) -> some View {
@@ -141,7 +166,9 @@ struct SectionBar: View {
                 if touch.slid {
                     finger = drag.location.x
                 } else {
-                    guard abs(drag.translation.width) > 7 else { return }
+                    // Up from here is the swipe that goes home, which isn't a touch on the bar.
+                    if abs(drag.translation.height) > 7 { touch.rest?.cancel() }
+                    guard abs(drag.translation.width) > 7, abs(drag.translation.width) > abs(drag.translation.height) else { return }
                     touch.slid = true
                     finger = drag.location.x
                     show()
@@ -204,7 +231,7 @@ struct SectionBar: View {
 private struct Row {
     static let height: CGFloat = 54
     static let largest: CGFloat = 34
-    /// From one icon to the next while hidden, so they spread out as they appear.
+    /// From one icon to the next while hidden, as dots.
     private static let folded: CGFloat = 13
     /// How far the icons beside the finger move apart.
     private static let push: CGFloat = 14
@@ -213,6 +240,7 @@ private struct Row {
     let width: CGFloat
     let out: Bool
     let finger: CGFloat?
+    let home: CGFloat
 
     /// From one icon to the next. All of them fit, however many there are.
     private var step: CGFloat { min(44, max(1, width - 16 - 2 * Self.push) / CGFloat(max(count, 1))) }
@@ -251,8 +279,9 @@ private struct Row {
         return resting + (1 - resting) * growth(i)
     }
 
-    /// How high its middle is above the bottom of the bar.
-    func rise(_ i: Int) -> CGFloat { out ? Self.height / 2 + 9 * growth(i) : 13 }
+    /// How high its middle is above the bottom of the bar. The dots go below it, just above the home
+    /// indicator, where the mail has faded out.
+    func rise(_ i: Int) -> CGFloat { out ? Self.height / 2 + 9 * growth(i) : 13 - min(max(home - 7, 0), 27) }
 }
 
 // ---------- turning the page ----------
