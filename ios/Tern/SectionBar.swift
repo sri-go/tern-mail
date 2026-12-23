@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// The bar along the bottom, out of sight until you touch there. Slide a finger along the bottom and an
-/// icon for each list comes out under it, while the mail turns page by page; or tap for the icons, and
-/// again to choose one. It goes away by itself.
+/// The bar along the bottom: a faint dot for each list, until you touch there. Slide a finger along the
+/// bottom and the dots open into icons under it, while the mail turns page by page; or tap for the icons, and
+/// again to choose one. It folds back into dots by itself.
 /// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
     static let review = "tern:review"
+    private static let below: CGFloat = 24
 
     @Environment(AppModel.self) private var model
     /// The list on screen: a `MailPlace`'s id, or `review`.
@@ -16,7 +17,7 @@ struct SectionBar: View {
     /// The icons are showing.
     @State private var out = false
     @State private var sliding = false
-    /// It has shown itself once, since nothing else says it's there.
+    /// It has shown itself once, to say what the dots are.
     @AppStorage("sectionBarSeen") private var seen = false
     /// Where the finger is or last was, from the bar's left edge.
     @State private var finger: CGFloat = 0
@@ -73,10 +74,13 @@ struct SectionBar: View {
         .frame(height: Row.height)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .bottom) {
+            // On past the bar towards the edge of the screen, where a thumb often lands. Not all the
+            // way: iOS takes a sideways slide there for switching apps.
             Color.clear
-                .frame(height: out ? Row.height : 44)
+                .frame(height: Row.height + Self.below)
                 .contentShape(.rect)
                 .gesture(slide(items, row))
+                .offset(y: Self.below)
         }
         .coordinateSpace(.named("bar"))
         .onChange(of: touching) { if !touching { lifted() } }
@@ -110,12 +114,22 @@ struct SectionBar: View {
         item.count > 0 ? "\(item.name) \(item.count.formatted())" : item.name
     }
 
+    /// A dot, and the icon it opens into.
     private func mark(_ item: Item, under: Bool) -> some View {
-        // Drawn at its largest and scaled down, so it's sharp at every size.
-        Image(systemName: item.icon)
-            .font(.system(size: Row.largest, weight: .medium))
-            .foregroundStyle(item.id == chosen ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            .opacity(out ? 1 : 0)
+        let on = item.id == chosen
+        // A draft is waiting for you, which nothing else on the inbox says.
+        let waiting = item.id == Self.review && item.count > 0
+        // Both are drawn at the icon's largest size and scaled down, so it's sharp at every size.
+        return ZStack {
+            Circle()
+                .fill(on ? Color.accentColor : waiting ? .orange : .secondary)
+                .frame(width: on || waiting ? 30 : 24)
+                .opacity(out ? 0 : on || waiting ? 1 : 0.45)
+            Image(systemName: item.icon)
+                .font(.system(size: Row.largest, weight: .medium))
+                .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .opacity(out ? 1 : 0)
+        }
     }
 
     private func name(_ item: Item) -> some View {
@@ -141,7 +155,9 @@ struct SectionBar: View {
                 if touch.slid {
                     finger = drag.location.x
                 } else {
-                    guard abs(drag.translation.width) > 7 else { return }
+                    // Up from here is the swipe that goes home, which isn't a touch on the bar.
+                    if abs(drag.translation.height) > 7 { touch.rest?.cancel() }
+                    guard abs(drag.translation.width) > 7, abs(drag.translation.width) > abs(drag.translation.height) else { return }
                     touch.slid = true
                     finger = drag.location.x
                     show()
@@ -204,7 +220,7 @@ struct SectionBar: View {
 private struct Row {
     static let height: CGFloat = 54
     static let largest: CGFloat = 34
-    /// From one icon to the next while hidden, so they spread out as they appear.
+    /// From one icon to the next while hidden, as dots.
     private static let folded: CGFloat = 13
     /// How far the icons beside the finger move apart.
     private static let push: CGFloat = 14
