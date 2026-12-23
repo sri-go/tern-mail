@@ -18,6 +18,7 @@ import {
   rowToThread,
   settingsFor,
   SNOOZE_LABEL_NAME,
+  THREAD_COLUMNS,
   threadRow,
 } from "./db";
 import { GmailError } from "./gmail";
@@ -247,7 +248,7 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     ctx.db,
     { stmt: ctx.db.prepare("SELECT * FROM actions WHERE id = ?").bind(actionId), read: ([r]) => r },
     {
-      stmt: ctx.db.prepare("SELECT * FROM threads WHERE id = (SELECT thread_id FROM actions WHERE id = ?)").bind(actionId),
+      stmt: ctx.db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = (SELECT thread_id FROM actions WHERE id = ?)`).bind(actionId),
       read: ([r]) => (r ? rowToThread(r) : null),
     },
   );

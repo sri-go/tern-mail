@@ -279,7 +279,7 @@ describe("changing a thread", () => {
     const w = watched(db);
     await mailbox.archive({ db: w.db, provider: new DemoProvider(w.db), actor: "human" }, "demo-project");
     expect((await getThreadRow(db, "demo-project"))!.inInbox).toBe(false);
-    expect(w.writes().filter((s) => /messages/.test(s))).toEqual([]);
+    expect(w.writes().filter((s) => /(INTO|UPDATE|DELETE FROM) messages/.test(s))).toEqual([]);
     expect(w.writes()).toHaveLength(2);
   });
 });

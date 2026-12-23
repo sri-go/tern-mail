@@ -220,6 +220,19 @@ const threads: DemoThread[] = [
     ],
   },
   {
+    id: "demo-sent",
+    subject: "Dinner on Saturday?",
+    labels: ["SENT"],
+    messages: [
+      {
+        from: ME,
+        to: "Sam Lee <sam@example.net>, nora@example.net",
+        ago: 30 * H,
+        body: "Are you two free on Saturday? I was thinking of trying the new noodle place around seven.",
+      },
+    ],
+  },
+  {
     id: "demo-old",
     subject: "Photos from the hike",
     labels: ["Label_travel"],
