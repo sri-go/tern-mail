@@ -61,6 +61,8 @@ final class MacUI {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
     var snoozing: ThreadSummary?
+    /// The email whose category is being chosen, in a sheet like Snooze's.
+    var filing: ThreadSummary?
     /// The stacks you've opened, by the id of each one's newest email. Folded otherwise.
     var openStacks: Set<String> = []
     var labels: [MailLabel] = [] {
@@ -102,7 +104,7 @@ final class MacUI {
 
     /// The sorter's labels, in its own order. Labels from other mail apps stay on threads but
     /// out of the sidebar.
-    static let sorterLabels = ["Needs reply", "Travel", "Receipts", "Newsletters", "Notifications", "Promos"]
+    static let sorterLabels = SortCategory.allCases.filter { $0 != .other }.map(\.name)
 
     private(set) var sortedLabels: [MailLabel] = []
 
@@ -193,7 +195,7 @@ final class MacUI {
         let list = visible(model)
         if searchResults != nil {
             picked = []
-        } else if !AppModel.belongs(AppModel.predicted(t, action), in: model.mailbox) {
+        } else if !model.stays(AppModel.predicted(t, action), after: action, in: model.listMailbox) {
             picked.remove(t.id)
             if selectedThread == t.id, let i = list.firstIndex(where: { $0.id == t.id }) {
                 let rest = list.filter { $0.id != t.id }
@@ -341,11 +343,11 @@ final class MacUI {
         steps += 1
     }
 
-    /// The single-key shortcuts from the web app: E done, S star, H snooze, Return or R reply,
+    /// The single-key shortcuts from the web app: E done, S star, H snooze, L category, Return or R reply,
     /// A reply all, F forward, U unread, J and K to move (as the arrows do). C to write and Z to undo work in the whole
     /// window, so they're in MacPaneKeys. On a folded stack, Return opens it,
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
-    /// extend the selection, and then E, S, H and U act on all of them until Esc lets go.
+    /// extend the selection, and then E, S, H, L and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
         // While you're writing, no email shows as selected, so no key should act on one.
         if writing, characters != "j", characters != "k" {
@@ -377,6 +379,7 @@ final class MacUI {
             case "e": done(chosen, model: model)
             case "s": toggleStar(chosen, model: model)
             case "h": snoozing = chosen[0]
+            case "l": filing = chosen[0]
             case "u": toggleRead(chosen, model: model)
             // Replying and forwarding are for one email at a time. Letters stop here all the same: the
             // list would take them as the start of a sender's name, jump there and drop the selection.
@@ -406,6 +409,7 @@ final class MacUI {
         case "e": done(all, model: model)
         case "s": toggleStar(all, model: model)
         case "h": snoozing = t
+        case "l": filing = t
         case "\r", "r": reply(t.id, all: false, model: model)
         case "a": reply(t.id, all: true, model: model)
         case "f": forward(t.id, model: model)

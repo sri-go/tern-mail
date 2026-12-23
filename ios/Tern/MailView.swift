@@ -297,6 +297,9 @@ struct ThreadList: View {
             act(thread.starred ? .unstar : .star, on: thread)
         }
         Button("Snooze", systemImage: "clock") { snoozing = thread }
+        Menu("Category", systemImage: "tag") {
+            CategoryChoices(current: model.category(of: thread)) { act($0, on: thread) }
+        }
         Button(thread.unread ? "Mark Read" : "Mark Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge") {
             act(thread.unread ? .read : .unread, on: thread)
         }

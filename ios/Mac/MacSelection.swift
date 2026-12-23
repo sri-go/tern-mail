@@ -179,6 +179,7 @@ struct MacPickedPane: View {
                     ui.toggleStar(threads, model: model)
                 }
                 button("Snooze…", icon: "clock", key: "H") { ui.snoozing = threads.first }
+                button("Category…", icon: "tag", key: "L") { ui.filing = threads.first }
                 button(unread ? "Mark Read" : "Mark Unread", icon: unread ? "envelope.open" : "envelope.badge", key: "U") {
                     ui.toggleRead(threads, model: model)
                 }

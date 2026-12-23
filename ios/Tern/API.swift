@@ -17,6 +17,9 @@ nonisolated struct Empty: Decodable {}
 nonisolated enum ThreadAction: Codable, Equatable {
     case archive, unarchive, read, unread, star, unstar, unsnooze
     case snooze(Date)
+    /// Files it under one of the sorter's categories. The ids are those of their labels, as far as this app
+    /// knows them, to show the change before the server has made it.
+    case categorize(SortCategory, add: String?, remove: [String])
 
     var payload: [String: Any] {
         switch self {
@@ -28,6 +31,7 @@ nonisolated enum ThreadAction: Codable, Equatable {
         case .unstar: ["action": "unstar"]
         case .unsnooze: ["action": "unsnooze"]
         case .snooze(let until): ["action": "snooze", "until": until.serverMillis]
+        case .categorize(let category, _, _): ["action": "categorize", "category": category.rawValue]
         }
     }
 
@@ -42,6 +46,7 @@ nonisolated enum ThreadAction: Codable, Equatable {
         case .unstar: "Unstarred"
         case .unsnooze: "Back in inbox"
         case .snooze(let until): "Snoozed until \(until.formatted(.dateTime.weekday(.abbreviated).hour().minute()))"
+        case .categorize(let category, _, _): category == .other ? "Taken out of its category" : "Filed under \(category.name)"
         }
     }
 
@@ -348,6 +353,10 @@ struct API {
         if let archiveNoise { body["archiveNoise"] = archiveNoise }
         if let model { body["model"] = model }
         return try await call("/api/sorter", method: "POST", json: body)
+    }
+
+    func forgetLesson(_ threadId: String) async throws -> SorterStatus {
+        try await call("/api/sorter/lessons/\(Self.path(threadId))", method: "DELETE")
     }
 
     func readStatus() async throws -> Bool {

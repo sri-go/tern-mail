@@ -71,6 +71,12 @@ struct MacMailWindow: View {
         .sheet(item: $ui.snoozing) { thread in
             MacSnoozeSheet { date in ui.act({ _ in .snooze(date) }, on: ui.targets(thread, model: model), model: model) }
         }
+        .sheet(item: $ui.filing) { thread in
+            let threads = ui.targets(thread, model: model)
+            MacCategorySheet(current: model.category(of: threads)) { category in
+                ui.act({ _ in model.filing(under: category) }, on: threads, model: model)
+            }
+        }
         .background { MacPaneKeys() }
         .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay {
@@ -124,6 +130,46 @@ private struct MacSnoozeSheet: View {
         } label: {
             Text(option.label).frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// Which category an email belongs in, from the keyboard: its number, or Esc.
+private struct MacCategorySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let current: SortCategory?
+    let choose: (SortCategory) -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("Sort mail like this as")
+                .font(.headline)
+                .padding(.bottom, 6)
+            ForEach(Array(SortCategory.allCases.enumerated()), id: \.element) { i, category in
+                Button {
+                    dismiss()
+                    if category != current { choose(category) }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: category == current ? "checkmark" : category.icon)
+                            .frame(width: 20)
+                        Text(category.name)
+                        Spacer(minLength: 8)
+                        Text("\(i + 1)")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [])
+            }
+            Button(role: .cancel) { dismiss() } label: {
+                Text("Cancel").frame(maxWidth: .infinity)
+            }
+            .keyboardShortcut(.cancelAction)
+            .padding(.top, 6)
+        }
+        .controlSize(.large)
+        .padding(20)
+        .frame(width: 240)
     }
 }
 
@@ -334,6 +380,9 @@ struct MacThreadList: View {
             ForEach(Snooze.options()) { option in
                 Button(option.label) { ui.act({ _ in .snooze(option.date) }, on: threads, model: model) }
             }
+        }
+        Menu("Category") {
+            CategoryChoices(current: model.category(of: threads)) { action in ui.act({ _ in action }, on: threads, model: model) }
         }
         Divider()
         Button(selected ? "Deselect" : "Select") { ui.togglePick(thread.id, model: model) }

@@ -209,6 +209,11 @@ struct MacCommandPalette: View {
         return ui.summary(id, model: model)
     }
 
+    private func category(group: String, run: @escaping () -> Void) -> MacCommand {
+        MacCommand(id: "category", group: group, title: "Category…", shortcut: "L", icon: "tag",
+                   keywords: ["label", "file", "sort", "teach"] + MacUI.sorterLabels.map { $0.lowercased() }, run: run)
+    }
+
     private func commands() -> [MacCommand] {
         var list: [MacCommand] = []
         let chosen = ui.pickedThreads(model)
@@ -227,6 +232,7 @@ struct MacCommandPalette: View {
                 MacCommand(id: "snooze", group: group, title: "Snooze…", shortcut: "H", icon: "clock", keywords: ["later", "remind"]) {
                     ui.snoozing = chosen[0]
                 },
+                category(group: group) { ui.filing = chosen[0] },
                 MacCommand(id: "unread", group: group, title: unread ? "Mark read" : "Mark unread", shortcut: "U", icon: unread ? "envelope.open" : "envelope.badge") {
                     ui.toggleRead(chosen, model: model)
                 },
@@ -251,6 +257,7 @@ struct MacCommandPalette: View {
                 MacCommand(id: "snooze", group: "This thread", title: "Snooze…", shortcut: "H", icon: "clock", keywords: ["later", "remind"]) {
                     ui.snoozing = t
                 },
+                category(group: "This thread") { ui.filing = t },
                 MacCommand(id: "reply", group: "This thread", title: "Reply", shortcut: "R", icon: "arrowshape.turn.up.left", keywords: ["respond"]) {
                     ui.reply(t.id, all: false, model: model)
                 },

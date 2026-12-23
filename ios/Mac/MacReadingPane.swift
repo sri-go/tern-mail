@@ -11,6 +11,7 @@ struct MacReadingPane: View {
                     DoneButton()
                     StarButton()
                     SnoozeButton()
+                    CategoryButton()
                     ReplyButton(all: false)
                     ReplyButton(all: true)
                     ForwardButton()
@@ -141,6 +142,24 @@ private struct SnoozeButton: View {
     }
 }
 
+private struct CategoryButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        let threads = ui.openTargets(model: model)
+        Menu {
+            CategoryChoices(current: model.category(of: threads)) { action in
+                ui.act({ _ in action }, on: ui.openTargets(model: model), model: model)
+            }
+        } label: {
+            Label("Category", systemImage: "tag")
+        }
+        .help("Category (L)")
+        .disabled(threads.isEmpty)
+    }
+}
+
 private struct ReplyButton: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -209,7 +228,7 @@ private struct MacThreadPane: View {
                 .textSelection(.enabled)
                 .padding(.horizontal, 16)
             // So are its labels, so the email doesn't move down when they come.
-            let names = (detail?.labels ?? summary?.labels ?? []).compactMap { ui.labelName($0) }
+            let names = (summary?.labels ?? detail?.labels ?? []).compactMap { ui.labelName($0) }
             if !names.isEmpty {
                 LabelChips(names: names, limit: 6)
                     .padding(.horizontal, 16)
