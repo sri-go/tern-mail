@@ -334,7 +334,7 @@ struct RecipientFields<Buttons: View>: View {
                 AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer, onNext: { inSubject = true })
                 Divider()
             }
-            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(.secondary))
+            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color(.secondaryLabel)))
                 .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
                 .focused($inSubject)
                 .submitLabel(.next)

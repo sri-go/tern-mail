@@ -8,6 +8,7 @@ struct ThreadDetailView: View {
     @State private var detail: ThreadDetail?
     @State private var error: String?
     @State private var compose: DraftWriter?
+    @State private var confirmSend: Draft?
     @State private var showSnooze = false
     /// The star as you last set it here, ahead of the server.
     @State private var starredNow: Bool?
@@ -30,6 +31,19 @@ struct ThreadDetailView: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 4)
                 if let detail {
+                    ForEach(model.agentDrafts.filter { $0.threadId == thread.id }) { draft in
+                        DraftRow(draft: draft, whole: true) {
+                            confirmSend = draft
+                        } edit: {
+                            compose = DraftWriter(ComposeContext(draft), model: model)
+                        } discard: {
+                            Task { await model.discardDraft(draft.id) }
+                        }
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 16)
+                        .background(Color.accentColor.opacity(0.09), in: .rect(cornerRadius: 24))
+                        .padding(.horizontal, 12)
+                    }
                     ForEach(detail.messages) { message in
                         MessageCard(message: message) { Task { await forward(message.id) } }
                     }
@@ -101,8 +115,15 @@ struct ThreadDetailView: View {
                 } label: {
                     Label("Forward", systemImage: "arrowshape.turn.up.right")
                 }
+                Spacer()
+                Button {
+                    writeReply()
+                } label: {
+                    Label("Write a reply for me", systemImage: "sparkles")
+                }
             }
         }
+        .asksToSend($confirmSend)
         .confirmationDialog("Snooze until", isPresented: $showSnooze, titleVisibility: .visible) {
             ForEach(Snooze.options()) { option in
                 Button(option.label) {
@@ -116,6 +137,7 @@ struct ThreadDetailView: View {
         }
         .task {
             await load()
+            if debugStartScreen() == "write" { writeReply() }
         }
     }
 
@@ -135,11 +157,13 @@ struct ThreadDetailView: View {
     }
 
     /// Opens the reply at once, and fills in the recipients when the server answers.
-    private func startReply(all: Bool) {
+    @discardableResult
+    private func startReply(all: Bool) -> DraftWriter {
         // Carry on with a reply you'd started here.
         if let saved = model.savedReply(in: thread.id) {
-            compose = DraftWriter(saved, model: model)
-            return
+            let writer = DraftWriter(saved, model: model)
+            compose = writer
+            return writer
         }
         let writer = DraftWriter(ComposeContext(threadId: thread.id), model: model)
         compose = writer
@@ -154,6 +178,17 @@ struct ThreadDetailView: View {
                 writer.error = error.localizedDescription
             }
         }
+        return writer
+    }
+
+    /// Opens the reply and has Tern write it, unless one already waits here or you'd started your own.
+    private func writeReply() {
+        if model.savedReply(in: thread.id) == nil, let waiting = model.waitingReply(in: thread.id) {
+            compose = DraftWriter(ComposeContext(waiting), model: model)
+            return
+        }
+        let writer = startReply(all: false)
+        if writer.fields.body.isEmpty { writer.writeForYou() }
     }
 
     private func forward(_ messageId: String?) async {

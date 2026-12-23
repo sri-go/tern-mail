@@ -16,6 +16,7 @@ import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
 import { isNewStyle } from "./richtext";
+import { draftAhead, parseRepliesSettings, REPLIES_KEY, repliesStatus, settleReplies, updateRepliesSettings, writeReply } from "./replies";
 import { searchMail } from "./search";
 import { handleRpc } from "./mcp";
 import { isCalendarFile } from "./mime";
@@ -27,7 +28,7 @@ import { getSplits, listShownSplitTabs, saveSplits, SplitError } from "./splits"
 import { ensureWatch, pushEnabled, verifyPushToken, WATCH_KEY, watchEndsSoon } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
-import { runTrial, TRIAL_KEY } from "./trial";
+import { REPLY_TRIAL_KEY, runReplyTrial, runTrial, TRIAL_KEY } from "./trial";
 import type { SyncResult } from "./sync";
 import { ATTACHMENTS_FILLED_KEY, fillAttachments, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
@@ -179,6 +180,12 @@ app.get("/api/img", (c) => proxyImage(c.req.query("u")));
 app.get("/api/threads/:id/reply", async (c) =>
   c.json(await mailbox.replyRecipients(db(c.env), c.req.param("id"), c.req.query("all") === "1")),
 );
+
+// The words of a reply, for the app to put in the composer. `note` is what the person wants it to say.
+app.post("/api/threads/:id/write", async (c) => {
+  const body = await c.req.json<{ note?: unknown }>().catch(() => ({}) as { note?: unknown });
+  return c.json(await writeReply(c.env, db(c.env), c.req.param("id"), typeof body.note === "string" ? body.note : ""));
+});
 
 app.post("/api/threads/:id/actions", async (c) => {
   const id = c.req.param("id");
@@ -389,6 +396,18 @@ app.delete("/api/sorter/lessons/:thread", async (c) => {
   return c.json(await sorterStatus(c.env, db(c.env)));
 });
 
+app.get("/api/replies", async (c) => c.json(await repliesStatus(c.env, db(c.env))));
+
+app.post("/api/replies", async (c) => {
+  type Patch = { ahead?: boolean; model?: string };
+  const settings = await updateRepliesSettings(c.env, db(c.env), await c.req.json<Patch>().catch(() => ({}) as Patch));
+  // For real mail the schedule starts within two minutes: writing takes too long to wait for here.
+  if (settings.ahead && isDemo(c.env)) {
+    for (let i = 0; i < 5; i++) await draftAhead(c.env, db(c.env), providerFor(c.env, db(c.env)));
+  }
+  return c.json(await repliesStatus(c.env, db(c.env)));
+});
+
 app.get("/api/read-status", async (c) => c.json({ enabled: await readStatusEnabled(db(c.env)) }));
 
 app.post("/api/read-status", async (c) => {
@@ -469,7 +488,7 @@ async function lookAhead(d: Db, now = Date.now()) {
         .bind(now),
       read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes) }),
     },
-    settingsFor(d, SORTER_KEY, TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY),
+    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY),
   );
   return { ...due, settings };
 }
@@ -504,8 +523,14 @@ async function syncAndSort(env: Env, gmail?: GmailClient, ahead?: Awaited<Return
   });
   if (!ran) return { busy: true, woke: 0, sorted: 0 };
   const sorted = await sortNewMail(env, parseSorterSettings(settings[SORTER_KEY]));
+  if (parseRepliesSettings(settings[REPLIES_KEY]).ahead) {
+    await settleReplies(d, providerFor(env, d)).catch((err) => console.error("settling replies failed", err));
+  }
   return { ...done.synced, woke: done.woke, sorted: sorted.sorted };
 }
+
+/** Looking for earlier mail takes requests to Gmail too, of the same allowance as the sync's. */
+const MAX_FETCHED_TO_WRITE = 15;
 
 export default {
   fetch: app.fetch,
@@ -516,7 +541,12 @@ export default {
         const ahead = await lookAhead(d);
         const { settings } = ahead;
         const synced = await syncAndSort(env, undefined, ahead);
+        // Only on the schedule, which has the minutes that writing can take. After a big sync it waits for the next run.
+        if (parseRepliesSettings(settings[REPLIES_KEY]).ahead && !("fetched" in synced && synced.fetched > MAX_FETCHED_TO_WRITE)) {
+          await draftAhead(env, d, providerFor(env, d));
+        }
         if (settings[TRIAL_KEY]) await runTrial(env, d);
+        if (settings[REPLY_TRIAL_KEY]) await runReplyTrial(env, d);
         if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
         if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) {
           await fillAttachments(d, new GmailClient(env, d), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));

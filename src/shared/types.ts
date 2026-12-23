@@ -201,6 +201,27 @@ export interface SortLesson {
 /** A company whose AI models Tern can use. */
 export type AiProviderId = "claude" | "openai";
 
+/** One of them to choose from. `secret` is the Worker secret that holds its API key, and `ready` says whether that is set. */
+export interface AiChoice {
+  id: AiProviderId;
+  name: string;
+  secret: string;
+  ready: boolean;
+  models: { id: string; name: string }[];
+}
+
+/** The reply writer: which AI model it asks, and whether it also drafts replies before you ask. */
+export interface RepliesStatus {
+  ahead: boolean;
+  /** As in SorterStatus: "missing" means the chosen model has no API key, so nothing is written. */
+  ai: "connected" | "missing" | "demo";
+  provider: AiProviderId;
+  model: string;
+  providers: AiChoice[];
+  /** Why the last draft Tern tried to write by itself didn't work. */
+  lastError: string | null;
+}
+
 /** The built-in sorter: whether it runs, which AI model it asks, and the ones to choose from. */
 export interface SorterStatus {
   enabled: boolean;
@@ -211,8 +232,7 @@ export interface SorterStatus {
   claude: "connected" | "missing" | "demo";
   provider: AiProviderId;
   model: string;
-  /** `secret` is the Worker secret that holds its API key, and `ready` says whether that is set. */
-  providers: { id: AiProviderId; name: string; secret: string; ready: boolean; models: { id: string; name: string }[] }[];
+  providers: AiChoice[];
   lastRunAt: number | null;
   lastError: string | null;
   /** What the person has taught it, newest first. */

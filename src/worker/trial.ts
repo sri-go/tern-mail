@@ -1,4 +1,4 @@
-import { PROVIDERS } from "./ai";
+import { chosenAi, describeError, PROVIDERS } from "./ai";
 import type { Db } from "./db";
 import { getSetting, rowToMessage, setSetting } from "./db";
 import type { Env } from "./env";
@@ -6,7 +6,9 @@ import { exclusively } from "./lease";
 import type { Lesson } from "./lessons";
 import { lessonsAbout } from "./lessons";
 import type { Verdict } from "./sorter";
-import { classifierFor, describeError, sortInput } from "./sorter";
+import type { ReplyRequest, WrittenReply } from "./replies";
+import { AiReplyWriter } from "./replies";
+import { classifierFor, sortInput } from "./sorter";
 
 /**
  * A trial of the sorter: what each of some AI models would say about emails that are already here.
@@ -81,3 +83,48 @@ export async function runTrial(env: Env, db: Db): Promise<number> {
 }
 
 class TrialError extends Error {}
+
+/**
+ * The same for the reply writer: what each model writes for made-up requests, given in full as
+ * {"models": [model ids], "requests": [{ conversation, examples, note, judge }]}. No mail is read.
+ */
+export const REPLY_TRIAL_KEY = "reply_trial";
+
+export interface ReplyTrial {
+  models: string[];
+  requests: ReplyRequest[];
+  /** What each model wrote, by the request's place in the list and then model id. */
+  results?: Record<string, WrittenReply | null>[];
+  error?: string;
+}
+
+const REPLIES_PER_RUN = 3;
+
+export async function runReplyTrial(env: Env, db: Db): Promise<void> {
+  await exclusively(db, "trial", async (round) => {
+    if (round) return;
+    const trial = JSON.parse((await getSetting(db, REPLY_TRIAL_KEY)) ?? "{}") as ReplyTrial;
+    const results = trial.results ?? [];
+    if (trial.error || !trial.requests || results.length >= trial.requests.length) return;
+    try {
+      const next = trial.requests.slice(results.length, results.length + REPLIES_PER_RUN);
+      const wrote = next.map(async (request) => {
+        const said = trial.models.map(async (id) => {
+          const maker = PROVIDERS.find((p) => p.models.some((m) => m.id === id));
+          if (!maker) throw new TrialError(`Tern doesn't know the model ${id}.`);
+          const { provider, model, apiKey } = chosenAi(env, { provider: maker.id, model: id });
+          if (!apiKey) throw new TrialError(`There's no ${provider.secret} on the server.`);
+          const reply = await new AiReplyWriter(provider, model, apiKey).write(request).catch((err) => {
+            throw new TrialError(`${id}: ${describeError(err, provider.name, "writing")}`);
+          });
+          return [id, reply] as const;
+        });
+        return Object.fromEntries(await Promise.all(said));
+      });
+      results.push(...(await Promise.all(wrote)));
+    } catch (err) {
+      trial.error = err instanceof TrialError ? err.message : "The trial failed.";
+    }
+    await setSetting(db, REPLY_TRIAL_KEY, JSON.stringify({ ...trial, results }));
+  });
+}

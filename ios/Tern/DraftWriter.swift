@@ -82,7 +82,14 @@ final class DraftWriter: Identifiable {
     let threadId: String?
     let forwardOf: String?
     private(set) var draftId: Int?
-    var fields: Fields { didSet { if fields != oldValue { changed() } } }
+    var fields: Fields {
+        didSet {
+            guard fields != oldValue else { return }
+            // What you type wins over what Tern was about to put there.
+            if fields.body != oldValue.body { stopWriting() }
+            changed()
+        }
+    }
     private(set) var files: [DraftAttachment]
     private(set) var uploads: [Upload] = []
     private(set) var sending = false
@@ -91,6 +98,15 @@ final class DraftWriter: Identifiable {
     private(set) var keptHere = false
     /// Whether an address field is offering people to pick from.
     var completing = false
+
+    /// A reply Tern wrote: its text, what it was asked to say, and what was here before.
+    private struct Written {
+        let text: String
+        let note: String
+        let before: RichText
+    }
+    private var written: Written?
+    private var writing: Task<Void, Never>?
 
     @ObservationIgnored private let model: AppModel
     /// The forwarded email's files that aren't on the draft yet. Nil when Tern couldn't list them.
@@ -142,7 +158,7 @@ final class DraftWriter: Identifiable {
 
     var canSend: Bool {
         let something = !Self.blank(fields.body) || forwardOf != nil || !files.isEmpty || (threadId == nil && !Self.blank(fields.subject))
-        return !sending && !busy && fields.hasRecipient && something
+        return !sending && !busy && !drafting && fields.hasRecipient && something
     }
 
     private static func blank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -192,6 +208,50 @@ final class DraftWriter: Identifiable {
     func suggestions(for text: String, from contacts: [Contact], limit: Int) -> [Contact] {
         let used = Set([fields.to, fields.cc, fields.bcc].flatMap(Addresses.emails))
         return Addresses.matches(Addresses.typing(text), in: contacts, without: used, limit: limit)
+    }
+
+    // ---------- written for you ----------
+
+    /// Tern can write replies, not new emails or forwards.
+    var canBeWritten: Bool { threadId != nil && forwardOf == nil }
+    /// Tern is writing the reply. Typing meanwhile stops it.
+    var drafting: Bool { writing != nil }
+    /// What's here is what Tern wrote, and you haven't changed it.
+    var isWritten: Bool { written.map { $0.text == fields.body } ?? false }
+
+    /// Has Tern write the reply in your style, saying what you've typed so far, if anything.
+    /// Asked again on its own words, it has another go at the same.
+    func writeForYou() {
+        guard canBeWritten, let threadId, !drafting, !sending, !finished else { return }
+        let last = isWritten ? written : nil
+        let note = last?.note ?? fields.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = last?.before ?? fields.content
+        error = nil
+        writing = Task {
+            do {
+                let text = try await model.api.writeReply(threadId, note: note)
+                guard !Task.isCancelled else { return }
+                writing = nil
+                fields.content = RichText(text: text)
+                written = Written(text: text, note: note, before: before)
+            } catch {
+                guard !Task.isCancelled else { return }
+                writing = nil
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    /// Swaps what Tern wrote for what was here before.
+    func putBack() {
+        guard isWritten, let written else { return }
+        self.written = nil
+        fields.content = written.before
+    }
+
+    private func stopWriting() {
+        writing?.cancel()
+        writing = nil
     }
 
     // ---------- saving ----------
@@ -267,6 +327,7 @@ final class DraftWriter: Identifiable {
     /// while if the server can't be reached, or clears up a draft with nothing in it.
     func close(quietly: Bool = false) {
         typingPause?.cancel()
+        stopWriting()
         guard !finished, !sending else { return }
         guard worthKeeping else {
             // Only a forward gets this far with a draft: the one made to hold its files.
@@ -308,6 +369,7 @@ final class DraftWriter: Identifiable {
 
     func discard() async {
         typingPause?.cancel()
+        stopWriting()
         finished = true
         uploads = []
         model.dropWaiting(id)

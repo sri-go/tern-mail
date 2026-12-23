@@ -120,13 +120,13 @@ struct API {
     }
 
     private func send(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil, text: String? = nil,
-                      headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse?) {
+                      headers: [String: String] = [:], timeout: TimeInterval = 60) async throws -> (Data, HTTPURLResponse?) {
         guard var comps = URLComponents(string: base + path), comps.scheme == "https" || comps.host == "localhost" else {
             throw APIError(message: "That server address doesn't look right. It should start with https://", status: 0)
         }
         if !query.isEmpty { comps.queryItems = query }
         guard let url = comps.url else { throw APIError(message: "That server address doesn't look right.", status: 0) }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
         req.setValue("1", forHTTPHeaderField: "x-tern")
         // Says this app knows fonts, sizes and colors in what you write. The server hides them from ones that don't.
@@ -351,6 +351,27 @@ struct API {
 
     func removeAttachment(_ draftId: Int, _ fileId: Int) async throws {
         let _: Empty = try await call("/api/drafts/\(draftId)/attachments/\(fileId)", method: "DELETE")
+    }
+
+    // ---------- written replies ----------
+
+    /// A reply to a thread in your style, for you to check and send. `note` is what it should say. Nothing is saved.
+    func writeReply(_ threadId: String, note: String) async throws -> String {
+        // The AI alone may take a minute.
+        let (data, _) = try await send("/api/threads/\(Self.path(threadId))/write", method: "POST", json: ["note": note], timeout: 100)
+        let reply: WrittenReply = try await Self.decode(data)
+        return reply.body
+    }
+
+    private nonisolated struct WrittenReply: Decodable { let body: String }
+
+    func replies() async throws -> RepliesStatus { try await call("/api/replies") }
+
+    func setReplies(ahead: Bool? = nil, model: String? = nil) async throws -> RepliesStatus {
+        var body: [String: Any] = [:]
+        if let ahead { body["ahead"] = ahead }
+        if let model { body["model"] = model }
+        return try await call("/api/replies", method: "POST", json: body)
     }
 
     // ---------- settings ----------

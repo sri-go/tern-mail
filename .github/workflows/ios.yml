@@ -73,7 +73,7 @@ jobs:
           }
           xcrun simctl ui "$UDID" appearance light
           mkdir -p /tmp/taps
-          for i in compose:light compose:dark new:dark; do
+          for i in inbox:light compose:light; do
             xcrun simctl ui "$UDID" appearance ${i#*:}
             shoot ${i%:*}-${i#*:} "-startTab ${i%:*}"
           done

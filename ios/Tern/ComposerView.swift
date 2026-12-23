@@ -56,6 +56,7 @@ struct ComposerView: View {
             .safeAreaBar(edge: .bottom) {
                 VStack(spacing: 8) {
                     if let error = writer.error { ComposeProblem(text: error) { writer.error = nil } }
+                    if writer.isWritten { WrittenChoices(writer: writer) }
                     ComposeBar(writer: writer, control: control, pickPhotos: $pickPhotos, pickFiles: $pickFiles, pickTime: $pickTime,
                                send: send) {
                         // Throwing it away can't be undone.
@@ -90,7 +91,7 @@ struct ComposerView: View {
         }
         .onAppear {
             // Straight to what's next to fill in: the words of a reply. Otherwise `To` takes the cursor.
-            if isReply && writer.fields.body.isEmpty { control.focus() }
+            if isReply && writer.fields.body.isEmpty && !writer.drafting { control.focus() }
         }
         .interactiveDismissDisabled(writer.sending)
         .task { await writer.start() }
@@ -102,7 +103,7 @@ struct ComposerView: View {
             RichTextEditor(content: $writer.fields.content, control: control, minHeight: 66)
                 .overlay(alignment: .topLeading) {
                     if writer.fields.body.isEmpty {
-                        Text("Write your message")
+                        placeholder
                             .foregroundStyle(.tertiary)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -120,6 +121,12 @@ struct ComposerView: View {
         .padding(.horizontal, PhoneCompose.margin)
         .padding(.top, 4)
         .padding(.bottom, 16)
+    }
+
+    private var placeholder: Text {
+        if writer.drafting { return Text("Writing…") }
+        guard writer.canBeWritten else { return Text("Write your message") }
+        return Text("Write your reply, or a few words and tap \(Image(systemName: "sparkles"))")
     }
 
     private func send(_ date: Date? = nil) {
@@ -202,7 +209,7 @@ private struct ComposeBar: View {
             HStack(spacing: 12) {
                 HStack(spacing: 0) {
                     if formatting {
-                        icon("chevron.left", "Hide format controls") { formatting = false }
+                        icon("chevron.left", "Hide format controls", width: 36) { formatting = false }
                         ViewThatFits(in: .horizontal) {
                             FormatBar(control: control, tight: true)
                             ScrollView(.horizontal) { FormatBar(control: control, tight: true) }
@@ -214,6 +221,7 @@ private struct ComposeBar: View {
                             formatting = true
                             control.focus()
                         }
+                        if writer.canBeWritten { write }
                     }
                 }
                 .padding(.horizontal, 4)
@@ -246,6 +254,23 @@ private struct ComposeBar: View {
         .accessibilityLabel("Attach and more")
     }
 
+    /// Has Tern write the reply, from what you've typed if there's anything.
+    private var write: some View {
+        Button { writer.writeForYou() } label: {
+            Group {
+                if writer.drafting { ProgressView() } else { Image(systemName: "sparkles") }
+            }
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: Self.button, height: Self.button)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("j", modifiers: .command)
+        .disabled(writer.drafting)
+        .accessibilityLabel(writer.drafting ? "Writing" : writer.isWritten ? "Try again" : "Write it for me")
+    }
+
     private var sendButton: some View {
         Menu {
             SendLaterChoices(picking: $pickTime) { send($0) }
@@ -267,15 +292,42 @@ private struct ComposeBar: View {
         .accessibilityHint("Hold to send later")
     }
 
-    private func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func icon(_ name: String, _ label: String, width: CGFloat = button, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
                 .font(.system(size: 18, weight: .medium))
-                .frame(width: Self.button, height: Self.button)
+                .frame(width: width, height: Self.button)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// Above the bar while the text is what Tern wrote, untouched: another go, or back to your own.
+private struct WrittenChoices: View {
+    let writer: DraftWriter
+
+    var body: some View {
+        HStack(spacing: 0) {
+            choice("Try again") { writer.writeForYou() }
+                .disabled(writer.drafting)
+            Divider().frame(height: 16)
+            choice("Put back") { writer.putBack() }
+        }
+        .font(.subheadline.weight(.medium))
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func choice(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(name)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .contentShape(.rect)
+        }
     }
 }
 
