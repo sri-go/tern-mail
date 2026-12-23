@@ -109,6 +109,11 @@ struct MacRootView: View {
                         await debugWorkOffline(model)
                     }
                     .task { await model.followChanges() }
+                    .task {
+                        // Once the list is up, so the first emails open as fast as the next.
+                        try? await Task.sleep(for: .seconds(1))
+                        if !Task.isCancelled { MailWebPool.warmUp() }
+                    }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
                     // Uncovered, or back from another space, without being clicked.
                     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in

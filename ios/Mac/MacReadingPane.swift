@@ -21,24 +21,70 @@ struct MacReadingPane: View {
 
 /// The scroll view stays too, with each thread placed in it at the top: a new one also makes the
 /// window rebuild its toolbar.
+///
+/// The email on screen stays until the next one is drawn, which takes a moment for HTML. Without
+/// that, every step through the list flashed an empty pane.
 private struct MacOpenThread: View {
+    /// A thread on screen, and the email picked in it.
+    private struct Shown {
+        var id: String
+        var focused: String?
+    }
+
+    /// How far down the pane is scrolled. Kept outside the view's state, so scrolling redraws nothing.
+    private final class Scrolled { var y: CGFloat = 0 }
+
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
+    @State private var shown: Shown?
+    @State private var scrolled = Scrolled()
+    /// How long the next email may take before its pane shows without it.
+    private static let patience = Duration.milliseconds(600)
 
     var body: some View {
         if let id = ui.selectedThread {
+            let leaving = shown.flatMap { $0.id == id ? nil : $0 }
             ScrollViewReader { scroller in
                 ScrollView {
-                    MacThreadPane(threadId: id, cached: model.cachedDetail(id), scroller: scroller)
-                        .id(id)
+                    ZStack(alignment: .top) {
+                        ForEach([leaving?.id, id].compactMap { $0 }, id: \.self) { thread in
+                            let waiting = leaving != nil && thread == id
+                            MacThreadPane(
+                                threadId: thread, cached: model.cachedDetail(thread), scroller: scroller,
+                                focused: thread == id ? ui.focusedMessage : leaving?.focused, waiting: waiting
+                            ) {
+                                if waiting { show(id) }
+                            }
+                            .id(thread)
+                            // Out of sight but where it will be seen: WebKit only draws what's within view.
+                            .offset(y: waiting ? scrolled.y : 0)
+                            .opacity(waiting ? 0 : 1)
+                            .allowsHitTesting(!waiting)
+                            .accessibilityHidden(waiting)
+                        }
+                    }
                 }
                 // Room to scroll the end of an email, or the reply box, out from under a popped-out one.
                 .contentMargins(.bottom, ui.docked ? ui.dockHeight : 0, for: .scrollContent)
-                .onChange(of: id) { scroller.scrollTo(id, anchor: .top) }
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { scrolled.y = $1 }
+                .onChange(of: shown?.id) { scroller.scrollTo(id, anchor: .top) }
+            }
+            .onChange(of: ui.focusedMessage) {
+                if leaving == nil { shown?.focused = ui.focusedMessage }
+            }
+            .task(id: id) {
+                guard shown != nil else { return show(id) }
+                try? await Task.sleep(for: Self.patience)
+                if !Task.isCancelled { show(id) }
             }
             // One color behind the whole pane, the same white as light HTML mail.
             .background(.background)
         }
+    }
+
+    private func show(_ id: String) {
+        guard ui.selectedThread == id, shown?.id != id else { return }
+        shown = Shown(id: id, focused: ui.focusedMessage)
     }
 }
 
@@ -130,15 +176,25 @@ private struct MacThreadPane: View {
     @Environment(MacUI.self) private var ui
     let threadId: String
     let scroller: ScrollViewProxy
+    /// The email picked in the list, in a conversation.
+    let focused: String?
+    /// Whether another thread is still on screen until this one is ready.
+    let waiting: Bool
+    let onReady: () -> Void
     @State private var detail: ThreadDetail?
     @State private var error: String?
     /// Emails you've opened or closed by hand; the rest follow `startsOpen`.
     @State private var opened: [String: Bool] = [:]
+    /// The HTML emails that have been drawn.
+    @State private var drawn: Set<String> = []
 
     /// `cached` is the thread as last fetched, shown at once while the fresh copy loads.
-    init(threadId: String, cached: ThreadDetail?, scroller: ScrollViewProxy) {
+    init(threadId: String, cached: ThreadDetail?, scroller: ScrollViewProxy, focused: String?, waiting: Bool, onReady: @escaping () -> Void) {
         self.threadId = threadId
         self.scroller = scroller
+        self.focused = focused
+        self.waiting = waiting
+        self.onReady = onReady
         _detail = State(initialValue: cached)
     }
 
@@ -175,6 +231,8 @@ private struct MacThreadPane: View {
                                 if open {
                                     MacMessageCard(message: message, collapse: many ? { toggle(message, in: detail) } : nil)
                                         .environment(\.mailUnfolds, opened[message.id] == true)
+                                        .environment(\.mailWaits, waiting)
+                                        .environment(\.mailsDrawn, $drawn)
                                         .transition(.opacity)
                                 } else {
                                     MacCollapsedMessage(message: message) { toggle(message, in: detail) }
@@ -206,12 +264,13 @@ private struct MacThreadPane: View {
             scroller.scrollTo("reply", anchor: .bottom)
         }
         // Picking an email in an open conversation stack opens it here and folds the rest.
-        .onChange(of: ui.focusedMessage) {
+        .onChange(of: focused) {
             opened = [:]
-            if let id = ui.focusedMessage {
+            if let id = focused, !waiting {
                 scroller.scrollTo(id, anchor: .top)
             }
         }
+        .onChange(of: ready, initial: true) { if ready { onReady() } }
         .task(id: threadId) {
             // Marking it read is a round trip of its own; don't make the thread wait for it.
             if let summary, summary.unread {
@@ -221,7 +280,7 @@ private struct MacThreadPane: View {
             do {
                 let fresh = try await model.detail(threadId)
                 if detail == nil {
-                    withAnimation(Motion.fade) { detail = fresh }
+                    withAnimation(waiting ? nil : Motion.fade) { detail = fresh }
                 } else if detail != fresh {
                     detail = fresh
                 }
@@ -233,11 +292,17 @@ private struct MacThreadPane: View {
 }
 
 extension MacThreadPane {
+    /// Whether everything that starts open is there to see.
+    private var ready: Bool {
+        guard let detail else { return error != nil }
+        return detail.messages.allSatisfy { !$0.hasHTML || drawn.contains($0.id) || !(opened[$0.id] ?? startsOpen($0, in: detail)) }
+    }
+
     /// In a conversation, only the newest email starts open, or the one picked in the list;
     /// the rest are a line each.
     fileprivate func startsOpen(_ message: Message, in detail: ThreadDetail) -> Bool {
         if detail.messages.count < 2 { return true }
-        if let picked = ui.focusedMessage, detail.messages.contains(where: { $0.id == picked }) { return message.id == picked }
+        if let picked = focused, detail.messages.contains(where: { $0.id == picked }) { return message.id == picked }
         return message.id == detail.messages.last?.id
     }
 

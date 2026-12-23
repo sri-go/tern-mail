@@ -26,6 +26,10 @@ extension EnvironmentValues {
     /// Whether an email is being unfolded by hand, so the room for it opens smoothly. Moving from
     /// one email to the next makes the room at once.
     @Entry var mailUnfolds = false
+    /// Whether the email is out of sight until it's drawn. Then it doesn't fade in as well.
+    @Entry var mailWaits = false
+    /// Where an HTML email leaves its id once it's drawn.
+    @Entry var mailsDrawn: Binding<Set<String>>?
 }
 
 /// Renders email HTML with scripts off. Its images come only through Tern's server, so senders
@@ -45,6 +49,8 @@ struct MailHTMLView: View {
     @State private var page: MailHTML.Page?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailUnfolds) private var unfolds
+    @Environment(\.mailWaits) private var waits
+    @Environment(\.mailsDrawn) private var drawn
 
     /// Every email's last height, so opening one again makes room for it in one movement.
     private static var heights: [String: CGFloat] = [:]
@@ -70,10 +76,11 @@ struct MailHTMLView: View {
                         .frame(height: height ?? 80)
                         .transaction(value: height) { $0.animation = nil }
                         .opacity(painted ? 1 : 0)
-                        .animation(seen && !unfolds ? nil : Motion.fade, value: painted)
+                        .animation((seen || waits) && !unfolds ? nil : Motion.fade, value: painted)
                 }
             }
             .clipped()
+            .onChange(of: painted) { if painted { drawn?.wrappedValue.insert(id) } }
             .onChange(of: height) { Self.heights[id] = height }
         .task(id: darkMode) {
             if let hit = MailHTML.cachedPage(id, html, darkMode: darkMode) {
@@ -198,7 +205,7 @@ nonisolated enum MailHTML {
     private static let ownWidth = "data-tern-own-width"
 
     /// Gives images the size their sender meant, as far as it fits. Run it in the app's own script
-    /// world once the images have loaded, and again whenever the width changes.
+    /// world as images load, and again whenever the width changes.
     ///
     /// The page caps images at their container's width so big ones can't spill out. But a table
     /// column counts a capped image as having no width of its own, so a logo in a column the sender
@@ -503,7 +510,9 @@ struct MailWebView: PlatformViewRepresentable {
         private(set) var document: String?
         /// The load of this email. A web view that showed another one may still report on that.
         private var loading: WKNavigation?
-        /// Set once the email itself has loaded; a width change before that measures an empty page.
+        /// Set once the email itself is laid out; a width change before that measures an empty page.
+        private var readable = false
+        /// Set once its images are there too.
         private var finished = false
         /// How often the system has ended the process that draws the email.
         private var crashes = 0
@@ -519,18 +528,47 @@ struct MailWebView: PlatformViewRepresentable {
 
         func load(_ document: String, in webView: WKWebView) {
             self.document = document
+            readable = false
             finished = false
             loading = webView.loadHTMLString(document, baseURL: nil)
         }
 
         /// The view is gone, and its web view shows something else from here on.
         func stop() {
+            readable = false
             finished = false
             loading = nil
         }
 
+        /// How long an email may wait for its images: enough for those saved on this device.
+        private static let imagePatience = Duration.milliseconds(150)
+        /// 0 while the email is being read, 1 while images are missing, then 2.
+        private static let stateScript = """
+        document.readyState === "loading" ? 0 : [...document.images].every(img => img.complete) ? 2 : 1
+        """
+
+        /// Shows the email once its text is there. Images from the internet can take seconds, and the
+        /// page only counts as finished after the last one; those come in while you read.
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            guard let loading, navigation === loading else { return }
+            Task { [weak self, weak webView] in
+                let start = ContinuousClock.now
+                while let self, let webView, self.loading === navigation, !finished {
+                    let state = (try? await webView.evaluateJavaScript(Self.stateScript, in: nil, contentWorld: .defaultClient)) as? Int ?? 0
+                    guard self.loading === navigation, !finished else { return }
+                    if state == 2 || (state == 1 && ContinuousClock.now - start > Self.imagePatience) {
+                        readable = true
+                        measure(webView)
+                    }
+                    // Each image that arrives can make the email taller.
+                    try? await Task.sleep(for: .milliseconds(readable ? 200 : 15))
+                }
+            }
+        }
+
         private func ended(_ navigation: WKNavigation?, in webView: WKWebView) {
             guard let loading, navigation === loading else { return }
+            readable = true
             finished = true
             measure(webView)
         }
@@ -552,7 +590,7 @@ struct MailWebView: PlatformViewRepresentable {
         /// height, so asking it plainly made the email taller each time its width changed. For the
         /// length of the question the body is a box of its own, as tall as what's in it.
         func measure(_ webView: WKWebView) {
-            guard finished else { return }
+            guard readable else { return }
             guard !measuring else { measureAgain = true; return }
             measuring = true
             webView.evaluateJavaScript(MailHTML.fitImagesScript + Self.measureScript, in: nil, in: .defaultClient) { [weak self, weak webView] result in
@@ -632,6 +670,7 @@ enum MailWebPool {
     private static let store = WKWebsiteDataStore.nonPersistent()
     private static var idle: [MailWKWebView] = []
     private static let guardian = Idle()
+    private static var made = 0
     #if os(macOS)
     private static let limit = 2
     #else
@@ -640,9 +679,10 @@ enum MailWebPool {
 
     static func take() -> MailWKWebView { idle.popLast() ?? make() }
 
-    /// Gets one ready before the first email is opened.
+    /// Gets them ready before the first email is opened. The Mac shows one email while it draws the next,
+    /// so it uses two.
     static func warmUp() {
-        if idle.isEmpty { giveBack(make()) }
+        while made < limit { giveBack(make()) }
     }
 
     static func giveBack(_ view: MailWKWebView) {
@@ -659,6 +699,7 @@ enum MailWebPool {
     static func empty() { idle = [] }
 
     private static func make() -> MailWKWebView {
+        made += 1
         let images = MailImageLoader()
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
