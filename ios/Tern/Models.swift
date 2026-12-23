@@ -204,6 +204,8 @@ nonisolated struct MailSection: Codable, Identifiable, Hashable {
     let id: String
     var name: String
     var count: Int
+    /// Nil from a server that doesn't count them yet.
+    var unread: Int?
 }
 
 nonisolated struct Draft: Codable, Identifiable, Hashable {

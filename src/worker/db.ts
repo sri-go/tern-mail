@@ -382,12 +382,14 @@ export function sectionsFrom(db: Db, all: Label[], split = false): Ask<Section[]
   const labels = all.filter((l) => l.type === "user" && sorted.has(l.name));
   // Every count in one pass over the threads, instead of a query (and a scan) for each.
   const sum = (where: string, as: string) => `COALESCE(SUM(CASE WHEN ${where} THEN 1 ELSE 0 END), 0) AS ${as}`;
+  // How many, and how many of them are unread.
+  const both = (where: string, as: string) => [sum(where, as), sum(`(${where}) AND unread = 1`, `${as}_unread`)];
   const columns = [
-    sum(MAILBOX_WHERE.inbox, "inbox"),
-    sum(MAILBOX_WHERE.starred, "starred"),
-    sum(MAILBOX_WHERE.snoozed, "snoozed"),
+    ...both(MAILBOX_WHERE.inbox, "inbox"),
+    ...both(MAILBOX_WHERE.starred, "starred"),
+    ...both(MAILBOX_WHERE.snoozed, "snoozed"),
     ...labels.flatMap((_, i) => [
-      sum(`label_ids LIKE ?${i + 1} AND ${MAILBOX_WHERE.inbox}`, `l${i}`),
+      ...both(`label_ids LIKE ?${i + 1} AND ${MAILBOX_WHERE.inbox}`, `l${i}`),
       sum(`label_ids LIKE ?${i + 1} AND ${MAILBOX_WHERE.all}`, `all${i}`),
     ]),
   ];
@@ -395,19 +397,20 @@ export function sectionsFrom(db: Db, all: Label[], split = false): Ask<Section[]
     stmt: db.prepare(`SELECT ${columns.join(", ")} FROM threads`).bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`)),
     read: ([n = {}]) => {
       const count = (key: string) => Number(n[key] ?? 0);
+      const counts = (key: string) => ({ count: count(key), unread: count(`${key}_unread`) });
       const sections: Section[] = [
-        { id: "inbox", name: "Inbox", count: count("inbox") },
-        { id: "starred", name: "Starred", count: count("starred") },
+        { id: "inbox", name: "Inbox", ...counts("inbox") },
+        { id: "starred", name: "Starred", ...counts("starred") },
       ];
-      const found = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: count(`l${i}`), all: count(`all${i}`) }));
+      const found = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, ...counts(`l${i}`), all: count(`all${i}`) }));
       const picked = found
         .filter((s) => s.all > 0)
         .sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || b.all - a.all)
         .slice(0, 4)
         // By all their mail, so they keep their places while you clear them.
         .sort((a, b) => b.all - a.all);
-      sections.push(...picked.map(({ id, name, count }) => ({ id, name, count: split ? 0 : count })));
-      if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", count: count("snoozed") });
+      sections.push(...picked.map(({ id, name, count, unread }) => ({ id, name, count: split ? 0 : count, unread: split ? 0 : unread })));
+      if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", ...counts("snoozed") });
       return sections;
     },
   };

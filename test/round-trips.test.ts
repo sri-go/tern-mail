@@ -147,11 +147,11 @@ describe("trips to the database", () => {
       return [home.sections.find((s) => s.name === "Travel"), home.splits.find((s) => s.name === "Travel")?.count];
     };
     // Still named, for the label on each email.
-    expect(await travel()).toEqual([{ id: "label:Label_travel", name: "Travel", count: 0 }, 1]);
+    expect(await travel()).toEqual([{ id: "label:Label_travel", name: "Travel", count: 0, unread: 0 }, 1]);
 
     await saveSplits(db, []);
-    expect(await travel()).toEqual([{ id: "label:Label_travel", name: "Travel", count: 1 }, undefined]);
-    expect(await call("/api/sections")).toContainEqual({ id: "label:Label_travel", name: "Travel", count: 1 });
+    expect(await travel()).toEqual([{ id: "label:Label_travel", name: "Travel", count: 1, unread: 0 }, undefined]);
+    expect(await call("/api/sections")).toContainEqual({ id: "label:Label_travel", name: "Travel", count: 1, unread: 0 });
   });
 
   it("sends the window again only when something in it changed", async () => {

@@ -71,6 +71,7 @@ struct MailPlace: Identifiable, Hashable {
     let id: String
     let name: String
     let count: Int
+    let unread: Int
 
     /// Whether it's the inbox or part of it: the lists you clear.
     var inInbox: Bool { id == "inbox" || id.hasPrefix("split:") || id.hasPrefix("label:") }
@@ -92,7 +93,7 @@ extension AppModel {
     /// The inbox, then its splits with mail in them.
     var inboxPlaces: [MailPlace] {
         if splits.isEmpty { return sections.filter { $0.id == "inbox" }.map(MailPlace.init) }
-        return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count) }
+        return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count, unread: $0.unread) }
     }
 
     /// Starred, the labels with mail in the inbox, and Snoozed. A label that empties while you're on
@@ -133,7 +134,7 @@ extension AppModel {
 }
 
 private extension MailPlace {
-    init(_ section: MailSection) { self.init(id: section.id, name: section.name, count: section.count) }
+    init(_ section: MailSection) { self.init(id: section.id, name: section.name, count: section.count, unread: section.unread ?? 0) }
 
     /// The Gmail label this mailbox shows, for telling whether a split is made from the same one.
     var label: String? {
