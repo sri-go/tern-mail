@@ -51,6 +51,32 @@ describe("reading attachments", () => {
     expect(m.bodyText).toBe("");
   });
 
+  it("knows a picture the email shows by its content ID, also percent-encoded or in other capitals", () => {
+    const inline = (html: string, id = "<Logo.png@01DB>") => {
+      const picture = { partId: "1", mimeType: "image/png", filename: "logo.png", headers: [{ name: "Content-ID", value: id }], body: { attachmentId: "A1", size: 10 } };
+      const parts = [{ partId: "0", mimeType: "text/html", body: { data: toBase64Url(html) } }, picture];
+      return parseGmailMessage({ id: "m", threadId: "t", payload: { partId: "", mimeType: "multipart/related", parts } }).attachments[0]!.inline;
+    };
+    expect(inline('<img src="cid:Logo.png@01DB">')).toBe(true);
+    expect(inline('<img src="CID:logo.png%4001db">')).toBe(true);
+    expect(inline("<img src=cid:Logo.png@01DB>")).toBe(true);
+    expect(inline("<td style=\"background:url(cid:Logo.png@01DB)\">")).toBe(true);
+    expect(inline('<img src="cid:50%off">', "<50%off>")).toBe(true);
+    expect(inline('<img src="cid:Logo.png@01DB2">')).toBe(false);
+    expect(inline("<p>No picture here</p>")).toBe(false);
+  });
+
+  it("gives the demo's sale email the pictures its HTML shows", async () => {
+    const { call } = await signedInApp();
+    const [message] = (await call<ThreadDetail>("/api/threads/demo-promo")).messages;
+    const files = message!.attachments!;
+    expect(files.map((f) => f.inline)).toEqual([true, true]);
+    const starts = await Promise.all(files.map(async (f) => atob((await call<{ data: string }>(`/api/messages/${message!.id}/attachments/${f.partId}`)).data)));
+    expect(starts[0]!.slice(1, 4)).toBe("PNG");
+    expect(starts[1]!.slice(0, 4)).toBe("GIF8");
+    expect(starts.map((s) => s.length)).toEqual(files.map((f) => f.size));
+  });
+
   it("fills in mail stored before attachments were kept", async () => {
     const db = makeDb();
     await db.prepare("INSERT INTO account (id, email, refresh_token) VALUES (1, 'you@example.com', 'rt')").run();

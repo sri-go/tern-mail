@@ -157,9 +157,25 @@ function collectBodies(part: GmailPart, acc: { text: string[]; html: string[] })
   else if (mime === "text/html") acc.html.push(text);
 }
 
+/** The content IDs of the files an email's HTML shows. Addresses there may be percent-encoded (RFC 2392). */
+function shownContentIds(html: string): Set<string> {
+  const ids = new Set<string>();
+  for (const [, quoted, bare] of html.matchAll(/(?:["']\s*cid:([^"']+)|\bcid:([^"'\s>)]+))/gi)) {
+    const id = (quoted ?? bare)!.trim().replace(/&amp;/g, "&");
+    ids.add(id.toLowerCase());
+    try {
+      ids.add(decodeURIComponent(id).toLowerCase());
+    } catch {
+      // It wasn't encoded.
+    }
+  }
+  return ids;
+}
+
 /** The files in an email. Text parts Gmail keeps apart because they're long aren't files. */
 function collectAttachments(root: GmailPart, html: string): Attachment[] {
   const found: Attachment[] = [];
+  const shown = shownContentIds(html);
   const walk = (part: GmailPart) => {
     const mimeType = (part.mimeType ?? "").toLowerCase() || "application/octet-stream";
     const disposition = header(part.headers, "Content-Disposition");
@@ -175,7 +191,7 @@ function collectAttachments(root: GmailPart, html: string): Attachment[] {
         mimeType,
         size: part.body?.size ?? 0,
         contentId,
-        inline: contentId !== null && html.includes(`cid:${contentId}`),
+        inline: contentId !== null && shown.has(contentId.toLowerCase()),
       });
       // An attached email is one file; what's inside it isn't listed.
       return;

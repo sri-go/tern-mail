@@ -159,9 +159,9 @@ struct MailView: View {
             case "select":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 picking.start(with: Set(model.threads.prefix(3).map(\.id)))
-            case "invite":
+            case "invite", "pictures":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-                path = model.threads.filter { $0.id == "demo-recruiter" }
+                path = model.threads.filter { $0.id == (debugStartScreen() == "invite" ? "demo-recruiter" : "demo-promo") }
             default: break
             }
             if let place = debugStartPlace() {

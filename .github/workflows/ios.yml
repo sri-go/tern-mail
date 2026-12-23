@@ -94,6 +94,7 @@ jobs:
           shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
           shoot calendars "-startTab calendars -appleCalendar YES"
           shoot invite "-startTab invite"
+          shoot pictures "-startTab pictures"
           xcrun simctl ui "$UDID" appearance dark
           shoot inbox-dark ""
           # The same without a connection: load the mail, stop the server, and work.

@@ -10,7 +10,7 @@ struct MessageBodyView: View {
 
     var body: some View {
         if message.hasHTML {
-            MailHTMLView(id: message.id, html: message.bodyHtml, api: model.api)
+            MailHTMLView(id: message.id, html: message.bodyHtml, files: message.attachments ?? [], api: model.api)
                 .clipShape(.rect(cornerRadius: cornerRadius))
         } else {
             Text(MailLinkPolicy.linked(message.displayBody))
@@ -32,12 +32,15 @@ extension EnvironmentValues {
     @Entry var mailsDrawn: Binding<Set<String>>?
 }
 
-/// Renders email HTML with scripts off. Its images come only through Tern's server, so senders
-/// never see this device's address. Email is written by strangers, so every layer assumes it is hostile.
+/// Renders email HTML with scripts off. Its images come only through Tern's server, from the internet or
+/// from the email's own files, so senders never see this device's address. Email is written by
+/// strangers, so every layer assumes it is hostile.
 struct MailHTMLView: View {
     /// The message's id, which its height is remembered under.
     let id: String
     let html: String
+    /// The email's files, some of which may be pictures its HTML shows.
+    let files: [MailAttachment]
     let api: API
     /// Nil until the page has loaded and been measured, unless this email was open before; it
     /// stays hidden till then, so it fades in at its real size instead of popping in.
@@ -55,9 +58,10 @@ struct MailHTMLView: View {
     /// Every email's last height, so opening one again makes room for it in one movement.
     private static var heights: [String: CGFloat] = [:]
 
-    init(id: String, html: String, api: API) {
+    init(id: String, html: String, files: [MailAttachment], api: API) {
         self.id = id
         self.html = html
+        self.files = files
         self.api = api
         seen = Self.heights[id] != nil
         _height = State(initialValue: Self.heights[id])
@@ -72,7 +76,7 @@ struct MailHTMLView: View {
             .frame(height: height ?? 80)
             .overlay(alignment: .top) {
                 if let page {
-                    MailWebView(document: page.document, dark: page.dark, api: api, unfolds: unfolds, height: $height, painted: $painted)
+                    MailWebView(document: page.document, dark: page.dark, pictures: EmbeddedPictures(messageId: id, files: files), api: api, unfolds: unfolds, height: $height, painted: $painted)
                         .frame(height: height ?? 80)
                         .transaction(value: height) { $0.animation = nil }
                         .opacity(painted ? 1 : 0)
@@ -110,7 +114,8 @@ struct LoadingIndicator: View {
 /// Turns an email's HTML into the page the web view shows. Pure string work, safe off the main
 /// thread; each regex is compiled once.
 nonisolated enum MailHTML {
-    /// The private scheme the web view uses for images; MailImageLoader answers it.
+    /// The private scheme the web view uses for images; MailImageLoader answers it. `tern-img://image`
+    /// is one from the internet, `tern-img://embedded` one of the email's own files.
     static let imageScheme = "tern-img"
 
     /// One email's page, and whether it was set dark.
@@ -163,8 +168,8 @@ nonisolated enum MailHTML {
     private static let tinyImage = regex(#"<img\b(?=[^>]*\bwidth\s*=\s*["']?[01](?:px)?["'\s/>])(?=[^>]*\bheight\s*=\s*["']?[01](?:px)?["'\s/>])[^>]*>"#)
     private static let ourPixel = regex(#"<img[^>]+/t/[0-9a-f]{32}\.gif[^>]*>"#)
     private static let srcset = regex(#"\ssrcset\s*=\s*("[^"]*"|'[^']*')"#)
-    private static let sourceAttribute = regex(#"(\s(?:src|background)\s*=\s*)(["'])\s*((?:https?:)?//[^"']+?)\s*\2"#)
-    private static let cssURL = regex(#"(url\(\s*)(["']?)((?:https?:)?//[^"')\s]+)\2"#)
+    private static let sourceAttribute = regex(#"(\s(?:src|background)\s*=\s*)(["'])\s*((?:(?:https?:)?//|cid:)[^"']+?)\s*\2"#)
+    private static let cssURL = regex(#"(url\(\s*)(["']?)((?:(?:https?:)?//|cid:)[^"')\s]+)\2"#)
 
     private static let forcedColor = regex(#"((?:color|background)\s*:[^;:"'{}<>!]*)!\s*important"#)
 
@@ -193,7 +198,8 @@ nonisolated enum MailHTML {
         <style>
         \(colors)
         body { margin: 16px; font: 15px/1.45 -apple-system, system-ui, sans-serif; overflow-wrap: break-word; }
-        img { height: auto; }
+        :where(html:not([\(ownHeight)])) img:where(:not([\(ownHeight)])) { height: auto; }
+        img[\(ownRatio)] { aspect-ratio: var(--tern-ratio) !important; }
         :where(html:not([\(ownWidth)])) img:where(:not([\(ownWidth)])) { max-width: 100%; }
         table { max-width: 100%; }
         pre { white-space: pre-wrap; }
@@ -203,6 +209,10 @@ nonisolated enum MailHTML {
 
     /// Marks an image, or for a moment the whole page, that may be wider than its container.
     private static let ownWidth = "data-tern-own-width"
+    /// Marks an image, or for a moment the whole page, that keeps the height its sender wrote on it.
+    private static let ownHeight = "data-tern-own-height"
+    /// Marks an image that keeps the proportions its sender wrote on it, whatever its width.
+    private static let ownRatio = "data-tern-own-ratio"
 
     /// Gives images the size their sender meant, as far as it fits. Run it in the app's own script
     /// world as images load, and again whenever the width changes.
@@ -212,19 +222,52 @@ nonisolated enum MailHTML {
     /// expects it to push open is squeezed to a sliver. This lifts the cap from each image that can
     /// have its own width without spilling out of anything, widening the email or narrowing another
     /// image. Those that do have to shrink keep their proportions, even at a height the sender fixed.
+    ///
+    /// The page also lets heights follow widths, so a photo that shrinks isn't squashed. Taken alone that
+    /// drops the height="20" of a one-dot image stretched into a thin gap, which then grows as tall as it's
+    /// wide. So an image goes by the width and height written on it, not by its file's proportions, unless
+    /// the sender's own styles say otherwise.
     static let fitImagesScript = """
     (() => { try {
-      const mark = "\(ownWidth)", keptHeight = "data-tern-kept-height", root = document.documentElement;
+      const mark = "\(ownWidth)", heightMark = "\(ownHeight)", ratioMark = "\(ownRatio)";
+      const keptHeight = "data-tern-kept-height", root = document.documentElement;
       const images = [...document.querySelectorAll("img")];
       if (!images.length) return;
       // Back to how the sender had it. The heights changed below are kept on the images themselves.
       for (const img of images) {
-        img.removeAttribute(mark);
+        for (const name of [mark, heightMark, ratioMark]) img.removeAttribute(name);
         const kept = img.getAttribute(keptHeight);
         if (kept === null) continue;
         img.removeAttribute(keptHeight);
         const [value, priority] = kept.split("!");
         img.style.setProperty("height", value, priority);
+      }
+
+      // A percentage isn't a size of its own.
+      const written = (img, name) => {
+        const value = img.getAttribute(name) ?? "";
+        return value.includes("%") ? NaN : parseFloat(value);
+      };
+      const tall = images.filter(img => written(img, "height") >= 0);
+      if (tall.length) {
+        root.setAttribute(heightMark, "");
+        // Those whose height isn't set by the sender's styles, with the size they'd have in any other app.
+        const held = tall.map(img => [img, getComputedStyle(img)])
+          .filter(([img, style]) => Math.abs(parseFloat(style.height) - written(img, "height")) < 0.5)
+          .map(([img, style]) => [img, parseFloat(style.width), parseFloat(style.height)]);
+        root.removeAttribute(heightMark);
+        for (const [img, w, h] of held) {
+          const across = written(img, "width"), down = written(img, "height"), missing = img.complete && !img.naturalWidth;
+          // The placeholder of an image that didn't load is square, whatever proportions it's given.
+          if (across > 0 && down > 0 && !missing) {
+            img.style.setProperty("--tern-ratio", across + " / " + down);
+            img.setAttribute(ratioMark, "");
+            continue;
+          }
+          // With no width written on it, a real picture keeps its own proportions; a dot or a line is a gap.
+          const own = img.naturalHeight / img.naturalWidth;
+          if (Math.min(img.naturalWidth, img.naturalHeight) <= 2 || Math.abs(h / w / own - 1) < 0.05) img.setAttribute(heightMark, "");
+        }
       }
 
       const sizes = () => images.map(img => img.getBoundingClientRect());
@@ -338,7 +381,8 @@ nonisolated enum MailHTML {
         removing(ourPixel, from: removing(tinyImage, from: html))
     }
 
-    /// Points every image and background at the private scheme, so the web view can't reach senders.
+    /// Points every image and background at the private scheme, so the web view can't reach senders. That
+    /// goes for `cid:` ones too, which name a file in the email and which the web view can't find itself.
     /// srcset is dropped because a blocked srcset would hide the image instead of falling back to src.
     static func proxyingImages(_ html: String) -> String {
         rewrite(rewrite(removing(srcset, from: html), sourceAttribute), cssURL)
@@ -350,21 +394,62 @@ nonisolated enum MailHTML {
         var last = 0
         for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: last, length: match.range.location - last))
-            var remote = ns.substring(with: match.range(at: 3)).replacingOccurrences(of: "&amp;", with: "&")
-            if remote.hasPrefix("//") { remote = "https:" + remote }
-            out += ns.substring(with: match.range(at: 1)) + ns.substring(with: match.range(at: 2)) + imageURL(remote) + ns.substring(with: match.range(at: 2))
+            var address = ns.substring(with: match.range(at: 3)).replacingOccurrences(of: "&amp;", with: "&")
+            if address.hasPrefix("//") { address = "https:" + address }
+            let ours = address.lowercased().hasPrefix("cid:") ? embeddedURL(String(address.dropFirst(4))) : imageURL(address)
+            out += ns.substring(with: match.range(at: 1)) + ns.substring(with: match.range(at: 2)) + ours + ns.substring(with: match.range(at: 2))
             last = match.range.location + match.range.length
         }
         return out + ns.substring(from: last)
     }
 
-    static func imageURL(_ remote: String) -> String {
+    static func imageURL(_ remote: String) -> String { privateURL("image", "u", remote) }
+
+    /// `contentId` is as the HTML has it.
+    static func embeddedURL(_ contentId: String) -> String { privateURL("embedded", "cid", contentId) }
+
+    private static func privateURL(_ host: String, _ name: String, _ value: String) -> String {
         var comps = URLComponents()
         comps.scheme = imageScheme
-        comps.host = "image"
-        comps.queryItems = [URLQueryItem(name: "u", value: remote)]
+        comps.host = host
+        comps.queryItems = [URLQueryItem(name: name, value: value)]
         // Percent-encode & too, so the HTML attribute stays one value.
         return (comps.string ?? "").replacingOccurrences(of: "&", with: "%26")
+    }
+}
+
+/// The pictures that came inside an email, which its HTML asks for by content ID.
+nonisolated struct EmbeddedPictures: Equatable {
+    let messageId: String
+    let files: [MailAttachment]
+
+    /// The file an address in the HTML means. There the ID may be percent-encoded, and some senders
+    /// don't mind its capitals.
+    func partId(for contentId: String) -> String? {
+        let wanted = [contentId, contentId.removingPercentEncoding ?? contentId].map(Self.plain)
+        return files.first { $0.contentId.map { wanted.contains(Self.plain($0)) } ?? false }?.partId
+    }
+
+    private static func plain(_ id: String) -> String {
+        id.trimmingCharacters(in: CharacterSet(charactersIn: "<> \t")).lowercased()
+    }
+
+    /// The kind of picture a file is, by how it starts: senders often leave the type out or get it wrong.
+    /// Nil for anything else, SVG included, as with images from the internet.
+    static func type(of data: Data) -> String? {
+        let start = [UInt8](data.prefix(12))
+        func has(_ text: String, at offset: Int = 0) -> Bool { start.dropFirst(offset).starts(with: text.utf8) }
+        if start.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }
+        if start.starts(with: [0xFF, 0xD8, 0xFF]) { return "image/jpeg" }
+        if has("GIF8") { return "image/gif" }
+        if has("RIFF"), has("WEBP", at: 8) { return "image/webp" }
+        if has("BM") { return "image/bmp" }
+        if has("II*\0") || has("MM\0*") { return "image/tiff" }
+        if has("ftyp", at: 4) {
+            if has("avif", at: 8) { return "image/avif" }
+            if ["heic", "heix", "mif1"].contains(where: { has($0, at: 8) }) { return "image/heic" }
+        }
+        return nil
     }
 }
 
@@ -373,17 +458,19 @@ nonisolated enum MailHTML {
 final class MailImageLoader: NSObject, WKURLSchemeHandler {
     /// Set by the email that's shown, as web views outlive one email.
     var api: API?
+    /// Its own pictures. An email can only ask for these, never for another email's.
+    var pictures: EmbeddedPictures?
     private var live = Set<ObjectIdentifier>()
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
         guard let api, let url = task.request.url,
-              let remote = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "u" })?.value
+              let fetch = fetcher(for: url, api)
         else { task.didFailWithError(URLError(.badURL)); return }
         live.insert(id)
         Task {
             do {
-                let (data, type) = try await api.image(remote)
+                let (data, type) = try await fetch()
                 // The web view may have cancelled the load meanwhile; answering then would crash.
                 guard live.remove(id) != nil else { return }
                 let mime = type.split(separator: ";").first.map { String($0).trimmingCharacters(in: .whitespaces) }
@@ -395,6 +482,18 @@ final class MailImageLoader: NSObject, WKURLSchemeHandler {
                 task.didFailWithError(error)
             }
         }
+    }
+
+    /// How to get the image at a private address, or nil if there's none there.
+    private func fetcher(for url: URL, _ api: API) -> (() async throws -> (data: Data, type: String))? {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func item(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        if url.host() == "embedded" {
+            guard let pictures, let part = item("cid").flatMap(pictures.partId) else { return nil }
+            return { try await api.picture(pictures.messageId, part) }
+        }
+        guard let remote = item("u") else { return nil }
+        return { try await api.image(remote) }
     }
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
@@ -460,6 +559,8 @@ struct MailWebView: PlatformViewRepresentable {
     let document: String
     /// Whether the page is set dark, so the view's own controls and scrollbars match it.
     var dark = false
+    /// The email's own pictures.
+    let pictures: EmbeddedPictures
     let api: API
     var unfolds = false
     @Binding var height: CGFloat?
@@ -470,6 +571,7 @@ struct MailWebView: PlatformViewRepresentable {
     private func makeWebView(context: Context) -> MailWKWebView {
         let view = MailWebPool.take()
         view.images.api = api
+        view.images.pictures = pictures
         let coordinator = context.coordinator
         view.navigationDelegate = coordinator
         view.onWidthChange = { [weak view] in if let view { coordinator.measure(view) } }
@@ -477,6 +579,7 @@ struct MailWebView: PlatformViewRepresentable {
     }
 
     private func update(_ view: MailWKWebView, context: Context) {
+        view.images.pictures = pictures
         guard context.coordinator.document != document else { return }
         // Emails' own dark-mode styles assume a dark background, so the view only goes dark
         // when the page does.
@@ -688,6 +791,7 @@ enum MailWebPool {
     static func giveBack(_ view: MailWKWebView) {
         view.onWidthChange = nil
         view.images.api = nil
+        view.images.pictures = nil
         // Never without one: an email may try to go elsewhere at any time, and only this says no.
         view.navigationDelegate = guardian
         view.stopLoading()

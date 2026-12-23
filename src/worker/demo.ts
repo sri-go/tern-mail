@@ -2,6 +2,7 @@ import type { Attachment, CalendarEvent, CalendarGuest, CalendarResponse } from 
 import type { Db } from "./db";
 import { getAccount, getSetting, setSetting, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
+import { base64ToBytes } from "./mime";
 
 // A made-up inbox, so Tern can be tried without a Google account. Every name and address is fictional.
 
@@ -14,6 +15,7 @@ interface DemoMsg {
   cc?: string;
   ago: number;
   body: string;
+  html?: string;
   labels?: string[];
   attachments?: Attachment[];
 }
@@ -25,7 +27,7 @@ interface DemoThread {
   messages: DemoMsg[];
 }
 
-/** The one file in the demo: a one-page PDF. */
+/** The invoice in the demo: a one-page PDF. */
 function invoicePdf(): Uint8Array {
   const page = "BT /F1 24 Tf 72 700 Td (Lumen Studio) Tj 0 -40 Td /F1 14 Tf (Invoice #1042) Tj 0 -24 Td (Total: $480.00, due January 5) Tj ET";
   const objects = [
@@ -48,6 +50,7 @@ function invoicePdf(): Uint8Array {
 }
 
 export function demoFile(messageId: string, partId: string): Uint8Array | null {
+  if (messageId === "demo-promo-0") return partId === "1" ? salePicture() : partId === "2" ? dot() : null;
   if (partId !== "1") return null;
   if (messageId === "demo-invoice-0") return invoicePdf();
   return messageId === "demo-recruiter-0" ? inviteFile() : null;
@@ -55,6 +58,25 @@ export function demoFile(messageId: string, partId: string): Uint8Array | null {
 
 /** Its event is `demoInvitation`. */
 const inviteFile = () => new TextEncoder().encode("BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:fernhill@demo.tern\r\nSUMMARY:Fernhill intro call\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+
+/** The picture in the sale email, a small PNG, and the one-dot GIF that spaces its text out. */
+const salePicture = () =>
+  base64ToBytes(
+    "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",
+  );
+const dot = () => base64ToBytes("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+
+/** A designed email with its pictures inside it, laid out with stretched dots, as many senders still do. */
+const saleHtml = `<html><body style="margin:0;background-color:#f4efe4">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f4efe4"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="font-family:Georgia,serif;color:#183a37">
+<tr><td><img src="cid:sale%40threadpine.example" width="600" height="220" alt="Hills at dusk" style="display:block"></td></tr>
+<tr><td><img src="cid:dot@threadpine.example" width="600" height="24" alt="" style="display:block"></td></tr>
+<tr><td align="center" style="font-size:30px">30% off everything</td></tr>
+<tr><td><img src="cid:dot@threadpine.example" width="600" height="12" alt="" style="display:block"></td></tr>
+<tr><td align="center" style="font-size:16px">Our winter sale ends Sunday at midnight.<br>Use code <b>WINTER30</b> at checkout.</td></tr>
+<tr><td><img src="cid:dot@threadpine.example" width="600" height="24" alt="" style="display:block"></td></tr>
+</table></td></tr></table></body></html>`;
 
 const threads: DemoThread[] = [
   {
@@ -216,6 +238,11 @@ const threads: DemoThread[] = [
         from: { name: "Thread & Pine", email: "hello@threadpine.example" },
         ago: 60 * H,
         body: "Our winter sale ends Sunday at midnight. Use code WINTER30 at checkout.",
+        html: saleHtml,
+        attachments: [
+          { partId: "1", filename: "sale.png", mimeType: "image/png", size: salePicture().length, contentId: "sale@threadpine.example", inline: true },
+          { partId: "2", filename: "dot.gif", mimeType: "image/gif", size: dot().length, contentId: "dot@threadpine.example", inline: true },
+        ],
       },
     ],
   },
@@ -274,7 +301,7 @@ export async function seedDemo(db: Db) {
       date: now - m.ago,
       snippet: m.body.replace(/\s+/g, " ").slice(0, 140),
       bodyText: m.body,
-      bodyHtml: "",
+      bodyHtml: m.html ?? "",
       messageIdHeader: `<${t.id}-${i}@demo.tern>`,
       attachments: m.attachments ?? [],
       referencesHeader: i > 0 ? `<${t.id}-${i - 1}@demo.tern>` : "",
