@@ -40,6 +40,12 @@ import SwiftUI
 
 @MainActor func measureState(_ model: AppModel) async {
     NSApp.activate()
+    Task {
+        // A file called quit ends the app the way a person would, which a signal doesn't.
+        let dir = URL(fileURLWithPath: UserDefaults.standard.string(forKey: "measureTo") ?? "/tmp")
+        while !FileManager.default.fileExists(atPath: dir.appending(path: "quit").path) { try? await Task.sleep(for: .milliseconds(500)) }
+        NSApp.terminate(nil)
+    }
     for i in 0..<6 {
         mark("state\(i)", "signedIn \(model.signedIn) token \(UserDefaults.standard.string(forKey: "debugToken")?.count ?? -1) threads \(model.threads.count) offline \(Connection.shared.offline) windows \(NSApp.windows.filter(\.isVisible).count) problem \(model.loadProblem ?? "")")
         try? await Task.sleep(for: .seconds(1.5))

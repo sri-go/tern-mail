@@ -35,8 +35,11 @@ jobs:
             curl -s -o /dev/null "http://localhost:$2/auth/login?app=x"; sleep 2; kill $W; sleep 1
             npx wrangler d1 execute tern --local --file "$RUNNER_TEMP/seed.sql" | tail -3
           }
+          (seed "$PWD/../before" 8791) & A=$!
           (seed "$PWD/../after" 8792) & B=$!
-          (prepare "$PWD/../after")
-          wait $B
+          (prepare "$PWD/../before"); (prepare "$PWD/../after")
+          wait $A; wait $B
+      - name: Before
+        run: bash .github/measure.sh before "$PWD/../before"
       - name: After
         run: bash .github/measure.sh after "$PWD/../after"
