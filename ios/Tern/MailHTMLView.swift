@@ -157,6 +157,8 @@ nonisolated enum MailHTML {
     private static let sourceAttribute = regex(#"(\s(?:src|background)\s*=\s*)(["'])\s*((?:https?:)?//[^"']+?)\s*\2"#)
     private static let cssURL = regex(#"(url\(\s*)(["']?)((?:https?:)?//[^"')\s]+)\2"#)
 
+    private static let forcedColor = regex(#"((?:color|background)\s*:[^;:"'{}<>!]*)!\s*important"#)
+
     private static func removing(_ regex: NSRegularExpression, from text: String) -> String {
         regex.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")
     }
@@ -168,7 +170,8 @@ nonisolated enum MailHTML {
     static func document(_ html: String, dark: Bool = false) -> String {
         let csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data: \(imageScheme):; form-action 'none'; base-uri 'none'"
         let colors = dark ? """
-        html { background: transparent; color: #e4e4e4; }
+        html, body { background: transparent !important; color: #e4e4e4 !important; }
+        body, body * { -webkit-text-fill-color: currentcolor !important; }
         body * { color: inherit !important; background-color: transparent !important; border-color: rgba(255, 255, 255, 0.18) !important; }
         a, a * { color: #7fb4ff !important; }
         """ : """
@@ -186,7 +189,7 @@ nonisolated enum MailHTML {
         table { max-width: 100%; }
         pre { white-space: pre-wrap; }
         </style>
-        """ + proxyingImages(withoutTrackingPixels(html))
+        """ + proxyingImages(withoutTrackingPixels(dark ? withoutForcedColors(html) : html))
     }
 
     /// Marks an image, or for a moment the whole page, that may be wider than its container.
@@ -312,6 +315,12 @@ nonisolated enum MailHTML {
             return (parts[0] / 255, parts[1] / 255, parts[2] / 255)
         }
         return nil
+    }
+
+    /// Takes "!important" off the sender's colors and backgrounds. On an element's own style it beats
+    /// every rule of the page's, so a pale panel would stay pale behind text already set light.
+    static func withoutForcedColors(_ html: String) -> String {
+        forcedColor.stringByReplacingMatches(in: html, range: NSRange(location: 0, length: (html as NSString).length), withTemplate: "$1")
     }
 
     /// Drops 1×1 (or 0×0) images, which exist only to report that you opened the email, and Tern's
