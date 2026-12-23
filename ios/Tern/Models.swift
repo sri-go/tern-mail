@@ -117,6 +117,70 @@ nonisolated struct ThreadDetail: Codable, Identifiable, Hashable {
     var labels: [String]
     var snoozedUntil: Double?
     var messages: [Message]
+    /// Which version of the thread this is. Sent along when asking for it again.
+    var version: String?
+}
+
+/// A thread as the server sends it. Without its emails when they're the same as in the copy this app has.
+nonisolated struct ThreadUpdate: Decodable {
+    let id: String
+    let subject: String
+    let starred: Bool
+    let unread: Bool
+    let inInbox: Bool
+    let labels: [String]
+    let snoozedUntil: Double?
+    let messages: [Message]?
+}
+
+nonisolated extension ThreadDetail {
+    /// The update, with any emails it leaves out taken from the copy it was asked for with.
+    init(_ update: ThreadUpdate, version: String?, held: ThreadDetail?) throws {
+        guard let messages = update.messages ?? held?.messages else { throw APIError(message: "The server didn't send the email.", status: 0) }
+        self.init(id: update.id, subject: update.subject, starred: update.starred, unread: update.unread, inInbox: update.inInbox,
+                  labels: update.labels, snoozedUntil: update.snoozedUntil, messages: messages, version: version)
+    }
+
+    /// Roughly how much memory it takes: its emails' text.
+    var size: Int { messages.reduce(0) { $0 + $1.bodyHtml.utf8.count + $1.bodyText.utf8.count } }
+}
+
+/// When sync last stored changed mail, when the last change was made, and how the last sync went.
+nonisolated struct Changes: Codable, Equatable {
+    var syncedAt: Double
+    var actedAt: Double
+    var lastSyncAt: Double?
+    var lastSyncError: String?
+}
+
+/// How much is in each section and tab.
+nonisolated struct Counts: Decodable {
+    let changes: Changes
+    let sections: [MailSection]
+    let splits: [SplitTab]
+}
+
+/// Everything that shows before an email is opened.
+nonisolated struct Home: Decodable {
+    let changes: Changes
+    let account: AccountStatus
+    let sections: [MailSection]
+    let splits: [SplitTab]
+    /// The list of each tab, or of the inbox without tabs, and of the mailbox that's open.
+    let lists: [String: [ThreadSummary]]
+    let drafts: [Draft]
+    let scheduled: [Draft]
+    let agentActions: [ActionRecord]
+    let labels: [MailLabel]
+    let signature: RichText
+}
+
+/// The mail to keep on this device.
+nonisolated struct RecentMail: Decodable {
+    /// The recent threads, newest first, then any older ones that are in the lists.
+    let threads: [ThreadSummary]
+    /// The top of some mailboxes, as ids of the threads above.
+    let lists: [String: [String]]
 }
 
 nonisolated extension ThreadSummary {
@@ -209,7 +273,7 @@ nonisolated struct ActionRecord: Codable, Identifiable, Hashable {
     }
 }
 
-nonisolated struct AccountStatus: Codable {
+nonisolated struct AccountStatus: Codable, Equatable {
     var email: String
     var demo: Bool
     var gmailConnected: Bool

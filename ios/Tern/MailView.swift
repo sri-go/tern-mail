@@ -33,10 +33,7 @@ struct MailView: View {
                 .pullToSearch(pull, enabled: !picking.on && !searching) {
                     searching = true
                     // A pull is also how you'd ask for new mail, so it's there when the search is done.
-                    Task {
-                        await model.syncAndReload()
-                        await model.loadReview()
-                    }
+                    Task { await model.syncAndReload() }
                 }
                 // A list of its own for each, so the one you leave keeps its mail as it slides away.
                 .id(page)
@@ -155,7 +152,6 @@ struct MailView: View {
                 while model.splits.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 open(place)
             }
-            await model.loadReview()
         }
     }
 

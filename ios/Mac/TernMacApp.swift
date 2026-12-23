@@ -103,7 +103,6 @@ struct MacRootView: View {
                 MacMailWindow()
                     .task {
                         await model.refreshAll()
-                        await model.loadReview()
                         if debugStartScreen() == "settings" { openWindow(id: "settings") }
                         debugOpenThread(model, ui)
                         debugSendLater(model, ui)
@@ -111,6 +110,10 @@ struct MacRootView: View {
                     }
                     .task { await model.followChanges() }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
+                    // Uncovered, or back from another space, without being clicked.
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in
+                        if AppModel.inView, scenePhase != .active { Task { await model.reloadIfChanged() } }
+                    }
             } else {
                 MacSignInView()
             }

@@ -100,13 +100,16 @@ extension AppModel {
         sections = saved.sections
         splits = saved.splits
         labels = saved.labels
-        lists = saved.lists
+        lists = saved.lists.rows
         accept(drafts: saved.drafts)
         scheduled = saved.scheduled
         agentActions = saved.agentActions
-        contacts = saved.contacts
         signature = saved.signature
         threads = shown(lists[listMailbox] ?? [], in: listMailbox)
+        // Another build may know of more than the one that saved this, so it asks for everything once.
+        guard saved.build == OfflineStore.build else { return }
+        if waiting.isEmpty { homeVersion = saved.version }
+        recentVersion = saved.recentVersion
     }
 
     /// Writes what's on screen to disk shortly, once for several changes in a row.
@@ -116,16 +119,10 @@ extension AppModel {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, signedIn else { return }
             await OfflineStore.shared.save(SavedMail(
-                server: serverURL, account: account, sections: sections, splits: splits, labels: labels, lists: lists, drafts: drafts,
-                scheduled: scheduled, agentActions: agentActions, contacts: contacts, signature: signature
+                server: serverURL, account: account, sections: sections, splits: splits, labels: labels, lists: SavedLists(rows: lists), drafts: drafts,
+                scheduled: scheduled, agentActions: agentActions, signature: signature, build: OfflineStore.build, version: homeVersion, recentVersion: recentVersion
             ))
         }
-    }
-
-    func keep(labels new: [MailLabel]) {
-        guard labels != new else { return }
-        labels = new
-        saveSoon()
     }
 
     /// Copies the last 30 days of mail to this device, newest first, and only what it doesn't have yet.
@@ -139,22 +136,24 @@ extension AppModel {
         recentMailDue = false
         let api = self.api, store = OfflineStore.shared
         do {
-            // These can hold older mail, and each should open without a connection.
-            for box in ["starred", "snoozed", "sent"] where box != listMailbox { lists[box] = try await api.threads(mailbox: box) }
-            let cutoff = Date.now.addingTimeInterval(-OfflineStore.days * 86400).serverMillis
-            var recent: [ThreadSummary] = []
-            while recent.count < 1000 {
-                let page = try await api.threads(mailbox: "all", limit: 200, before: recent.last?.lastMessageAt)
-                if recent.isEmpty, listMailbox != "all" { lists["all"] = Array(page.prefix(100)) }
-                recent += page
-                if page.count < 200 || page[page.count - 1].lastMessageAt < Double(cutoff) { break }
-            }
+            // It has the lists that can hold older mail too, as each of those should open without a connection.
+            guard let answer = try await api.recent(days: Int(OfflineStore.days), unless: recentVersion), signedIn else { return }
+            let recent = answer.value
+            let rows = Dictionary(recent.threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let cutoff = Double(Date.now.addingTimeInterval(-OfflineStore.days * 86400).serverMillis)
+            var kept = recent.lists.mapValues { ids in ids.compactMap { rows[$0] } }
+            kept["all"] = Array(recent.threads.prefix(100).prefix { $0.lastMessageAt >= cutoff })
+            // The one that's open, and those that come with everything else, are newer.
+            let current = homeVersion?.lists ?? []
+            kept = kept.filter { $0.key != listMailbox && !current.contains($0.key) }
+            apart { lists.merge(kept) { _, new in new } }
             saveSoon()
             // The top of every list as well, however old.
             var seen: Set<String> = []
-            let wanted = (recent.filter { $0.lastMessageAt >= Double(cutoff) } + lists.values.flatMap { $0 }).filter { seen.insert($0.id).inserted }
+            let wanted = (recent.threads + lists.values.joined()).filter { seen.insert($0.id).inserted }
             let missing = await store.missing(from: wanted)
             var next = missing.prefix(connection.metered ? 60 : missing.count).makeIterator()
+            var failed = 0
             await withTaskGroup(of: (ThreadDetail, ThreadSummary)?.self) { group in
                 func fetchNext() {
                     guard signedIn, !connection.offline, let row = next.next() else { return }
@@ -162,12 +161,19 @@ extension AppModel {
                 }
                 for _ in 0..<3 { fetchNext() }
                 while let fetched = await group.next() {
-                    if let (detail, row) = fetched { await store.keep(detail, row: row) }
+                    if let (detail, row) = fetched { await store.keep(detail, row: row) } else { failed += 1 }
                     fetchNext()
                 }
             }
             if connection.offline || next.next() != nil { recentMailDue = true }
-            if signedIn { await store.prune(keeping: seen) }
+            guard signedIn else { return }
+            await store.prune(keeping: seen)
+            // So you can write to people without a connection as well.
+            if await store.contacts().isEmpty { await loadWritingHelp() }
+            // Next time, only if there's something new. One that failed to download is tried again then.
+            guard !recentMailDue, failed == 0 else { return }
+            recentVersion = answer.version
+            saveSoon()
         } catch {
             recentMailDue = true
             recentMailAt = .distantPast
@@ -319,10 +325,7 @@ extension AppModel {
 
         if waiting.isEmpty { waiting = Waiting() }
         guard arrived else { return }
-        await refreshSections()
-        await reloadThreads()
-        await loadReview()
-        await absorbOwnChange()
+        await refreshAll(quietly: true)
     }
 
     /// Makes one change on the server. Returns the id that undoes it.
@@ -341,8 +344,7 @@ extension AppModel {
             case .snooze(let until) where until <= .now: return nil
             case .archive, .read, .snooze:
                 // New mail since you did this is mail you haven't seen, so it isn't put away with the rest.
-                let now = try await api.thread(thread.id)
-                hold(now)
+                let now = try await latestDetail(thread.id)
                 if now.messages.count > thread.messageCount { return nil }
             default: break
             }

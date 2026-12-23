@@ -144,7 +144,7 @@ final class MacUI {
         // Runs up to the first request at once, so the title, list and email change together.
         Task.immediate {
             if id == "review" {
-                await model.loadReview()
+                await model.refreshAll(quietly: true)
             } else if showsMail {
                 await model.select(mailbox: id)
             }

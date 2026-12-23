@@ -72,13 +72,33 @@ struct API {
     let base: String
     let token: String?
 
-    private static let session = URLSession(configuration: .ephemeral)
+    private static let session = {
+        let config = URLSessionConfiguration.ephemeral
+        // Tern keeps the mail and its images itself, so a second copy in memory helps nobody.
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
 
     init(base: String, token: String?) {
         var b = base.trimmingCharacters(in: .whitespacesAndNewlines)
         while b.hasSuffix("/") { b.removeLast() }
         self.base = b
         self.token = token
+    }
+
+    /// An answer that carries its version. Asked for again with that version, the server sends it only if it has changed.
+    struct Versioned<T: Sendable>: Sendable {
+        let value: T
+        let version: String?
+    }
+
+    /// Nil when the server still has the version given.
+    private func fetch<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = [], unless version: String?, headers: [String: String] = [:]) async throws -> Versioned<T>? {
+        var headers = headers
+        headers["if-none-match"] = version
+        let (data, response) = try await send(path, query: query, headers: headers)
+        guard response?.statusCode != 304 else { return nil }
+        return Versioned(value: try await Self.decode(data), version: response?.value(forHTTPHeaderField: "etag"))
     }
 
     private func call<T: Decodable & Sendable>(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil, text: String? = nil) async throws -> T {
@@ -91,6 +111,11 @@ struct API {
     }
 
     private func data(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil, text: String? = nil) async throws -> Data {
+        try await send(path, method: method, query: query, json: json, text: text).0
+    }
+
+    private func send(_ path: String, method: String = "GET", query: [URLQueryItem] = [], json: [String: Any]? = nil, text: String? = nil,
+                      headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse?) {
         guard var comps = URLComponents(string: base + path), comps.scheme == "https" || comps.host == "localhost" else {
             throw APIError(message: "That server address doesn't look right. It should start with https://", status: 0)
         }
@@ -108,13 +133,15 @@ struct API {
             req.setValue("text/plain", forHTTPHeaderField: "content-type")
             req.httpBody = Data(text.utf8)
         }
+        for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await Self.fetch(req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
+        let http = response as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard (200..<300).contains(status) || status == 304 else {
             let message = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error ?? "The server said no (\(status))."
             throw APIError(message: message, status: status)
         }
-        return data
+        return (data, http)
     }
 
     private static func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
@@ -133,7 +160,7 @@ struct API {
     }
 
     /// An email image, fetched through the server so the sender never sees this device's address.
-    /// Without a connection, it's the copy from when you last opened the email.
+    /// For a week it's the copy from when you first opened the email, and without a connection for longer.
     func image(_ remote: String) async throws -> (data: Data, type: String) {
         guard var comps = URLComponents(string: base + "/api/img") else { throw APIError(message: "Bad server address.", status: 0) }
         comps.queryItems = [URLQueryItem(name: "u", value: remote)]
@@ -141,6 +168,7 @@ struct API {
         var req = URLRequest(url: url)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
         let store = OfflineStore.shared
+        if let kept = await OfflineStore.image(from: remote, newerThan: 7 * 86400) { return kept }
         do {
             let (data, response) = try await Self.fetch(req)
             let http = response as? HTTPURLResponse
@@ -149,7 +177,7 @@ struct API {
             Task { await store.keepImage(data, type: type, from: remote) }
             return (data, type)
         } catch let error as APIError where error.unreachable {
-            guard let kept = await store.image(from: remote) else { throw error }
+            guard let kept = await OfflineStore.image(from: remote) else { throw error }
             return kept
         }
     }
@@ -170,14 +198,19 @@ struct API {
 
     // ---------- mail ----------
 
-    func me() async throws -> AccountStatus { try await call("/api/me") }
+    /// Everything that shows before an email is opened, with the list of the mailbox that's open.
+    func home(mailbox: String, unless version: String?) async throws -> Versioned<Home>? {
+        try await fetch("/api/home", query: [URLQueryItem(name: "mailbox", value: mailbox)], unless: version)
+    }
 
-    func sections() async throws -> [MailSection] { try await call("/api/sections") }
+    /// How much is in each section and tab.
+    func counts() async throws -> Counts { try await call("/api/counts") }
 
-    func labels() async throws -> [MailLabel] { try await call("/api/labels") }
+    /// The mail to keep on this device.
+    func recent(days: Int, unless version: String?) async throws -> Versioned<RecentMail>? {
+        try await fetch("/api/recent", query: [URLQueryItem(name: "days", value: String(days))], unless: version)
+    }
 
-    /// The split inbox's tabs, each with its counts. Empty until the person adds a split.
-    func splits() async throws -> [SplitTab] { try await call("/api/splits") }
 
     /// Replaces the splits, in order. A split without an id gets one from the server.
     func saveSplits(_ splits: [SplitDraft]) async throws -> [SplitTab] {
@@ -190,16 +223,20 @@ struct API {
     }
 
     /// `localOnly` searches the server's copy without asking Gmail, for results while typing.
-    /// `before` asks for the page of mail older than that time.
-    func threads(mailbox: String, query: String? = nil, localOnly: Bool = false, limit: Int = 100, before: Double? = nil) async throws -> [ThreadSummary] {
-        var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: String(limit))]
-        if let before { items.append(URLQueryItem(name: "before", value: String(Int(before)))) }
+    func threads(mailbox: String, query: String? = nil, localOnly: Bool = false) async throws -> [ThreadSummary] {
+        var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
         if localOnly { items.append(URLQueryItem(name: "local", value: "1")) }
         return try await call("/api/threads", query: items)
     }
 
-    func thread(_ id: String) async throws -> ThreadDetail { try await call("/api/threads/\(Self.path(id))") }
+    /// A whole thread. With a copy from before, only what has changed since is sent, which mostly is nothing.
+    func thread(_ id: String, since held: ThreadDetail? = nil) async throws -> ThreadDetail {
+        let answer: Versioned<ThreadUpdate>? = try await fetch("/api/threads/\(Self.path(id))", unless: held?.version, headers: ["x-tern-partial": "1"])
+        if let answer { return try ThreadDetail(answer.value, version: answer.version, held: held) }
+        guard let held else { throw APIError(message: "The server didn't send the email.", status: 0) }
+        return held
+    }
 
     func act(_ id: String, _ action: ThreadAction) async throws -> ActResult {
         try await call("/api/threads/\(Self.path(id))/actions", method: "POST", json: action.payload)
@@ -209,18 +246,8 @@ struct API {
         try await call("/api/threads/\(Self.path(id))/reply", query: all ? [URLQueryItem(name: "all", value: "1")] : [])
     }
 
-    /// When mail last changed on the server, in milliseconds. Cheap enough to ask every few seconds.
-    /// When sync last stored changed mail, and when the last change was made.
-    struct Changes: Equatable {
-        var syncedAt: Double
-        var actedAt: Double
-    }
-
-    func changes() async throws -> Changes {
-        let reply: ChangesReply = try await call("/api/changes")
-        // An older server sends only the combined time.
-        return Changes(syncedAt: reply.syncedAt ?? reply.changedAt, actedAt: reply.actedAt ?? reply.changedAt)
-    }
+    /// Cheap enough to ask every few seconds.
+    func changes() async throws -> Changes { try await call("/api/changes") }
 
     func sync() async throws { let _: Empty = try await call("/api/sync", method: "POST") }
 
@@ -247,10 +274,6 @@ struct API {
 
     // ---------- review ----------
 
-    func actions(actor: String? = nil) async throws -> [ActionRecord] {
-        try await call("/api/actions", query: actor.map { [URLQueryItem(name: "actor", value: $0)] } ?? [])
-    }
-
     func undo(_ actionId: Int) async throws { let _: Empty = try await call("/api/actions/\(actionId)/undo", method: "POST") }
 
     func drafts() async throws -> [Draft] { try await call("/api/drafts") }
@@ -276,10 +299,6 @@ struct API {
 
     /// Sends a scheduled message right away.
     func sendDraftNow(_ id: Int) async throws { let _: Empty = try await call("/api/drafts/\(id)/send", method: "POST") }
-
-    func scheduledDrafts() async throws -> [Draft] {
-        try await call("/api/drafts", query: [URLQueryItem(name: "status", value: "scheduled")])
-    }
 
     /// Takes back a held or scheduled message, which becomes a draft again. Fails once it has gone out.
     func cancelSend(_ id: Int) async throws -> Draft { try await call("/api/drafts/\(id)/cancel-send", method: "POST") }
@@ -343,7 +362,6 @@ struct API {
 
     private nonisolated struct ReadStatusReply: Decodable { let enabled: Bool }
     private nonisolated struct TokenReply: Decodable { let token: String }
-    private nonisolated struct ChangesReply: Decodable { let changedAt: Double; let syncedAt: Double?; let actedAt: Double? }
 
     func undoSend() async throws -> UndoSendSetting { try await call("/api/undo-send") }
 

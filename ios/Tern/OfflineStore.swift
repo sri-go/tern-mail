@@ -6,19 +6,54 @@ import Foundation
 // that hasn't reached the server yet. The server stays the truth; all but the last can be fetched again.
 
 /// Everything the window shows before an email is opened.
-nonisolated struct SavedMail: Codable {
+nonisolated struct SavedMail: Codable, Sendable {
     var server: String
     var account: AccountStatus?
     var sections: [MailSection]
     var splits: [SplitTab]
     var labels: [MailLabel]
     /// Each mailbox's list as the server last had it.
-    var lists: [String: [ThreadSummary]]
+    var lists: SavedLists
     var drafts: [Draft]
     var scheduled: [Draft]
     var agentActions: [ActionRecord]
-    var contacts: [Contact]
     var signature: RichText?
+    /// The build of the app that saved it.
+    var build: String?
+    var version: HomeVersion?
+    var recentVersion: String?
+}
+
+/// Lists of threads, with each thread written once however many lists it's in.
+nonisolated struct SavedLists: Codable, Sendable {
+    var rows: [String: [ThreadSummary]]
+
+    private enum Key: CodingKey { case threads, lists }
+
+    init(rows: [String: [ThreadSummary]]) { self.rows = rows }
+
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: Key.self)
+        let threads = try saved.decode([ThreadSummary].self, forKey: .threads)
+        rows = try saved.decode([String: [Int]].self, forKey: .lists).mapValues { $0.compactMap { threads.indices.contains($0) ? threads[$0] : nil } }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var threads: [ThreadSummary] = []
+        /// By id. A thread that isn't quite the same in two lists is written for each.
+        var places: [String: Int] = [:]
+        let lists = rows.mapValues { list in
+            list.map { row in
+                if let place = places[row.id], threads[place] == row { return place }
+                threads.append(row)
+                places[row.id] = threads.count - 1
+                return threads.count - 1
+            }
+        }
+        var saved = encoder.container(keyedBy: Key.self)
+        try saved.encode(threads, forKey: .threads)
+        try saved.encode(lists, forKey: .lists)
+    }
 }
 
 /// The mail on this device's disk. It's all under one folder that signing out deletes.
@@ -26,11 +61,17 @@ actor OfflineStore {
     static let shared = OfflineStore()
 
     nonisolated static let days = 30.0
+    /// Tells one build of the app from another. Its number stays the same between builds, but its file's date doesn't.
+    nonisolated static let build = {
+        let file = try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey])
+        return "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "") \(file?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+    }()
     private nonisolated static let imageBytes = 200 << 20
 
     private nonisolated static let root = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.tern.mail", directoryHint: .isDirectory)
     private nonisolated static let folder = root.appending(path: "Mail", directoryHint: .isDirectory)
     private nonisolated static let savedFile = folder.appending(path: "lists.json")
+    private nonisolated static let contactsFile = folder.appending(path: "contacts.json")
     private nonisolated static let indexFile = folder.appending(path: "index.json")
     private nonisolated static let threads = folder.appending(path: "threads", directoryHint: .isDirectory)
     private nonisolated static let images = folder.appending(path: "images", directoryHint: .isDirectory)
@@ -43,9 +84,13 @@ actor OfflineStore {
         var messages: Int
         var newest: Double
         var savedAt: Date
+        /// The build that saved it, and the version it saved. Another build may read more from an email.
+        var build: String?
+        var version: String?
     }
 
-    private var index: [String: Entry] = OfflineStore.read(OfflineStore.indexFile) ?? [:]
+    /// Read when it's first needed, off the main thread: launching doesn't need it.
+    private lazy var index: [String: Entry] = Self.read(Self.indexFile) ?? [:]
     /// Each thread's words, read from disk by the first search.
     private var words: [String: String] = [:]
     private var indexSave: Task<Void, Never>?
@@ -83,7 +128,8 @@ actor OfflineStore {
 
     /// A file name for anything, however long or odd.
     private nonisolated static func name(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+        let digits = Array("0123456789abcdef".utf8)
+        return String(decoding: SHA256.hash(data: Data(text.utf8)).flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }, as: UTF8.self)
     }
 
     // ---------- the lists ----------
@@ -93,6 +139,13 @@ actor OfflineStore {
 
     func save(_ mail: SavedMail) {
         if open { Self.write(mail, to: Self.savedFile) }
+    }
+
+    /// Apart from the rest, as only writing an email needs them.
+    func contacts() -> [Contact] { Self.read(Self.contactsFile) ?? [] }
+
+    func save(contacts: [Contact]) {
+        if open { Self.write(contacts, to: Self.contactsFile) }
     }
 
     // ---------- what hasn't reached the server ----------
@@ -119,15 +172,25 @@ actor OfflineStore {
 
     func keep(_ detail: ThreadDetail, row: ThreadSummary?) {
         guard open else { return }
-        let row = row ?? index[detail.id]?.row ?? ThreadSummary(detail)
-        Self.write(detail, to: Self.file(detail.id))
-        index[detail.id] = Entry(row: row, messages: detail.messages.count, newest: detail.messages.last?.date ?? 0, savedAt: .now)
-        words[detail.id] = nil
+        let old = index[detail.id]
+        let entry = Entry(row: row ?? old?.row ?? ThreadSummary(detail), messages: detail.messages.count, newest: detail.messages.last?.date ?? 0,
+                          savedAt: .now, build: Self.build, version: detail.version)
+        if let old, let version = old.version, version == entry.version, old.build == entry.build {
+            // The email is here already. Only its place in the lists may be new, or that you opened it today.
+            if old.row == entry.row, entry.savedAt.timeIntervalSince(old.savedAt) < 86400 { return }
+        } else {
+            Self.write(detail, to: Self.file(detail.id))
+            words[detail.id] = nil
+        }
+        index[detail.id] = entry
         saveIndex()
     }
 
     func detail(_ id: String) -> ThreadDetail? {
-        index[id] == nil ? nil : Self.read(Self.file(id))
+        guard let entry = index[id], var kept: ThreadDetail = Self.read(Self.file(id)) else { return nil }
+        // Asked for in full once after an update of the app.
+        if entry.build != Self.build { kept.version = nil }
+        return kept
     }
 
     /// The threads that aren't here yet, or have had mail since. Brings the rows of the rest up to date.
@@ -215,8 +278,13 @@ actor OfflineStore {
         Self.write(Data(type.utf8) + Data([10]) + data, to: Self.images.appending(path: Self.name(address)))
     }
 
-    func image(from address: String) -> (data: Data, type: String)? {
-        guard let file = try? Data(contentsOf: Self.images.appending(path: Self.name(address))), let line = file.firstIndex(of: 10) else { return nil }
+    /// Without waiting for whatever else is being saved or searched. `age` is the oldest that will do, in seconds.
+    @concurrent nonisolated static func image(from address: String, newerThan age: TimeInterval? = nil) async -> (data: Data, type: String)? {
+        let url = images.appending(path: name(address))
+        if let age {
+            guard let saved = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, saved.timeIntervalSinceNow > -age else { return nil }
+        }
+        guard let file = try? Data(contentsOf: url), let line = file.firstIndex(of: 10) else { return nil }
         return (Data(file[(line + 1)...]), String(decoding: file[..<line], as: UTF8.self))
     }
 
