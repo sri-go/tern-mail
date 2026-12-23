@@ -8,6 +8,7 @@ import sendLaterMigration from "../migrations/0005_send_later.sql?raw";
 import ownAddressesMigration from "../migrations/0006_own_addresses.sql?raw";
 import composeMigration from "../migrations/0007_compose_basics.sql?raw";
 import fasterListsMigration from "../migrations/0008_faster_lists.sql?raw";
+import sorterLogMigration from "../migrations/0009_sorter_log.sql?raw";
 
 /** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
 export function makeDb(): Db {
@@ -21,6 +22,7 @@ export function makeDb(): Db {
   sqlite.exec(ownAddressesMigration);
   sqlite.exec(composeMigration);
   sqlite.exec(fasterListsMigration);
+  sqlite.exec(sorterLogMigration);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {
     const stmt = sqlite.prepare(sql);

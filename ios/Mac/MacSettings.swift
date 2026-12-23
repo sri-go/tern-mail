@@ -364,7 +364,7 @@ private struct InboxPage: View {
 
     var body: some View {
         SettingsCard {
-            SettingsRow(.sorting, "Labels it Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. Every change shows in Review, with Undo.", problem: model.sorter?.lastError) {
+            SettingsRow(.sorting, "Labels it Needs reply, Travel, Receipts, Newsletters, Notifications or Promos. To fix a wrong one, change its labels in Gmail.", problem: model.sorter?.lastError) {
                 Toggle("Sort new mail", isOn: Binding(
                     get: { model.sorter?.enabled ?? false },
                     set: { value in Task { await model.setSorter(enabled: value) } }

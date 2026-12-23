@@ -15,7 +15,8 @@ import type { MailProvider } from "./provider";
  * message arrives in it (upsertThread clears `sorted_at`), and files it: first by the tab Gmail
  * already put it in, which costs nothing, then by asking the AI model the person picked (ai.ts)
  * about the rest. A thread the person has answered loses Needs reply, wherever they answered from.
- * Every change it makes is an agent action with a reason, so it shows in Review and can be undone.
+ * Every change it makes is an agent action in the log, with a reason and an undo. Review shows the
+ * mail it archives, but not its labels: those are filing, not something to look over.
  * It never drafts, sends or deletes anything.
  */
 
@@ -309,7 +310,7 @@ export async function runSorter(
           }
         }
         if (answered && verdict?.category !== "needs_reply") {
-          const ctx: mailbox.Ctx = { db, provider, actor: "agent", reason: "Sorter: You answered this" };
+          const ctx: mailbox.Ctx = { db, provider, actor: "agent", sorter: true, reason: "Sorter: You answered this" };
           await mailbox.label(ctx, id, [], [CATEGORY_LABEL.needs_reply]);
         }
         if (verdict) await file(db, provider, id, verdict, settings.archiveNoise);
@@ -372,7 +373,7 @@ async function readConversation(db: Db, threadId: string): Promise<Conversation>
 
 async function file(db: Db, provider: MailProvider, threadId: string, verdict: Verdict, archiveNoise: boolean) {
   if (verdict.category === "other") return;
-  const ctx: mailbox.Ctx = { db, provider, actor: "agent", reason: `Sorter: ${verdict.reason}` };
+  const ctx: mailbox.Ctx = { db, provider, actor: "agent", sorter: true, reason: `Sorter: ${verdict.reason}` };
   const { thread } = await mailbox.label(ctx, threadId, [CATEGORY_LABEL[verdict.category]], []);
   if (!archiveNoise || !NOISE.has(verdict.category)) return;
   // An earlier message in the thread may still be waiting for an answer.
