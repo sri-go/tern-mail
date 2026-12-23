@@ -58,11 +58,27 @@ export const savingLesson = (db: Db, l: Lesson): Stmt =>
 
 export const forgettingLesson = (db: Db, threadId: string): Stmt => db.prepare("DELETE FROM lessons WHERE thread_id = ?").bind(threadId);
 
-const domain = (email: string) => email.slice(email.lastIndexOf("@") + 1);
+/** Where anyone can have an address, so two addresses there say nothing about each other. */
+const SHARED = new Set(["gmail.com", "googlemail.com", "icloud.com", "me.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "aol.com", "proton.me", "protonmail.com"]);
 
-/** The lessons to show the AI with an email: those from its sender first, then from its domain, then the newest. */
+/** Whose mail it is: shop.com for deals@news.shop.com, and the whole address where many share a domain. */
+function owner(email: string): string {
+  const parts = email.slice(email.lastIndexOf("@") + 1).split(".");
+  // shop.co.uk has three parts to its name.
+  const name = parts.slice(parts.length > 2 && parts.at(-1)!.length === 2 && parts.at(-2)!.length <= 3 ? -3 : -2).join(".");
+  return SHARED.has(name) ? email : name;
+}
+
+/**
+ * The lessons to show the AI with an email: those from its sender, then from others at the same place.
+ * Not the rest. Shown those, the AI drew rules from them and moved mail they had nothing to do with,
+ * and this way no sender or subject goes to an AI company with somebody else's mail.
+ */
 export function lessonsAbout(lessons: Lesson[], fromEmail: string): Lesson[] {
   const from = fromEmail.toLowerCase();
-  const closeness = (l: Lesson) => (l.fromEmail === from ? 2 : domain(l.fromEmail) === domain(from) ? 1 : 0);
-  return [...lessons].sort((a, b) => closeness(b) - closeness(a) || b.createdAt - a.createdAt).slice(0, SHOWN);
+  const same = (l: Lesson) => Number(l.fromEmail === from);
+  return lessons
+    .filter((l) => owner(l.fromEmail) === owner(from))
+    .sort((a, b) => same(b) - same(a) || b.createdAt - a.createdAt)
+    .slice(0, SHOWN);
 }

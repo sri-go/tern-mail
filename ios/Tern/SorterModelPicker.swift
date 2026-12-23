@@ -28,7 +28,7 @@ extension SorterStatus {
         let name = provider?.name ?? "Claude"
         switch claude {
         case "demo": return "In the demo, simple word rules stand in for the AI."
-        case "connected": return "Gmail's tabs settle what they can. The text of other new emails goes to \(name) to sort, with the senders and subjects of emails whose category you changed."
+        case "connected": return "Gmail's tabs settle what they can. The text of other new emails goes to \(name) to sort, with the subjects of that sender's emails whose category you changed."
         default: return "For now only Gmail's tabs are used. To sort with \(name), add its API key to the server as \(provider?.secret ?? "ANTHROPIC_API_KEY")."
         }
     }
