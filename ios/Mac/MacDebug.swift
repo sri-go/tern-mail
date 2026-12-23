@@ -48,13 +48,15 @@ private func splitView(in view: NSView?) -> NSSplitView? {
 
 /// For the same screenshots: `-startTab invoice` opens the demo email that has a file, and
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
-/// `-startTab conversation` opens the one with several emails, `-startTab compose` a new message
+/// `-startTab pictures` opens the designed one with pictures inside it,
+/// `-startTab conversation` the one with several emails, `-startTab compose` a new message
 /// with some of everything in it, `-startTab popout` the same popped out into the corner,
 /// `-startTab settings -settingsPage writing` a page of Settings (`-settingsSearch undo` finds one there), `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked. `-startTab calendars` also opens the choice of calendars.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
     if screen == "conversation" || screen == "offline" { ui.selectedThread = "demo-project" }
+    if screen == "pictures" { ui.selectedThread = "demo-promo" }
     if screen == "invite" { ui.selectedThread = "demo-recruiter" }
     if screen == "compose" { debugCompose(model) { ui.compose = $0 } }
     if screen == "popout" {

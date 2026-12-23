@@ -147,6 +147,8 @@ final class AppModel {
     /// The name of the list on screen: the chosen tab inside the inbox, else the mailbox.
     var mailboxTitle: String {
         if splitsOn, let tab = splits.first(where: { $0.id == activeSplit }) { return tab.name }
+        // The server's sections leave Sent out.
+        if mailbox == "sent" { return "Sent" }
         return sections.first { $0.id == mailbox }?.name ?? "Inbox"
     }
 
@@ -912,6 +914,7 @@ final class AppModel {
         case "inbox": return t.inInbox && t.snoozedUntil == nil
         case "starred": return t.starred
         case "snoozed": return t.snoozedUntil != nil
+        case "sent": return t.labels.contains("SENT")
         default:
             // A split is part of the inbox: a thread leaves it when it leaves the inbox.
             if mailbox.hasPrefix("split:") { return t.inInbox && t.snoozedUntil == nil }

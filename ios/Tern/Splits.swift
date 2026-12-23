@@ -81,6 +81,7 @@ struct MailPlace: Identifiable, Hashable {
         switch id {
         case "inbox": "tray"
         case "snoozed": "clock"
+        case "sent": "paperplane"
         default: MailLabel.icon(for: name)
         }
     }
@@ -96,10 +97,13 @@ extension AppModel {
         return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count, unread: $0.unread) }
     }
 
-    /// Starred, the labels with mail in the inbox, and Snoozed. A label that empties while you're on
+    /// Starred, the labels with mail in the inbox, Snoozed, and Sent. A label that empties while you're on
     /// it stays until you leave, as a split does.
     var otherPlaces: [MailPlace] {
-        sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
+        // Without the inbox nothing has loaded yet, and Sent alone would look like all there is.
+        guard !sections.isEmpty else { return [] }
+        return sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
+            + [MailPlace(id: "sent", name: "Sent", count: 0, unread: 0)]
     }
 
     /// Everything for the bottom bar, each thing once. A split takes the place of the mailbox it's

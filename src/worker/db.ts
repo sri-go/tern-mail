@@ -1,5 +1,5 @@
 import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, Split, ThreadSummary } from "../shared/types";
-import type { ParsedMessage } from "./mime";
+import { parseAddressList, type ParsedMessage } from "./mime";
 import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./categories";
 import { getSplits, splitWhere } from "./splits";
@@ -50,6 +50,13 @@ const json = <T>(v: unknown, fallback: T): T => {
 
 export const SNOOZE_LABEL_NAME = "Tern/Snoozed";
 
+/**
+ * What `rowToThread` reads. A thread with one participant and mail you sent has only your own emails,
+ * so its sender says nothing: who the last of them went to does.
+ */
+export const THREAD_COLUMNS = `*, CASE WHEN label_ids LIKE '%"SENT"%' AND json_array_length(participants) = 1
+  THEN (SELECT to_addrs FROM messages WHERE thread_id = threads.id ORDER BY date DESC LIMIT 1) END AS sent_to`;
+
 export function rowToThread(r: Row): ThreadSummary {
   return {
     id: String(r.id),
@@ -65,6 +72,7 @@ export function rowToThread(r: Row): ThreadSummary {
     starred: Boolean(r.starred),
     inInbox: Boolean(r.in_inbox),
     snoozedUntil: r.snoozed_until == null ? null : Number(r.snoozed_until),
+    sentTo: parseAddressList(String(r.sent_to ?? "")).map((a) => a.name || a.email),
   };
 }
 
@@ -193,12 +201,12 @@ export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<Threa
   }
   const order = opts.mailbox === "snoozed" ? "snoozed_until ASC" : "last_message_at DESC";
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 1000);
-  const sql = `SELECT * FROM threads WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${limit}`;
+  const sql = `SELECT ${THREAD_COLUMNS} FROM threads WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${limit}`;
   return { stmt: db.prepare(sql).bind(...binds), read: (rows) => rows.map(rowToThread) };
 }
 
 export const threadRow = (db: Db, id: string): Ask<ThreadSummary | null> => ({
-  stmt: db.prepare("SELECT * FROM threads WHERE id = ?").bind(id),
+  stmt: db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`).bind(id),
   read: ([r]) => (r ? rowToThread(r) : null),
 });
 
@@ -209,7 +217,7 @@ export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummar
   const found: ThreadSummary[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
-    const { results } = await db.prepare(`SELECT * FROM threads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all();
+    const { results } = await db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all();
     found.push(...results.map(rowToThread));
   }
   return found;
@@ -361,7 +369,7 @@ export function relabel(db: Db, threadId: string, add: string[], remove: string[
   if (snoozedUntil !== undefined) set.push("snoozed_until = ?4");
   const binds = [JSON.stringify(remove), JSON.stringify(add), threadId, ...(snoozedUntil !== undefined ? [snoozedUntil] : [])];
   return {
-    stmt: db.prepare(`UPDATE threads SET ${set.join(", ")} WHERE id = ?3 RETURNING *`).bind(...binds),
+    stmt: db.prepare(`UPDATE threads SET ${set.join(", ")} WHERE id = ?3 RETURNING ${THREAD_COLUMNS}`).bind(...binds),
     read: ([r]) => (r ? rowToThread(r) : null),
   };
 }

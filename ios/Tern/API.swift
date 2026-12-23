@@ -328,6 +328,16 @@ struct API {
         return Data(base64Encoded: text)
     }
 
+    /// A picture that came inside an email. It never changes, so once it's on this device it's not asked for again.
+    func picture(_ messageId: String, _ partId: String) async throws -> (data: Data, type: String) {
+        let name = "embedded:\(messageId)/\(partId)"
+        if let kept = await OfflineStore.image(from: name) { return kept }
+        let data = try await attachment(messageId, partId)
+        guard let type = EmbeddedPictures.type(of: data) else { throw APIError(message: "That file isn't a picture.", status: 0) }
+        Task { await OfflineStore.shared.keepImage(data, type: type, from: name) }
+        return (data, type)
+    }
+
     /// Puts a file on a draft. Its contents follow through `putChunk`.
     func addAttachment(_ draftId: Int, filename: String, mimeType: String, size: Int, contentId: String?) async throws -> DraftAttachment {
         var json: [String: Any] = ["filename": filename, "mimeType": mimeType, "size": size]

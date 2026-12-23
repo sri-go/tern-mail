@@ -160,9 +160,9 @@ struct MailView: View {
             case "select":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 picking.start(with: Set(model.threads.prefix(3).map(\.id)))
-            case "invite":
+            case "invite", "pictures":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-                path = model.threads.filter { $0.id == "demo-recruiter" }
+                path = model.threads.filter { $0.id == (debugStartScreen() == "invite" ? "demo-recruiter" : "demo-promo") }
             default: break
             }
             if let place = debugStartPlace() {
@@ -327,7 +327,7 @@ struct ThreadRow: View {
                 .padding(.top, 6)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(thread.sender)
+                    Text(thread.correspondent)
                         .font(.subheadline.weight(thread.unread ? .semibold : .regular))
                         .lineLimit(1)
                     if thread.messageCount > 1 {
