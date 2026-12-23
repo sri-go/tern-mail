@@ -55,7 +55,7 @@ struct SectionBar: View {
     private var items: [Item] {
         let waiting = model.pendingCount
         var items = model.barPlaces.map { place -> Item in
-            // Starred and Snoozed hold mail you've dealt with, so they stay plain.
+            // Starred, Snoozed and Sent hold mail you've dealt with, so they stay plain.
             guard place.inInbox else { return Item(id: place.id, name: place.name, icon: place.icon) }
             return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread > 0 ? .accentColor : nil)
         }

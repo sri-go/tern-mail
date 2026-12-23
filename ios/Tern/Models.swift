@@ -17,8 +17,16 @@ nonisolated struct ThreadSummary: Codable, Identifiable, Hashable {
     var starred: Bool
     var inInbox: Bool
     var snoozedUntil: Double?
+    /// Who you wrote to, while every email in it is yours. Nil from a server or a saved list from before it.
+    var sentTo: [String]?
 
     var sender: String { fromName.isEmpty ? fromEmail : fromName }
+
+    /// Who it's with: the sender, or "To Ana, Leo" when nobody has answered you yet.
+    var correspondent: String {
+        guard let sentTo, !sentTo.isEmpty else { return sender }
+        return "To \(sentTo.joined(separator: ", "))"
+    }
 }
 
 nonisolated struct Message: Codable, Identifiable, Hashable {
