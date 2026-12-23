@@ -670,6 +670,7 @@ enum MailWebPool {
     private static let store = WKWebsiteDataStore.nonPersistent()
     private static var idle: [MailWKWebView] = []
     private static let guardian = Idle()
+    private static var made = 0
     #if os(macOS)
     private static let limit = 2
     #else
@@ -678,9 +679,10 @@ enum MailWebPool {
 
     static func take() -> MailWKWebView { idle.popLast() ?? make() }
 
-    /// Gets one ready before the first email is opened.
+    /// Gets them ready before the first email is opened. The Mac shows one email while it draws the next,
+    /// so it uses two.
     static func warmUp() {
-        if idle.isEmpty { giveBack(make()) }
+        while made < limit { giveBack(make()) }
     }
 
     static func giveBack(_ view: MailWKWebView) {
@@ -697,6 +699,7 @@ enum MailWebPool {
     static func empty() { idle = [] }
 
     private static func make() -> MailWKWebView {
+        made += 1
         let images = MailImageLoader()
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = false

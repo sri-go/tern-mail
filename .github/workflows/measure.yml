@@ -37,11 +37,9 @@ jobs:
             npx wrangler d1 execute tern --local --file "$RUNNER_TEMP/seed.sql" | tail -3
           }
           (seed "$PWD/../before" 8791) & A=$!
-          (prepare "$PWD/../before"); (prepare "$PWD/../after")
+          (prepare "$PWD/../after")
           wait $A
           cp -R ../before/node_modules ../before/.wrangler ../before/.dev.vars ../after/
-      - name: Before
-        run: bash .github/measure.sh before "$PWD/../before"
       - name: After
         run: bash .github/measure.sh after "$PWD/../after"
       - name: After, dark
