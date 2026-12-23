@@ -80,6 +80,7 @@ jobs:
           shoot conversation "-startTab conversation"
           shoot conversation-dark "-startTab conversation -snapshotDark YES"
           shoot invite "-startTab invite"
+          shoot pictures "-startTab pictures"
           shoot write "-startTab write"
           shoot calendar "-startTab calendar -snapshotWidth 1512"
           shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"

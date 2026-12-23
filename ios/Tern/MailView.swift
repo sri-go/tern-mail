@@ -159,9 +159,9 @@ struct MailView: View {
             case "select":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 picking.start(with: Set(model.threads.prefix(3).map(\.id)))
-            case "invite", "write", "draft":
+            case "invite", "pictures", "write", "draft":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-                let id = ["invite": "demo-recruiter", "write": "demo-project"][debugStartScreen() ?? ""] ?? "demo-dinner"
+                let id = ["invite": "demo-recruiter", "pictures": "demo-promo", "write": "demo-project"][debugStartScreen() ?? ""] ?? "demo-dinner"
                 path = model.threads.filter { $0.id == id }
             default: break
             }

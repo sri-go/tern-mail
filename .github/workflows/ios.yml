@@ -93,6 +93,7 @@ jobs:
           shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
           shoot calendars "-startTab calendars -appleCalendar YES"
           shoot invite "-startTab invite"
+          shoot pictures "-startTab pictures"
           shoot write "-startTab write"
           # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
           source .github/demo-token.sh
