@@ -1,0 +1,44 @@
+name: Measure
+
+# Temporary: compares the Mac app with the one from before, on one machine. Not for main.
+on:
+  push:
+    branches: ["claude/project-thread-01x583"]
+    paths: [".github/workflows/measure.yml", ".github/measure*", ".github/MeasureHook.swift"]
+
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Build both
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1); sudo xcode-select -s "$XC"
+          git worktree add ../before 3992a1258f 2>/dev/null || git worktree add ../before $(git rev-list -1 3992a12)
+          git worktree add ../after HEAD
+          node .github/measure-seed.mjs "$RUNNER_TEMP/seed.sql"
+          prepare() {
+            cp .github/MeasureHook.swift "$1/ios/Mac/MeasureHook.swift"; cd "$1"
+            perl -0pi -e 's/debugOpenThread\(model, ui\)/debugOpenThread(model, ui)\n                        await measureSteps(model, ui)/' ios/Mac/TernMacApp.swift
+            perl -0pi -e 's/painted\.wrappedValue = true/painted.wrappedValue = true; NotificationCenter.default.post(name: .init("measurePainted"), object: nil)/' ios/Tern/MailHTMLView.swift
+            xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 SWIFT_OPTIMIZATION_LEVEL=-O CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > build.log 2>&1 || { grep error: build.log | head; exit 1; }
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
+            codesign --force --sign - ios/build/Debug/Tern.app
+          }
+          seed() {
+            cd "$1"; npm ci --silent; cp .dev.vars.example .dev.vars
+            npx wrangler d1 migrations apply tern --local >/dev/null
+            npx wrangler dev --port $2 > /dev/null 2>&1 & W=$!; for i in $(seq 1 40); do curl -sf http://localhost:$2/auth/info && break; sleep 1; done
+            curl -s -o /dev/null "http://localhost:$2/auth/login?app=x"; sleep 2; kill $W; sleep 1
+            npx wrangler d1 execute tern --local --file "$RUNNER_TEMP/seed.sql" | tail -3
+          }
+          (seed "$PWD/../before" 8791) & A=$!
+          (seed "$PWD/../after" 8792) & B=$!
+          (prepare "$PWD/../before"); (prepare "$PWD/../after")
+          wait $A; wait $B
+      - name: Before
+        run: bash .github/measure.sh before "$PWD/../before"
+      - name: After
+        run: bash .github/measure.sh after "$PWD/../after"
