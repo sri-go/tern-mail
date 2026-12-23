@@ -73,7 +73,7 @@ struct MailPlace: Identifiable, Hashable {
     let count: Int
 
     /// Whether it's the inbox or part of it: the lists you clear.
-    var inInbox: Bool { id == "inbox" || id.hasPrefix("split:") }
+    var inInbox: Bool { id == "inbox" || id.hasPrefix("split:") || id.hasPrefix("label:") }
 
     /// A split has the icon of the mailbox it shares a name with.
     var icon: String {
@@ -95,8 +95,11 @@ extension AppModel {
         return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count) }
     }
 
-    /// The mailboxes that reach past the inbox: Starred, labels, Snoozed.
-    var otherPlaces: [MailPlace] { sections.filter { $0.id != "inbox" }.map(MailPlace.init) }
+    /// Starred, the labels with mail in the inbox, and Snoozed. A label that empties while you're on
+    /// it stays until you leave, as a split does.
+    var otherPlaces: [MailPlace] {
+        sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
+    }
 
     /// Everything for the bottom bar, each thing once. A split takes the place of the mailbox it's
     /// made from, so there aren't two called Starred. The title menu still opens that mailbox, which

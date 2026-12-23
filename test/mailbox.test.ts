@@ -145,11 +145,28 @@ describe("sections", () => {
     const sections = await listSections(db);
     expect(sections.map((s) => s.name)).toEqual(["Inbox", "Starred", "Travel", "Receipts"]);
     expect(sections[0]!.count).toBe(12);
-    expect(sections.find((s) => s.name === "Travel")!.count).toBe(2);
+    expect(sections.find((s) => s.name === "Travel")!.count).toBe(1);
     const travel = await listThreads(db, { mailbox: "label:Label_travel" });
-    expect(travel.map((t) => t.id).sort()).toEqual(["demo-flight", "demo-old"]);
+    expect(travel.map((t) => t.id)).toEqual(["demo-flight"]);
     await mailbox.snooze(agent(), "demo-dinner", Date.now() + 60_000);
     expect((await listSections(db)).at(-1)).toMatchObject({ id: "snoozed", count: 1 });
+  });
+
+  it("takes mail out of its label's section when it's done or snoozed, and back on undo", async () => {
+    const { listSections } = await import("../src/worker/db");
+    const inTravel = async () => (await listThreads(db, { mailbox: "label:Label_travel" })).map((t) => t.id);
+    const travel = async () => (await listSections(db)).find((s) => s.name === "Travel");
+
+    const { actionId } = await mailbox.archive(human(), "demo-flight");
+    expect(await inTravel()).toEqual([]);
+    // Still listed, so the apps know its name; it keeps its label too.
+    expect(await travel()).toEqual({ id: "label:Label_travel", name: "Travel", count: 0 });
+    expect((await getThreadRow(db, "demo-flight"))!.labels).toContain("Label_travel");
+
+    await mailbox.undoAction(human(), actionId!);
+    expect(await inTravel()).toEqual(["demo-flight"]);
+    await mailbox.snooze(human(), "demo-flight", Date.now() + 60_000);
+    expect(await inTravel()).toEqual([]);
   });
 
   it("leaves out labels the sorter didn't make, even ones with mail", async () => {
