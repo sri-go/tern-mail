@@ -77,7 +77,7 @@ struct SectionBar: View {
         .padding(.bottom, 8)
         .background {
             // The mail fades out towards the edge, so the dots and icons don't sit on its text.
-            let paper = Color(chosen == Self.review ? .systemGroupedBackground : .systemBackground)
+            let paper = Color(chosen == Self.review && !model.nothingToReview ? .systemGroupedBackground : .systemBackground)
             LinearGradient(stops: [.init(color: paper.opacity(0), location: 0), .init(color: paper.opacity(0.9), location: 0.6), .init(color: paper, location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .padding(.top, -16)

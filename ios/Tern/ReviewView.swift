@@ -36,7 +36,7 @@ struct ReviewView: View {
             }
             .listStyle(.insetGrouped)
             .overlay {
-                if model.waitingEmails.isEmpty && model.drafts.isEmpty && model.scheduled.isEmpty && model.agentActions.isEmpty {
+                if model.nothingToReview {
                     ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
                         // The empty list under it can still be pulled down.
                         .allowsHitTesting(false)
