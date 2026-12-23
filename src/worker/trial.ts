@@ -87,12 +87,14 @@ class TrialError extends Error {}
 /**
  * The same for the reply writer: what each model writes for made-up requests, given in full as
  * {"models": [model ids], "requests": [{ conversation, examples, note, judge }]}. No mail is read.
+ * `wording` tries other instructions, `write` and `judge`, in place of the ones in replies.ts.
  */
 export const REPLY_TRIAL_KEY = "reply_trial";
 
 export interface ReplyTrial {
   models: string[];
   requests: ReplyRequest[];
+  wording?: { write?: string; judge?: string };
   /** What each model wrote, by the request's place in the list and then model id. */
   results?: Record<string, WrittenReply | null>[];
   error?: string;
@@ -114,7 +116,7 @@ export async function runReplyTrial(env: Env, db: Db): Promise<void> {
           if (!maker) throw new TrialError(`Tern doesn't know the model ${id}.`);
           const { provider, model, apiKey } = chosenAi(env, { provider: maker.id, model: id });
           if (!apiKey) throw new TrialError(`There's no ${provider.secret} on the server.`);
-          const reply = await new AiReplyWriter(provider, model, apiKey).write(request).catch((err) => {
+          const reply = await new AiReplyWriter(provider, model, apiKey, trial.wording).write(request).catch((err) => {
             throw new TrialError(`${id}: ${describeError(err, provider.name, "writing")}`);
           });
           return [id, reply] as const;
