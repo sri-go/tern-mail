@@ -188,7 +188,8 @@ private struct SendLaterPicker: View {
         #if os(macOS)
         .frame(width: 340)
         #else
-        .presentationDetents([.medium, .large])
+        // Half the screen cuts the buttons off.
+        .presentationDetents([.height(580), .large])
         #endif
     }
 }
