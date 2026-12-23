@@ -26,7 +26,13 @@ struct RootView: View {
                         await debugWorkOffline(model)
                     }
                     .task { await model.followChanges() }
+                    .task {
+                        // Once the list is up and still, so the first email opens as fast as the next.
+                        try? await Task.sleep(for: .seconds(1))
+                        if !Task.isCancelled { MailWebPool.warmUp() }
+                    }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in model.freeMemory() }
             } else {
                 SignInView()
             }

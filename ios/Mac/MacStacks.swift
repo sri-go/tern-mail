@@ -8,7 +8,18 @@ enum MailStacks {
 
     /// The list as groups, in order: a thread on its own, or a run of threads next to each other
     /// from one sender, each within a day of the one before it.
+    ///
+    /// The list, its selection and every toolbar button ask for the same list's groups on each click, so the
+    /// last answer is kept. Comparing a list with itself takes no time.
     static func group(_ threads: [ThreadSummary]) -> [[ThreadSummary]] {
+        if threads == last.threads { return last.groups }
+        last = (threads, grouping(threads))
+        return last.groups
+    }
+
+    private static var last: (threads: [ThreadSummary], groups: [[ThreadSummary]]) = ([], [])
+
+    private static func grouping(_ threads: [ThreadSummary]) -> [[ThreadSummary]] {
         var groups: [[ThreadSummary]] = []
         for thread in threads {
             if let previous = groups.last?.last, let key = key(thread), key == self.key(previous),

@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import SwiftUI
 
+/// Which version of what's on screen an app has, and the lists that came with it.
+nonisolated struct HomeVersion: Codable {
+    var version: String
+    var lists: Set<String>
+}
+
 struct Toast: Identifiable, Equatable {
     let id = UUID()
     let text: String
@@ -41,10 +47,11 @@ final class AppModel {
     }
     private(set) var token: String? = debugToken() ?? Keychain.read("session")
 
-    var account: AccountStatus?
+    var account: AccountStatus? { didSet { homeVersion = nil } }
     var sections: [MailSection] = [] {
         // Indexed once here, and only when a name changes, so new counts don't redraw every row.
         didSet {
+            homeVersion = nil
             let names = Dictionary(sections.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
             if names != sectionNames { sectionNames = names }
         }
@@ -52,27 +59,34 @@ final class AppModel {
     private var sectionNames: [String: String] = [:]
     var mailbox = "inbox"
     /// The split inbox's tabs, with "other" last. Empty when the person has no splits.
-    var splits: [SplitTab] = []
+    var splits: [SplitTab] = [] { didSet { homeVersion = nil } }
     /// The chosen tab's id; falls back to the first tab when it's gone.
     var split = ""
     var threads: [ThreadSummary] = []
     /// Each split's and mailbox's list as the server last had it, so switching shows mail at once while
     /// the fresh list loads. What's on screen is this with your latest changes on top; see `shown`.
-    @ObservationIgnored var lists: [String: [ThreadSummary]] = [:]
-    /// Threads' full contents, so opening one shows it at once; each open still fetches it fresh.
+    @ObservationIgnored var lists: [String: [ThreadSummary]] = [:] { didSet { homeVersion = nil } }
+    /// Which version of everything above and below this app has, so the server can say that nothing changed
+    /// instead of sending it all again. Whatever changes any of it here clears this, so it's never wrong.
+    @ObservationIgnored var homeVersion: HomeVersion?
+    /// The same for the mail that's copied to this device.
+    @ObservationIgnored var recentVersion: String?
+    /// Threads' full contents, so opening one shows it at once; each open still asks whether it changed.
     @ObservationIgnored private var details: [String: ThreadDetail] = [:]
     /// When each held thread was last stored or read, so the cache drops the least recent first.
     @ObservationIgnored private var detailUse: [String: Int] = [:]
     @ObservationIgnored private var detailClock = 0
-    private static let detailLimit = 150
+    @ObservationIgnored private var detailSize = 0
+    /// In bytes of text. A few newsletters weigh as much as a hundred short emails, and the rest is on disk.
+    private static let detailLimit = 8 << 20
     private var refreshing = false
     /// The list being opened for the first time, while the server fetches it.
     private var opening: String?
     /// Whether an empty list is only empty because its mail is on the way.
     var loading: Bool { refreshing || opening != nil }
-    var drafts: [Draft] = []
+    var drafts: [Draft] = [] { didSet { homeVersion = nil } }
     /// Messages the server is holding, for Undo Send or until their Send Later time.
-    var scheduled: [Draft] = []
+    var scheduled: [Draft] = [] { didSet { homeVersion = nil } }
     /// A message just taken back, for the window to open in the composer.
     var reopened: ComposeContext?
     var undoSend: UndoSendSetting?
@@ -80,10 +94,10 @@ final class AppModel {
     var contacts: [Contact] = []
     @ObservationIgnored private var contactsLoaded = Date.distantPast
     /// What goes below the mail you send. Nil until it loads.
-    var signature: RichText?
-    /// Every label by name, for the Mac.
-    var labels: [MailLabel] = []
-    var agentActions: [ActionRecord] = []
+    var signature: RichText? { didSet { homeVersion = nil } }
+    /// Every label by name.
+    var labels: [MailLabel] = [] { didSet { homeVersion = nil } }
+    var agentActions: [ActionRecord] = [] { didSet { homeVersion = nil } }
     let calendar = CalendarStore()
     var toast: Toast?
     /// The pointer or a finger is on the bar, so it waits: Undo mustn't slip away from under them.
@@ -173,8 +187,12 @@ final class AppModel {
         account = nil
         threads = []
         lists = [:]
+        seenChange = nil
+        recentVersion = nil
         inFlight = [:]
         details = [:]
+        detailUse = [:]
+        detailSize = 0
         sections = []
         splits = []
         drafts = []
@@ -210,80 +228,122 @@ final class AppModel {
 
     // ---------- loading ----------
 
-    /// Reloads everything. `quietly` skips the loading indicator, for background refreshes.
+    /// Brings everything on screen up to date, in one request that is answered with next to nothing when
+    /// nothing changed. `quietly` skips the loading indicator, for background refreshes.
     func refreshAll(quietly: Bool = false) async {
         if !quietly { refreshing = true }
         defer { if !quietly { refreshing = false } }
-        let api = self.api
-        // The tabs decide which list to load, so they come first.
-        if let tabs = await guarded({ try await api.splits() }), splits != tabs { splits = tabs }
         let box = listMailbox
-        let loaded: Void? = await guarded {
-            async let me = api.me()
-            async let secs = api.sections()
-            async let list = api.threads(mailbox: box)
-            async let pending = api.drafts()
-            let (m, s, l, d) = try await (me, secs, list, pending)
-            account = m
-            if sections != s { sections = s }
-            // The first list just appears; after that, new mail slides in.
-            lists[box] = l
-            if listMailbox == box { setThreads(shown(l, in: box), animation: threads.isEmpty ? nil : Motion.move) }
-            accept(drafts: d)
-        }
-        if listMailbox == box { noteLoad(ok: loaded != nil || lists[box] != nil) }
-        if !Task.isCancelled { stale = loaded == nil }
-        guard loaded != nil else { return }
-        await preloadSplits()
-        saveSoon()
-        recentMailDue = true
+        let loaded = await loadHome()
+        if listMailbox == box { noteLoad(ok: loaded || lists[box] != nil) }
+        if !Task.isCancelled { stale = !loaded }
+        guard loaded else { return }
         // Not part of the refresh, which a pull on the list waits for.
         Task { await keepRecentMail() }
     }
 
-    /// Loads the tabs you aren't on, so moving to one is instant.
-    private func preloadSplits() async {
-        guard splitsOn else { return }
-        let api = self.api
-        let others = splits.map { "split:\($0.id)" }.filter { $0 != listMailbox }
-        await withTaskGroup(of: (String, [ThreadSummary]?).self) { group in
-            for box in others { group.addTask { (box, try? await api.threads(mailbox: box)) } }
-            for await (box, list) in group { if let list { lists[box] = list } }
+    /// Counts the requests for it, so an answer that was overtaken by a later one is dropped.
+    @ObservationIgnored private var homeAsked = 0
+    @ObservationIgnored private var homeShown = 0
+
+    private func loadHome() async -> Bool {
+        let api = self.api, box = mailbox, held = homeVersion?.version
+        homeAsked += 1
+        let turn = homeAsked
+        guard let answer = await guarded({ try await api.home(mailbox: box, unless: held) }), signedIn else { return false }
+        guard turn > homeShown else { return true }
+        if let new = answer {
+            homeShown = turn
+            show(new.value, version: new.version)
+            return true
         }
+        // Nothing changed there. If something did here while it was asked, it has to be sent after all.
+        if homeVersion?.version != held { return await loadHome() }
+        homeShown = turn
+        let list = listMailbox
+        if let rows = lists[list] { setThreads(shown(rows, in: list), animation: Motion.move) }
+        return true
+    }
+
+    private func show(_ home: Home, version: String?) {
+        if account != home.account { account = home.account }
+        if splits != home.splits { splits = home.splits }
+        if sections != home.sections { sections = home.sections }
+        // Without those of splits that are gone.
+        lists = lists.filter { !$0.key.hasPrefix("split:") }.merging(home.lists) { _, new in new }
+        let box = listMailbox
+        // The first list just appears; after that, new mail slides in.
+        if let list = home.lists[box] { setThreads(shown(list, in: box), animation: threads.isEmpty ? nil : Motion.move) }
+        accept(drafts: home.drafts)
+        if scheduled != home.scheduled { withAnimation(Motion.move) { scheduled = home.scheduled } }
+        if agentActions != home.agentActions { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = home.agentActions } }
+        if labels != home.labels { labels = home.labels }
+        if signature != home.signature { signature = home.signature }
+        seenChange = home.changes
+        // What waits to be sent hides drafts the server still has, so then this isn't quite its version.
+        homeVersion = waiting.isEmpty ? version.map { HomeVersion(version: $0, lists: Set(home.lists.keys)) } : nil
+        recentMailDue = true
+        saveSoon()
+    }
+
+    /// Changes something the server's version of everything doesn't cover, so that version still holds.
+    func apart(_ change: () -> Void) {
+        let version = homeVersion
+        change()
+        homeVersion = version
     }
 
     // ---------- staying current ----------
 
-    @ObservationIgnored private var seenChange: API.Changes?
+    @ObservationIgnored private var seenChange: Changes?
 
     /// While the app is open: every 15 seconds, asks whether mail changed on the server (new
     /// mail, which Gmail push delivers within seconds, or another device acting) and reloads
-    /// quietly when it did.
+    /// quietly when it did. Rarely while nobody can see it; coming back to it asks at once.
     func followChanges() async {
         while !Task.isCancelled {
             await reloadIfChanged()
             await sendWaiting()
             await keepRecentMail()
-            try? await Task.sleep(for: .seconds(15))
+            let wait = Self.inView ? 15.0 : 120.0
+            // The leeway lets the system do it along with other work, rather than wake up for it alone.
+            try? await Task.sleep(for: .seconds(wait), tolerance: .seconds(wait / 5))
         }
+    }
+
+    /// Whether any window of the app can be seen. A phone stops the app by itself.
+    static var inView: Bool {
+        #if os(macOS)
+        NSApplication.shared.occlusionState.contains(.visible)
+        #else
+        true
+        #endif
     }
 
     /// One check, also run when the app comes back to the front.
     func reloadIfChanged() async {
-        guard signedIn, let changed = try? await api.changes() else { return }
-        defer { seenChange = changed }
-        let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? false
+        guard signedIn, let changed = try? await api.changes(), signedIn else { return }
+        // The first time there's nothing to compare with, and mail may have come since the lists loaded.
+        let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? (homeShown > 0)
+        seenChange = changed
+        if var now = account, now.lastSyncAt != changed.lastSyncAt || now.lastSyncError != changed.lastSyncError {
+            now.lastSyncAt = changed.lastSyncAt
+            now.lastSyncError = changed.lastSyncError
+            apart { account = now }
+        }
         // The server answers again after a load that failed, so try that load again too.
         guard news || stale || loadProblem != nil else { return }
         await refreshAll(quietly: true)
-        await loadReview()
     }
 
-    /// After a change made here, which this app has already shown: marks it seen, so the next
-    /// check doesn't reload everything for it. New mail is tracked apart and still reloads.
+    /// After a change made here, which this app has already shown: brings the counts up to date and marks
+    /// it seen, so the next check doesn't reload everything for it. New mail is tracked apart and still reloads.
     func absorbOwnChange() async {
-        guard let changed = try? await api.changes() else { return }
-        if seenChange == nil { seenChange = changed } else { seenChange?.actedAt = changed.actedAt }
+        let api = self.api
+        guard let now = await guarded({ try await api.counts() }), signedIn else { return }
+        if sections != now.sections { sections = now.sections }
+        if splits != now.splits { splits = now.splits }
+        if seenChange == nil { seenChange = now.changes } else { seenChange?.actedAt = now.changes.actedAt }
     }
 
     /// `animated` moves rows that changed; off when the list is a different tab's altogether.
@@ -291,7 +351,8 @@ final class AppModel {
         let box = listMailbox
         var list = await guarded { try await api.threads(mailbox: box) }
         if let list {
-            lists[box] = list
+            // One that comes with everything else is newer than the rest now.
+            if homeVersion?.lists.contains(box) ?? true { lists[box] = list } else { apart { lists[box] = list } }
             saveSoon()
         } else if !Task.isCancelled {
             stale = true
@@ -301,17 +362,6 @@ final class AppModel {
         guard listMailbox == box else { return }
         noteLoad(ok: list != nil || lists[box] != nil)
         if let list { setThreads(shown(list, in: box), animation: animated ? Motion.move : nil) }
-    }
-
-    func refreshSections() async {
-        let api = self.api
-        await guarded {
-            async let secs = api.sections()
-            async let tabs = api.splits()
-            let (s, t) = try await (secs, tabs)
-            if sections != s { sections = s }
-            if splits != t { splits = t }
-        }
     }
 
     /// Opens one of the inbox's tabs, from another mailbox too.
@@ -337,7 +387,8 @@ final class AppModel {
             try? await Task.sleep(for: .milliseconds(200))
             guard listMailbox == box else { return }
         }
-        await reloadThreads(animated: cached != nil)
+        // The list may be one that this app has the latest version of, and then there's nothing to send.
+        if cached != nil, homeVersion?.lists.contains(box) == true { await refreshAll(quietly: true) } else { await reloadThreads(animated: cached != nil) }
         if opening == box { opening = nil }
     }
 
@@ -346,7 +397,7 @@ final class AppModel {
         do {
             let tabs = try await api.saveSplits(drafts)
             splits = tabs
-            await reloadThreads()
+            await refreshAll(quietly: true)
             return nil
         } catch {
             return error.localizedDescription
@@ -384,13 +435,20 @@ final class AppModel {
 
     func detail(_ id: String) async throws -> ThreadDetail {
         do {
-            let fresh = try await api.thread(id)
-            hold(fresh)
-            return fresh
+            return try await latestDetail(id)
         } catch let error as APIError where error.unreachable {
             if let kept = await keptDetail(id) { return kept }
             throw APIError(message: "You're offline, and this email isn't saved on this device.", status: error.status)
         }
+    }
+
+    /// The thread as the server has it now. Only what changed since the copy here is sent.
+    func latestDetail(_ id: String) async throws -> ThreadDetail {
+        _ = await keptDetail(id)
+        let held = details[id]
+        let latest = try await api.thread(id, since: held)
+        if latest.version == nil || latest.version != held?.version { hold(latest) }
+        return latest
     }
 
     func cachedDetail(_ id: String) -> ThreadDetail? {
@@ -430,14 +488,27 @@ final class AppModel {
     /// Keeps a thread in memory, and past the limit lets go of the threads used longest ago (never the
     /// one open, which was just read).
     private func remember(_ detail: ThreadDetail) {
+        forget(detail.id)
         details[detail.id] = detail
+        detailSize += detail.size
         touch(detail.id)
-        guard details.count > Self.detailLimit else { return }
-        let oldest = detailUse.sorted { $0.value < $1.value }.prefix(details.count - Self.detailLimit * 3 / 4)
-        for (id, _) in oldest {
-            details[id] = nil
-            detailUse[id] = nil
+        guard detailSize > Self.detailLimit else { return }
+        for (id, _) in detailUse.sorted(by: { $0.value < $1.value }) where id != detail.id {
+            forget(id)
+            if detailSize <= Self.detailLimit * 3 / 4 { break }
         }
+    }
+
+    /// Frees what can be read from disk again, for when the system runs low on memory.
+    func freeMemory() {
+        for id in Array(details.keys) { forget(id) }
+        MailWebPool.empty()
+    }
+
+    private func forget(_ id: String) {
+        guard let old = details.removeValue(forKey: id) else { return }
+        detailSize -= old.size
+        detailUse[id] = nil
     }
 
     /// Fetches these threads ahead of time, skipping ones already held with all their messages.
@@ -493,8 +564,8 @@ final class AppModel {
     /// Keeps the week on screen current for as long as it's showing.
     func followCalendar() async {
         while !Task.isCancelled, signedIn {
-            await refreshCalendar()
-            try? await Task.sleep(for: .seconds(120))
+            if Self.inView { await refreshCalendar() }
+            try? await Task.sleep(for: .seconds(120), tolerance: .seconds(20))
         }
     }
 
@@ -593,8 +664,8 @@ final class AppModel {
         if let bar { await resolve(bar, actionIds: ids, waiting: waits) }
         guard !Connection.shared.offline else { return }
         await sendWaiting()
-        await refreshSections()
-        await absorbOwnChange()
+        // Of several changes in a row, the last to finish asks for the counts.
+        if inFlight.isEmpty { await absorbOwnChange() }
     }
 
     /// Changes shown here that the server hasn't confirmed, by thread, each with its number so
@@ -634,6 +705,8 @@ final class AppModel {
 
     /// Puts a change the server has made into every list it's in, for the next time each is shown.
     func commit(_ thread: ThreadSummary) {
+        recentVersion = nil
+        recentMailDue = true
         for (box, list) in lists {
             guard let i = list.firstIndex(where: { $0.id == thread.id }) else { continue }
             if Self.belongs(thread, in: box) { lists[box]?[i] = thread } else { lists[box]?.remove(at: i) }
@@ -693,10 +766,7 @@ final class AppModel {
         if !undone { showProblem("Couldn't undo that") }
         guard !Connection.shared.offline else { return }
         if !calendar.answers.isDisjoint(with: actionIds) { await reloadAnswers() }
-        await reloadThreads()
-        await refreshSections()
-        await loadReview()
-        await absorbOwnChange()
+        await refreshAll(quietly: true)
     }
 
     /// Undoes one change, or leaves it for when there's a connection. Returns whether either worked.
@@ -825,23 +895,7 @@ final class AppModel {
         }
     }
 
-    // ---------- review ----------
-
-    func loadReview() async {
-        let api = self.api
-        await guarded {
-            async let d = api.drafts()
-            async let a = api.actions(actor: "agent")
-            async let held = api.scheduledDrafts()
-            let (ds, acts, later) = try await (d, a, held)
-            if scheduled != later { withAnimation(Motion.move) { scheduled = later } }
-            accept(drafts: ds)
-            if agentActions != acts { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = acts } }
-            saveSoon()
-        }
-        // Drafts say when your signature goes below them.
-        if signature == nil { await loadWritingHelp() }
-    }
+    // ---------- drafts ----------
 
     func discardDraft(_ id: Int) async {
         withAnimation(Motion.move) { drafts.removeAll { $0.id == id } }
@@ -853,8 +907,7 @@ final class AppModel {
         } catch {
             // Loading them again below shows it's still there.
         }
-        await loadReview()
-        await absorbOwnChange()
+        await refreshAll(quietly: true)
     }
 
     /// Keeps the lists in step with a draft a composer just saved.
@@ -904,10 +957,13 @@ final class AppModel {
     /// What a composer needs besides the email itself. The people are fetched again now and then.
     func loadWritingHelp() async {
         if let latest = try? await api.signature(), signature != latest { signature = latest }
-        guard Date.now.timeIntervalSince(contactsLoaded) > 600 else { return }
+        if contacts.isEmpty { contacts = await OfflineStore.shared.contacts() }
+        guard signedIn, Date.now.timeIntervalSince(contactsLoaded) > 600 else { return }
         contactsLoaded = .now
-        if let people = try? await api.contacts() { contacts = people } else { contactsLoaded = .distantPast }
-        saveSoon()
+        guard let people = try? await api.contacts() else { return contactsLoaded = .distantPast }
+        guard people != contacts else { return }
+        contacts = people
+        await OfflineStore.shared.save(contacts: people)
     }
 
     /// Returns what went wrong, or nil once it's saved.
@@ -923,9 +979,13 @@ final class AppModel {
     var sorter: SorterStatus?
 
     func loadSorter() async {
-        sorter = await guarded { try await api.sorter() }
-        readStatusOn = await guarded { try await api.readStatus() }
-        undoSend = await guarded { try await api.undoSend() }
+        let api = self.api
+        await guarded {
+            async let status = api.sorter()
+            async let reads = api.readStatus()
+            async let undo = api.undoSend()
+            (sorter, readStatusOn, undoSend) = try await (status, reads, undo)
+        }
     }
 
     /// Whether sent mail carries the read-status image. Nil until settings load.
@@ -945,7 +1005,7 @@ final class AppModel {
 
     func rotateAgentToken() async -> String? {
         let t = await guarded { try await api.rotateAgentToken() }
-        if t != nil, let me = await guarded({ try await api.me() }) { account = me }
+        if t != nil { await refreshAll(quietly: true) }
         return t
     }
 }

@@ -76,12 +76,12 @@ struct MailHTMLView: View {
             .clipped()
             .onChange(of: height) { Self.heights[id] = height }
         .task(id: darkMode) {
-            if let hit = MailHTML.cachedPage(html, darkMode: darkMode) {
+            if let hit = MailHTML.cachedPage(id, html, darkMode: darkMode) {
                 page = hit
                 return
             }
-            let html = html
-            page = await Task.detached(priority: .userInitiated) { MailHTML.page(html, darkMode: darkMode) }.value
+            let (id, html) = (id, html)
+            page = await Task.detached(priority: .userInitiated) { MailHTML.page(id, html, darkMode: darkMode) }.value
         }
     }
 }
@@ -118,26 +118,28 @@ nonisolated enum MailHTML {
     }
 
     /// Built pages, so redraws, reopening an email and the other open message cards don't redo
-    /// the regex passes. NSCache is thread-safe; the cost is the HTML's size.
+    /// the regex passes. NSCache is thread-safe; the cost is the page's size.
     nonisolated(unsafe) private static let pages: NSCache<NSString, PageBox> = {
         let cache = NSCache<NSString, PageBox>()
-        cache.totalCostLimit = 24 << 20
+        cache.totalCostLimit = 8 << 20
         return cache
     }()
 
-    private static func key(_ html: String, _ darkMode: Bool) -> NSString { ((darkMode ? "d" : "l") + html) as NSString }
+    /// An email's HTML never changes, so its id stands for it: looking up by the HTML itself would read all of
+    /// it each time. The length tells apart a copy from before the server read emails better.
+    private static func key(_ id: String, _ html: String, _ darkMode: Bool) -> NSString { "\(darkMode ? "d" : "l")\(html.utf8.count) \(id)" as NSString }
 
-    static func cachedPage(_ html: String, darkMode: Bool) -> Page? {
-        pages.object(forKey: key(html, darkMode))?.page
+    static func cachedPage(_ id: String, _ html: String, darkMode: Bool) -> Page? {
+        pages.object(forKey: key(id, html, darkMode))?.page
     }
 
     /// The page for this email: in dark mode, mostly-text email turns dark too; designed email
     /// keeps its own colors.
-    static func page(_ html: String, darkMode: Bool) -> Page {
-        if let hit = cachedPage(html, darkMode: darkMode) { return hit }
+    static func page(_ id: String, _ html: String, darkMode: Bool) -> Page {
+        if let hit = cachedPage(id, html, darkMode: darkMode) { return hit }
         let dark = darkMode && !isDesigned(html)
         let page = Page(document: document(html, dark: dark), dark: dark)
-        pages.setObject(PageBox(page), forKey: key(html, darkMode), cost: html.utf16.count * 4)
+        pages.setObject(PageBox(page), forKey: key(id, html, darkMode), cost: page.document.utf8.count)
         return page
     }
 
@@ -362,14 +364,13 @@ nonisolated enum MailHTML {
 /// Answers the web view's tern-img: requests by fetching the image through Tern's server.
 @MainActor
 final class MailImageLoader: NSObject, WKURLSchemeHandler {
-    let api: API
+    /// Set by the email that's shown, as web views outlive one email.
+    var api: API?
     private var live = Set<ObjectIdentifier>()
-
-    init(api: API) { self.api = api }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let id = ObjectIdentifier(task)
-        guard let url = task.request.url,
+        guard let api, let url = task.request.url,
               let remote = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "u" })?.value
         else { task.didFailWithError(URLError(.badURL)); return }
         live.insert(id)
@@ -413,7 +414,11 @@ enum MailLinkPolicy {
     }
 
     /// Finding links is slow enough on long mail to show, and views ask again on every redraw.
-    private static let linkedTexts = NSCache<NSString, Linked>()
+    private static let linkedTexts = {
+        let cache = NSCache<NSString, Linked>()
+        cache.countLimit = 60
+        return cache
+    }()
 
     /// Plain-text mail with its web links and email addresses made clickable.
     static func linked(_ text: String) -> AttributedString {
@@ -453,37 +458,19 @@ struct MailWebView: PlatformViewRepresentable {
     @Binding var height: CGFloat?
     @Binding var painted: Bool
 
-    /// One store for every email, in memory only. A store each would make WebKit start a new
-    /// process for each email opened.
-    private static let store = WKWebsiteDataStore.nonPersistent()
-
     func makeCoordinator() -> Coordinator { Coordinator(height: $height, painted: $painted, unfolds: unfolds) }
 
     private func makeWebView(context: Context) -> MailWKWebView {
-        let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.websiteDataStore = Self.store
-        config.setURLSchemeHandler(MailImageLoader(api: api), forURLScheme: MailHTML.imageScheme)
-        let view = MailWKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
+        let view = MailWebPool.take()
+        view.images.api = api
         let coordinator = context.coordinator
+        view.navigationDelegate = coordinator
         view.onWidthChange = { [weak view] in if let view { coordinator.measure(view) } }
-        // The page paints its own background: white for designed email, none for email set dark,
-        // which then sits on the card's own color.
-        #if os(macOS)
-        view.setValue(false, forKey: "drawsBackground")
-        #else
-        view.isOpaque = false
-        view.backgroundColor = .clear
-        view.scrollView.backgroundColor = .clear
-        view.scrollView.isScrollEnabled = false
-        #endif
         return view
     }
 
     private func update(_ view: MailWKWebView, context: Context) {
-        guard context.coordinator.loaded != document else { return }
-        context.coordinator.loaded = document
+        guard context.coordinator.document != document else { return }
         // Emails' own dark-mode styles assume a dark background, so the view only goes dark
         // when the page does.
         #if os(macOS)
@@ -491,24 +478,35 @@ struct MailWebView: PlatformViewRepresentable {
         #else
         view.overrideUserInterfaceStyle = dark ? .dark : .light
         #endif
-        view.loadHTMLString(document, baseURL: nil)
+        context.coordinator.load(document, in: view)
+    }
+
+    private static func dismantle(_ view: MailWKWebView, _ coordinator: Coordinator) {
+        coordinator.stop()
+        MailWebPool.giveBack(view)
     }
 
     #if os(macOS)
     func makeNSView(context: Context) -> MailWKWebView { makeWebView(context: context) }
     func updateNSView(_ view: MailWKWebView, context: Context) { update(view, context: context) }
+    static func dismantleNSView(_ view: MailWKWebView, coordinator: Coordinator) { dismantle(view, coordinator) }
     #else
     func makeUIView(context: Context) -> MailWKWebView { makeWebView(context: context) }
     func updateUIView(_ view: MailWKWebView, context: Context) { update(view, context: context) }
+    static func dismantleUIView(_ view: MailWKWebView, coordinator: Coordinator) { dismantle(view, coordinator) }
     #endif
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         let height: Binding<CGFloat?>
         let painted: Binding<Bool>
         let unfolds: Bool
-        var loaded: String?
+        private(set) var document: String?
+        /// The load of this email. A web view that showed another one may still report on that.
+        private var loading: WKNavigation?
         /// Set once the email itself has loaded; a width change before that measures an empty page.
-        var finished = false
+        private var finished = false
+        /// How often the system has ended the process that draws the email.
+        private var crashes = 0
         /// One measurement at a time: while a pane is being resized, widths change every frame.
         private var measuring = false
         private var measureAgain = false
@@ -519,9 +517,33 @@ struct MailWebView: PlatformViewRepresentable {
             self.unfolds = unfolds
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished = true; measure(webView) }
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finished = true; measure(webView) }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finished = true; measure(webView) }
+        func load(_ document: String, in webView: WKWebView) {
+            self.document = document
+            finished = false
+            loading = webView.loadHTMLString(document, baseURL: nil)
+        }
+
+        /// The view is gone, and its web view shows something else from here on.
+        func stop() {
+            finished = false
+            loading = nil
+        }
+
+        private func ended(_ navigation: WKNavigation?, in webView: WKWebView) {
+            guard let loading, navigation === loading else { return }
+            finished = true
+            measure(webView)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { ended(navigation, in: webView) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { ended(navigation, in: webView) }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { ended(navigation, in: webView) }
+
+        /// The system ends these processes to free memory, which would leave the email blank.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            crashes += 1
+            if let document, crashes < 3 { load(document, in: webView) }
+        }
 
         /// Page scripts are off, but the app can still ask the page how tall it is. This runs in
         /// the app's own script world, which the email's content can't see or touch.
@@ -600,8 +622,86 @@ struct MailWebView: PlatformViewRepresentable {
     }
 }
 
+/// Web views to show emails in, all with the same limits: no JavaScript, no stored cookies or cache, and
+/// images only through Tern's server. Making one and starting its process takes longer than drawing most
+/// emails, so one that's done with its email is emptied and used for the next.
+@MainActor
+enum MailWebPool {
+    /// One store for every email, in memory only. A store each would make WebKit start a new
+    /// process for each email opened.
+    private static let store = WKWebsiteDataStore.nonPersistent()
+    private static var idle: [MailWKWebView] = []
+    private static let guardian = Idle()
+    #if os(macOS)
+    private static let limit = 2
+    #else
+    private static let limit = 1
+    #endif
+
+    static func take() -> MailWKWebView { idle.popLast() ?? make() }
+
+    /// Gets one ready before the first email is opened.
+    static func warmUp() {
+        if idle.isEmpty { giveBack(make()) }
+    }
+
+    static func giveBack(_ view: MailWKWebView) {
+        view.onWidthChange = nil
+        view.images.api = nil
+        // Never without one: an email may try to go elsewhere at any time, and only this says no.
+        view.navigationDelegate = guardian
+        view.stopLoading()
+        guard idle.count < limit else { return }
+        view.loadHTMLString("", baseURL: nil)
+        idle.append(view)
+    }
+
+    static func empty() { idle = [] }
+
+    private static func make() -> MailWKWebView {
+        let images = MailImageLoader()
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.websiteDataStore = store
+        config.setURLSchemeHandler(images, forURLScheme: MailHTML.imageScheme)
+        let view = MailWKWebView(images: images, configuration: config)
+        // The page paints its own background: white for designed email, none for email set dark,
+        // which then sits on the card's own color.
+        #if os(macOS)
+        view.setValue(false, forKey: "drawsBackground")
+        #else
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = false
+        #endif
+        return view
+    }
+
+    /// Minds the web views that show nothing: they only ever load an empty page.
+    private final class Idle: NSObject, WKNavigationDelegate {
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            action.navigationType == .other && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            idle.removeAll { $0 === webView }
+        }
+    }
+}
+
 /// Lets scrolling pass through to the message list on the Mac, and re-measures when the width changes.
 final class MailWKWebView: WKWebView {
+    let images: MailImageLoader
+
+    init(images: MailImageLoader, configuration: WKWebViewConfiguration) {
+        self.images = images
+        super.init(frame: .zero, configuration: configuration)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Not made from a file.") }
+
     var onWidthChange: (() -> Void)?
     private var lastWidth: CGFloat = 0
 

@@ -80,16 +80,7 @@ struct MacMailWindow: View {
         .overlay {
             if ui.paletteOpen { MacCommandPalette() }
         }
-        .task { await loadLabels() }
-        // Label names change only when the set of labels does, not with every unread count.
-        .onChange(of: model.sections.map(\.id)) { Task { await loadLabels() } }
-    }
-
-    private func loadLabels() async {
-        if ui.labels.isEmpty { ui.labels = model.labels }
-        guard let labels = try? await model.api.labels() else { return }
-        ui.labels = labels
-        model.keep(labels: labels)
+        .onChange(of: model.labels, initial: true) { ui.labels = model.labels }
     }
 }
 

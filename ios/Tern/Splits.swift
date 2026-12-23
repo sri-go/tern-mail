@@ -349,7 +349,7 @@ struct SplitsEditor: View {
             guard !loaded else { return }
             loaded = true
             drafts = model.splits.filter { !$0.isOther }.map { SplitDraft(serverId: $0.id, name: $0.name, labels: $0.labels) }
-            labels = (try? await model.api.labels()) ?? []
+            labels = model.labels
         }
     }
 

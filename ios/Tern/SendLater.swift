@@ -51,8 +51,7 @@ extension AppModel {
             show("Sent", actionId: nil)
         }
         Task {
-            await loadReview()
-            await reloadThreads()
+            await refreshAll(quietly: true)
         }
     }
 
@@ -69,8 +68,7 @@ extension AppModel {
         // Not if the bar has moved on to something else, unless it's bad news.
         if draft.status == "sent", toast == nil || toast?.heldDraft == id { show("Sent", actionId: nil) }
         if draft.status == "pending", let problem = draft.sendError { showProblem(problem) }
-        await loadReview()
-        await reloadThreads()
+        await refreshAll(quietly: true)
     }
 
     /// Undo on the bar, or Edit on a scheduled message: stops the send and opens it to write.
@@ -81,7 +79,7 @@ extension AppModel {
         } catch {
             showProblem(error.localizedDescription)
         }
-        await loadReview()
+        await refreshAll(quietly: true)
     }
 
     /// Stops a scheduled send and leaves it as a draft.
@@ -92,7 +90,7 @@ extension AppModel {
         } catch {
             showProblem(error.localizedDescription)
         }
-        await loadReview()
+        await refreshAll(quietly: true)
     }
 
     /// Sends a scheduled message without waiting for its time.
@@ -103,8 +101,7 @@ extension AppModel {
         } catch {
             showProblem(error.localizedDescription)
         }
-        await loadReview()
-        await reloadThreads()
+        await refreshAll(quietly: true)
     }
 
     func setUndoSend(_ seconds: Int) async {

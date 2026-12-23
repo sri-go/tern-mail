@@ -42,7 +42,7 @@ struct ReviewView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .task { await model.loadReview() }
+            .task { await model.refreshAll(quietly: true) }
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)
             }
