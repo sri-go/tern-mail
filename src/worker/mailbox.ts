@@ -1,5 +1,6 @@
-import type { ActionKind, ActionRecord, Actor, CalendarResponse, Draft, DraftAttachment, Label, Message, ThreadSummary } from "../shared/types";
+import type { ActionKind, ActionRecord, Actor, CalendarResponse, Draft, DraftAttachment, Label, Message, SortCategory, ThreadSummary } from "../shared/types";
 import { AnswerError } from "./calendar";
+import { CATEGORIES, CATEGORY_LABEL } from "./categories";
 import type { Ask, Db, Stmt } from "./db";
 import {
   accountRow,
@@ -8,20 +9,25 @@ import {
   askOne,
   getAccount,
   getThreadRow,
+  isHiddenLabel,
   messageHeads,
   relabel,
   rowToAction,
   rowToDraft,
   rowToMessage,
   rowToThread,
+  settingsFor,
   SNOOZE_LABEL_NAME,
   threadRow,
 } from "./db";
 import { GmailError } from "./gmail";
+import type { Lesson } from "./lessons";
+import { forgettingLesson, lessonFrom, lessonOn, savingLesson } from "./lessons";
 import type { OutgoingAttachment } from "./mime";
 import { forwardBody, parseAddressList, formatAddress, replySubject, wrapBase64 } from "./mime";
 import { cleanMarks, isRich, richTextToHtml } from "./richtext";
 import { getSignature } from "./signature";
+import { parseSplits, SPLITS_KEY } from "./splits";
 import type { MailProvider } from "./provider";
 import { attachMessage, readStatusEnabled, startTracking, stopTracking } from "./readstatus";
 
@@ -50,7 +56,8 @@ export class MailboxError extends Error {
 }
 
 type UndoSpec =
-  | { type: "labels"; add: string[]; remove: string[]; snoozedUntil?: number | null }
+  /** `lesson` is what the sorter had been taught about the thread before; left out when that didn't change. */
+  | { type: "labels"; add: string[]; remove: string[]; snoozedUntil?: number | null; lesson?: Lesson | null }
   | { type: "discard_draft"; draftId: number }
   | { type: "cancel_send"; draftId: number }
   | { type: "answer"; eventId: string; response: CalendarResponse };
@@ -97,6 +104,7 @@ async function changeLabels(
   remove: string[],
   params: Record<string, unknown> = {},
   snoozeUntil?: number | null,
+  lesson?: { now: Lesson; before: Lesson | null },
 ): Promise<ThreadChange> {
   const toAdd = add.filter((l) => !thread.labels.includes(l));
   const toRemove = remove.filter((l) => thread.labels.includes(l));
@@ -105,8 +113,10 @@ async function changeLabels(
   if (labelsChange) await ctx.provider.modifyThread(thread.id, toAdd, toRemove);
   const undo: UndoSpec = { type: "labels", add: toRemove, remove: toAdd };
   if (snoozeUntil !== undefined) undo.snoozedUntil = thread.snoozedUntil;
+  if (lesson) undo.lesson = lesson.before;
   const change = relabel(ctx.db, thread.id, toAdd, toRemove, snoozeUntil);
-  const [row, entry] = await ctx.db.batch([change.stmt, logEntry(ctx, kind, thread.id, params, undo)]);
+  const taught = lesson ? [savingLesson(ctx.db, lesson.now)] : [];
+  const [row, entry] = await ctx.db.batch([change.stmt, logEntry(ctx, kind, thread.id, params, undo), ...taught]);
   return { actionId: Number(entry!.meta.last_row_id ?? 0), changed: true, thread: change.read(row!.results) ?? thread };
 }
 
@@ -151,6 +161,39 @@ export async function label(ctx: Ctx, threadId: string, addNames: string[], remo
     if (l) remove.push(l.id);
   }
   return changeLabels(ctx, "label", thread, add, remove, { add: addNames, remove: removeNames });
+}
+
+/**
+ * Moves a thread to one of the sorter's categories, or out of them all, and teaches the sorter to do
+ * the same with later mail like it. Only for the person: an agent has `label`, which teaches nothing.
+ */
+export async function categorize(ctx: Ctx, threadId: string, category: string): Promise<ThreadChange> {
+  if (ctx.actor !== "human") throw new MailboxError("Only you can teach the sorter.", 403);
+  const chosen = CATEGORIES.find((c) => c === category);
+  if (!chosen) throw new MailboxError("Tern doesn't have that category.");
+  ctx.provider.prepare();
+  const [row, labels, settings, before] = await ask(
+    ctx.db,
+    threadRow(ctx.db, threadId),
+    allLabels(ctx.db),
+    settingsFor(ctx.db, SPLITS_KEY),
+    lessonOn(ctx.db, threadId),
+  );
+  const thread = found(row, threadId);
+  const idOf = (c: SortCategory) => (c === "other" ? undefined : findLabel(labels, CATEGORY_LABEL[c])?.id);
+  const add = chosen === "other" ? null : (idOf(chosen) ?? (await ctx.provider.createLabel(CATEGORY_LABEL[chosen])).id);
+  // A split can also hold mail by a label from another app that Tern hides. Left on, it would keep the thread in that tab.
+  const hidden = new Set(labels.filter((l) => isHiddenLabel(l.name)).map((l) => l.id));
+  const splits = parseSplits(settings[SPLITS_KEY]).filter((s) => !add || !s.labels.includes(add));
+  const remove = [
+    ...CATEGORIES.flatMap((c) => (c === chosen ? [] : (idOf(c) ?? []))),
+    ...splits.flatMap((s) => s.labels.filter((l) => hidden.has(l))),
+  ];
+  const now = lessonFrom(thread, chosen);
+  const change = await changeLabels(ctx, "label", thread, add ? [add] : [], remove, { category: chosen }, undefined, { now, before });
+  // The person has sorted it, so the sorter needn't.
+  if (change.changed) await ctx.db.prepare("UPDATE threads SET sorted_at = ? WHERE id = ?").bind(now.createdAt, threadId).run();
+  return change;
 }
 
 const snoozeLabelId = async (ctx: Ctx, labels: Label[]) => (findLabel(labels, SNOOZE_LABEL_NAME) ?? (await ctx.provider.createLabel(SNOOZE_LABEL_NAME))).id;
@@ -218,7 +261,8 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     const add = spec.add.filter((l) => !labels.includes(l));
     const remove = spec.remove.filter((l) => labels.includes(l));
     if (add.length || remove.length) await ctx.provider.modifyThread(id, add, remove);
-    await ctx.db.batch([relabel(ctx.db, id, add, remove, spec.snoozedUntil).stmt, undone]);
+    const unlearn = spec.lesson === undefined ? [] : [spec.lesson ? savingLesson(ctx.db, spec.lesson) : forgettingLesson(ctx.db, id)];
+    await ctx.db.batch([relabel(ctx.db, id, add, remove, spec.snoozedUntil).stmt, undone, ...unlearn]);
     return;
   } else if (spec.type === "cancel_send") {
     await cancelSend(ctx, spec.draftId);

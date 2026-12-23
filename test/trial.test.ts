@@ -12,6 +12,7 @@ const env = { DEMO_MODE: "false", OPENAI_API_KEY: "k" } as Env;
 const models = ["gpt-6-luna", "gpt-6.1-terra"];
 let db: Db;
 let asked: string[];
+let sent: string[];
 let status: number;
 
 const trial = async () => JSON.parse((await getSetting(db, TRIAL_KEY))!) as Trial;
@@ -26,8 +27,10 @@ beforeEach(async () => {
   db = makeDb();
   await seedDemo(db);
   asked = [];
+  sent = [];
   status = 200;
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    sent.push(String(init.body));
     asked.push((JSON.parse(String(init.body)) as { model: string }).model);
     const text = JSON.stringify({ category: "receipts", reason: "An order" });
     return new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text }] }] }), { status });
@@ -53,6 +56,16 @@ it("asks every model about every email once, over several runs, and changes no m
   expect(asked).toHaveLength(total * models.length);
   expect(await mail()).toEqual(before);
   expect(await listActions(db, { actor: "agent" })).toEqual([]);
+});
+
+it("tells the models what it's given as lessons, and teaches the sorter none of them", async () => {
+  await start(["gpt-6-luna"]);
+  const lesson = { threadId: "t", createdAt: 1, category: "travel", fromName: "Shop", fromEmail: "a@shop.com", subject: "A trial lesson", gmailTab: null };
+  await setSetting(db, TRIAL_KEY, JSON.stringify({ ...(await trial()), lessons: [lesson] }));
+  await runTrial(env, db);
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent.every((body) => body.includes("A trial lesson"))).toBe(true);
+  expect((await db.prepare("SELECT * FROM lessons").all()).results).toEqual([]);
 });
 
 it("stops at the first error and says why", async () => {
