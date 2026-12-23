@@ -26,6 +26,10 @@ extension EnvironmentValues {
     /// Whether an email is being unfolded by hand, so the room for it opens smoothly. Moving from
     /// one email to the next makes the room at once.
     @Entry var mailUnfolds = false
+    /// Whether the email is out of sight until it's drawn. Then it doesn't fade in as well.
+    @Entry var mailWaits = false
+    /// Where an HTML email leaves its id once it's drawn.
+    @Entry var mailsDrawn: Binding<Set<String>>?
 }
 
 /// Renders email HTML with scripts off. Its images come only through Tern's server, so senders
@@ -45,6 +49,8 @@ struct MailHTMLView: View {
     @State private var page: MailHTML.Page?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailUnfolds) private var unfolds
+    @Environment(\.mailWaits) private var waits
+    @Environment(\.mailsDrawn) private var drawn
 
     /// Every email's last height, so opening one again makes room for it in one movement.
     private static var heights: [String: CGFloat] = [:]
@@ -70,10 +76,11 @@ struct MailHTMLView: View {
                         .frame(height: height ?? 80)
                         .transaction(value: height) { $0.animation = nil }
                         .opacity(painted ? 1 : 0)
-                        .animation(seen && !unfolds ? nil : Motion.fade, value: painted)
+                        .animation((seen || waits) && !unfolds ? nil : Motion.fade, value: painted)
                 }
             }
             .clipped()
+            .onChange(of: painted) { if painted { drawn?.wrappedValue.insert(id) } }
             .onChange(of: height) { Self.heights[id] = height }
         .task(id: darkMode) {
             if let hit = MailHTML.cachedPage(id, html, darkMode: darkMode) {
