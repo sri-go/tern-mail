@@ -8,7 +8,7 @@ import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
 import { fingerprint, hasVersion, versioned } from "./etag";
-import { accountStatus, getChanges, home, recentMail } from "./home";
+import { accountStatus, counts, getChanges, home, recentMail } from "./home";
 import { exclusively } from "./lease";
 import { listContacts } from "./contacts";
 import * as mailbox from "./mailbox";
@@ -96,10 +96,13 @@ app.get("/api/home", async (c) => {
   const answer = await home(c.env, db(c.env), c.get("email"), (c.req.query("mailbox") as Mailbox) || undefined);
   answer.drafts = answer.drafts.map((d) => forApp(c, d));
   answer.scheduled = answer.scheduled.map((d) => forApp(c, d));
+  answer.signature = forApp(c, answer.signature);
   // Sync runs every two minutes and mostly finds nothing. The apps get its time from /api/changes too, so it alone isn't news.
   const news = { ...answer, changes: null, account: { ...answer.account, lastSyncAt: null } };
   return versioned(c, await fingerprint(JSON.stringify(news)), () => JSON.stringify(answer));
 });
+
+app.get("/api/counts", async (c) => c.json(await counts(db(c.env))));
 
 app.get("/api/recent", async (c) => {
   const days = Math.min(Math.max(Number(c.req.query("days")) || 30, 1), 90);
@@ -123,7 +126,12 @@ app.get("/api/threads", async (c) => {
 
 /** Raise this when what a thread's answer holds changes, so apps don't keep the old shape. */
 const DETAIL_VERSION = 1;
-const detailVersion = (thread: ThreadSummary, messages: MessageMark[]) => fingerprint(JSON.stringify([DETAIL_VERSION, thread, messages]));
+
+/** A thread's version, in two parts: its emails, and everything else about it, such as whether it's read. */
+async function detailVersion(thread: ThreadSummary, messages: MessageMark[]) {
+  const [emails, rest] = await Promise.all([fingerprint(JSON.stringify([DETAIL_VERSION, messages])), fingerprint(JSON.stringify(thread))]);
+  return { emails, whole: `${emails}.${rest}` };
+}
 
 app.get("/api/threads/:id", async (c) => {
   const d = db(c.env);
@@ -133,8 +141,12 @@ app.get("/api/threads/:id", async (c) => {
   if (c.req.header("if-none-match")) {
     const [thread, marks] = await ask(d, threadRow(d, id), messageMarks(d, id));
     if (!thread) return c.json({ error: "Not found" }, 404);
-    const version = await detailVersion(thread, marks);
-    if (complete(marks) && hasVersion(c, version)) return versioned(c, version, "");
+    const { emails, whole } = await detailVersion(thread, marks);
+    if (complete(marks)) {
+      if (hasVersion(c, whole)) return versioned(c, whole, "");
+      // Reading or starring an email changes nothing in it. An app that says it can fill in the emails itself gets only the rest.
+      if (c.req.header("x-tern-partial") === "1" && hasVersion(c, emails, "start")) return versioned(c, whole, () => JSON.stringify(thread));
+    }
   }
   const read = () => ask(d, threadRow(d, id), messageMarks(d, id), messagesIn(d, id));
   let [thread, marks, messages] = await read();
@@ -151,7 +163,7 @@ app.get("/api/threads/:id", async (c) => {
   }
   if (!thread) return c.json({ error: "Not found" }, 404);
   const detail: ThreadDetail = { ...thread, messages };
-  return versioned(c, await detailVersion(thread, marks), () => JSON.stringify(detail));
+  return versioned(c, (await detailVersion(thread, marks)).whole, () => JSON.stringify(detail));
 });
 
 // A file from an email, straight from Gmail: { size, data }, with data in base64url for the app to decode.

@@ -109,8 +109,8 @@ describe("trips to the database", () => {
     await saveSplits(raw, [{ name: "Travel", labels: ["Label_travel"] }, { name: "Starred", labels: ["STARRED"] }]);
     const c = counted(raw);
     signedIn.env.DB = c.db;
-    const get = (path: string, tag?: string) =>
-      request(signedIn.env, path, { headers: { authorization: `Bearer ${signedIn.token}`, "x-tern-marks": "2", ...(tag ? { "if-none-match": tag } : {}) } });
+    const get = (path: string, tag?: string, headers: Record<string, string> = {}) =>
+      request(signedIn.env, path, { headers: { authorization: `Bearer ${signedIn.token}`, "x-tern-marks": "2", ...(tag ? { "if-none-match": tag } : {}), ...headers } });
     await get("/api/changes"); // checks the session, which then holds for a minute
     c.trips.length = 0;
     return { ...signedIn, ...c, get };
@@ -133,7 +133,10 @@ describe("trips to the database", () => {
     expect(home.drafts).toHaveLength(1);
     expect(home.scheduled).toEqual([]);
     expect(home.agentActions).toEqual(await call("/api/actions?actor=agent"));
+    expect(home.labels).toEqual(await call("/api/labels"));
+    expect(home.signature).toEqual(await call("/api/signature"));
     expect(home.changes).toEqual(await call("/api/changes"));
+    expect(await call("/api/counts")).toEqual({ changes: home.changes, sections: home.sections, splits: home.splits });
   });
 
   it("sends the window again only when something in it changed", async () => {
@@ -163,8 +166,17 @@ describe("trips to the database", () => {
     const starred = await get("/api/threads/demo-project", tag);
     expect(starred.status).toBe(200);
     const id = ((await starred.json()) as ThreadDetail).messages[0]!.id;
+    // The emails are still the same, so an app that can fill them in itself doesn't get them again.
+    trips.length = 0;
+    const partial = await get("/api/threads/demo-project", tag, { "x-tern-partial": "1" });
+    expect(trips).toHaveLength(1);
+    expect(partial.headers.get("etag")).toBe(starred.headers.get("etag"));
+    const rest = (await partial.json()) as ThreadDetail;
+    expect(rest).toMatchObject({ id: "demo-project", starred: true });
+    expect(rest.messages).toBeUndefined();
     await db.prepare("INSERT INTO opens (token, message_id, sent_at, open_count) VALUES ('t', ?, 1, 1)").bind(id).run();
-    expect((await get("/api/threads/demo-project", starred.headers.get("etag")!)).status).toBe(200);
+    const opened = await get("/api/threads/demo-project", starred.headers.get("etag")!, { "x-tern-partial": "1" });
+    expect(((await opened.json()) as ThreadDetail).messages[0]!.readStatus).toMatchObject({ opens: 1 });
     expect((await get("/api/threads/gone", tag)).status).toBe(404);
   });
 

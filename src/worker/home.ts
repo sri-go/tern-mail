@@ -1,10 +1,11 @@
-import type { AccountStatus, Changes, Home, Mailbox, RecentMail, ThreadSummary } from "../shared/types";
+import type { AccountStatus, Changes, Counts, Home, Label, Mailbox, RecentMail, Section, Split, SplitTab, ThreadSummary } from "../shared/types";
 import { MCP_TOKEN_KEY } from "./auth";
 import type { AccountRow, Ask, Db } from "./db";
-import { accountRow, allLabels, ask, askOne, sectionsFrom, settingsFor, threadsIn } from "./db";
+import { accountRow, allLabels, ask, askOne, isHiddenLabel, sectionsFrom, settingsFor, threadsIn } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { actionsBy, draftsIn } from "./mailbox";
+import { parseSignature, SIGNATURE_KEY } from "./signature";
 import { OTHER, parseSplits, shownTabs, SPLITS_KEY, splitTabs } from "./splits";
 import { MAIL_CHANGED_KEY } from "./sync";
 
@@ -62,6 +63,18 @@ const changesNow = (db: Db): Ask<Changes> => ({
 
 export const getChanges = (db: Db): Promise<Changes> => askOne(db, changesNow(db));
 
+const countsOf = (db: Db, labels: Label[], splits: Split[]): [Ask<Section[]>, Ask<SplitTab[]>] => [
+  sectionsFrom(db, labels),
+  splits.length ? splitTabs(db, splits) : { stmt: db.prepare("SELECT 1"), read: () => [] },
+];
+
+/** What changes around the lists when an app changes a thread, which it has already moved in them itself. */
+export async function counts(db: Db): Promise<Counts> {
+  const [changes, settings, labels] = await ask(db, changesNow(db), settingsFor(db, SPLITS_KEY), allLabels(db));
+  const [sections, tabs] = await ask(db, ...countsOf(db, labels, parseSplits(settings[SPLITS_KEY])));
+  return { changes, sections, splits: shownTabs(tabs, labels) };
+}
+
 /** Everything on screen: the tabs with their lists, the sections, drafts and what agents did. `open` is the mailbox being looked at, whose list comes too. */
 export async function home(env: Env, db: Db, email: string, open: Mailbox = "inbox"): Promise<Home> {
   // The first trip is for what the second one's questions depend on, along with everything that depends on nothing.
@@ -69,7 +82,7 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
     db,
     // First, so a change made while the rest is read is noticed the next time an app asks.
     changesNow(db),
-    settingsFor(db, SPLITS_KEY, MCP_TOKEN_KEY),
+    settingsFor(db, SPLITS_KEY, MCP_TOKEN_KEY, SIGNATURE_KEY),
     allLabels(db),
     accountRow(db),
     pendingAgentDrafts(db),
@@ -83,8 +96,7 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
   if (!open.startsWith("split:") && !(open === "inbox" && splits.length)) boxes.add(open);
   const [sections, tabs, ...lists] = await ask(
     db,
-    sectionsFrom(db, labels),
-    splits.length ? splitTabs(db, splits) : { stmt: db.prepare("SELECT 1"), read: () => [] },
+    ...countsOf(db, labels, splits),
     ...[...boxes].map((mailbox) => threadsIn(db, { mailbox, limit: LIST }, splits)),
   );
   return {
@@ -96,6 +108,8 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
     drafts: drafts(draftFiles),
     scheduled: scheduled(scheduledFiles),
     agentActions,
+    labels: labels.filter((l) => !isHiddenLabel(l.name)),
+    signature: parseSignature(settings[SIGNATURE_KEY]),
   };
 }
 

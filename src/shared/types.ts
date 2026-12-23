@@ -304,17 +304,23 @@ export interface Changes {
   lastSyncError: string | null;
 }
 
-/** Everything the apps show before an email is opened. */
-export interface Home {
+/** How much is in each section and tab. */
+export interface Counts {
   changes: Changes;
-  account: AccountStatus;
   sections: Section[];
   splits: SplitTab[];
+}
+
+/** Everything the apps show before an email is opened. */
+export interface Home extends Counts {
+  account: AccountStatus;
   /** The list of each tab, or of the inbox without tabs, and of the mailbox that is open. */
   lists: Record<string, ThreadSummary[]>;
   drafts: Draft[];
   scheduled: Draft[];
   agentActions: ActionRecord[];
+  labels: Label[];
+  signature: RichText;
 }
 
 /** The mail an app keeps on its device. */

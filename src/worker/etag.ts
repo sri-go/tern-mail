@@ -9,8 +9,11 @@ export async function fingerprint(text: string): Promise<string> {
 /** Weak, because Cloudflare compresses the answer on its way out. */
 const tag = (version: string) => `W/"${version}"`;
 
-/** Whether the app says it already has this version. */
-export const hasVersion = (c: Context, version: string) => c.req.header("if-none-match") === tag(version);
+/** Whether the app says it already has this version, or one that starts with it, for a version made of parts. */
+export function hasVersion(c: Context, version: string, match: "whole" | "start" = "whole") {
+  const has = c.req.header("if-none-match");
+  return match === "whole" ? has === tag(version) : Boolean(has?.startsWith(`W/"${version}.`));
+}
 
 /**
  * Answers with JSON, or with an empty 304 when the app already has this version. That saves sending
