@@ -60,8 +60,9 @@ it("asks every model about every email once, over several runs, and changes no m
 
 it("tells the models what it's given as lessons, and teaches the sorter none of them", async () => {
   await start(["gpt-6-luna"]);
-  const lesson = { threadId: "t", createdAt: 1, category: "travel", fromName: "Shop", fromEmail: "a@shop.com", subject: "A trial lesson", gmailTab: null };
-  await setSetting(db, TRIAL_KEY, JSON.stringify({ ...(await trial()), lessons: [lesson] }));
+  const messages = (await db.prepare("SELECT id FROM messages WHERE from_email = 'maya@example.org'").all<{ id: string }>()).results.map((r) => r.id);
+  const lesson = { threadId: "t", createdAt: 1, category: "travel", fromName: "Maya", fromEmail: "maya@example.org", subject: "A trial lesson", gmailTab: null };
+  await setSetting(db, TRIAL_KEY, JSON.stringify({ ...(await trial()), messages, lessons: [lesson] }));
   await runTrial(env, db);
   expect(sent.length).toBeGreaterThan(0);
   expect(sent.every((body) => body.includes("A trial lesson"))).toBe(true);

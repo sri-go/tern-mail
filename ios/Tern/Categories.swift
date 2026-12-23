@@ -1,7 +1,7 @@
 import SwiftUI
 
 // What the sorter files mail under, and putting it right. Changing an email's category here also teaches
-// the sorter, which then sorts later mail like it the same way.
+// the sorter, which then sorts later mail like it from that sender the same way.
 
 nonisolated enum SortCategory: String, Codable, CaseIterable, Identifiable {
     case needsReply = "needs_reply"
@@ -93,7 +93,7 @@ struct LessonsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
-    static let help = "When you change an email's category, Tern sorts later mail like it the same way."
+    static let help = "When you change an email's category, Tern sorts later mail like it from that sender the same way."
 
     var body: some View {
         let lessons = model.sorter?.lessons ?? []

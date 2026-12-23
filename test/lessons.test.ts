@@ -116,26 +116,39 @@ describe("changing an email's category", () => {
 });
 
 describe("sorting with what was taught", () => {
-  it("shows the AI what was taught, and nothing before that", async () => {
+  it("shows the AI what was taught about a sender, only with that sender's mail", async () => {
     const before = new Fake();
     await run(before);
     expect(before.seen.length).toBeGreaterThan(0);
     expect(before.seen.every((s) => s.lessons.length === 0)).toBe(true);
 
     await mailbox.categorize(human(), "demo-flight", "receipts");
-    await again("demo-dinner");
+    await copy("demo-flight", "flight-2");
     const after = new Fake();
     await run(after);
     expect(after.seen).toHaveLength(1);
     expect(after.seen[0]!.lessons).toMatchObject([{ threadId: "demo-flight", category: "receipts" }]);
+
+    await again("demo-dinner");
+    const other = new Fake();
+    await run(other);
+    expect(other.seen).toHaveLength(1);
+    expect(other.seen[0]!.lessons).toEqual([]);
   });
 
-  it("puts the closest lessons first, and shows only so many", () => {
+  it("shows the lessons from the same sender first, then from the same place, and only so many", () => {
     const lesson = (i: number, fromEmail: string): Lesson => ({ threadId: `t${i}`, createdAt: i, category: "travel", fromName: "", fromEmail, subject: "", gmailTab: null });
-    const lessons = [...Array.from({ length: 30 }, (_, i) => lesson(100 + i, `a${i}@else.com`)), lesson(1, "x@shop.com"), lesson(2, "deals@shop.com")];
-    const shown = lessonsAbout(lessons, "Deals@Shop.com");
+    const shop = [...Array.from({ length: 30 }, (_, i) => lesson(100 + i, `a${i}@news.shop.com`)), lesson(1, "x@else.com"), lesson(2, "deals@shop.com")];
+    const shown = lessonsAbout(shop, "Deals@Shop.com");
     expect(shown).toHaveLength(20);
-    expect(shown.slice(0, 3).map((l) => l.threadId)).toEqual(["t2", "t1", "t129"]);
+    expect(shown.slice(0, 2).map((l) => l.threadId)).toEqual(["t2", "t129"]);
+    const about = (from: string, to: string) => lessonsAbout([lesson(1, from)], to).length;
+    expect(about("a@else.com", "a@shop.com")).toBe(0);
+    expect(about("a@mail.shop.co.uk", "b@shop.co.uk")).toBe(1);
+    expect(about("a@shop.co.uk", "a@else.co.uk")).toBe(0);
+    // Two people at Gmail have nothing to do with each other.
+    expect(about("ana@gmail.com", "dan@gmail.com")).toBe(0);
+    expect(about("ana@gmail.com", "ana@gmail.com")).toBe(1);
   });
 
   it("lets a lesson overrule Gmail's tab for that sender, without asking the AI", async () => {
