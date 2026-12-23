@@ -11,8 +11,11 @@ import { GmailClient } from "./gmail";
 
 const GOOGLE_CERTS = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
-const WATCH_KEY = "gmail_watch_expires_at";
+export const WATCH_KEY = "gmail_watch_expires_at";
 const DAY = 24 * 60 * 60 * 1000;
+
+/** Whether a watch that ends then has less than a day left, or there is none. */
+export const watchEndsSoon = (expiresAt: string | undefined, now = Date.now()) => (Number(expiresAt) || 0) - now <= DAY;
 
 /** Push is on once all three settings are present (see the README's "Instant mail" section). */
 export function pushEnabled(env: Env): boolean {
@@ -22,8 +25,7 @@ export function pushEnabled(env: Env): boolean {
 /** Starts Gmail's watch, or renews it once less than a day is left. A watch lasts 7 days. */
 export async function ensureWatch(env: Env, db: Db, gmail = new GmailClient(env, db), now = Date.now()): Promise<boolean> {
   if (!pushEnabled(env) || !(await getAccount(db))?.refresh_token) return false;
-  const expires = Number(await getSetting(db, WATCH_KEY)) || 0;
-  if (expires - now > DAY) return false;
+  if (!watchEndsSoon((await getSetting(db, WATCH_KEY)) ?? undefined, now)) return false;
   const watch = await gmail.watch(env.GMAIL_PUSH_TOPIC!);
   await setSetting(db, WATCH_KEY, String(watch.expiration));
   return true;

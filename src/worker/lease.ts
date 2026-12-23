@@ -1,5 +1,5 @@
 import type { Db } from "./db";
-import { getSetting, setSetting } from "./db";
+import { setSetting } from "./db";
 
 // One Worker run at a time for work that must not overlap. The schedule, every Gmail push and
 // the apps' pull-to-refresh all start a sync, often within the same second; two at once fetch the
@@ -13,21 +13,33 @@ const MAX_ROUNDS = 2;
 const leaseKey = (name: string) => `lease:${name}`;
 const againKey = (name: string) => `lease_again:${name}`;
 
-/** Takes the turn if nobody holds it (or the holder's time ran out). Returns the lease, or null. */
+/**
+ * Takes the turn if nobody holds it (or the holder's time ran out). Returns the lease, or null.
+ * Whoever asked for another round before this point is covered by the one about to start.
+ */
 async function acquire(db: Db, name: string, now: number): Promise<string | null> {
-  const until = String(now + LEASE_MS);
-  const res = await db
-    .prepare(
-      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(settings.value AS INTEGER) <= ?",
-    )
-    .bind(leaseKey(name), until, now)
-    .run();
-  return res.meta.changes ? until : null;
+  // Two runs in the same millisecond would write the same time, so each adds its own fraction.
+  const until = String(now + LEASE_MS + Math.random());
+  const [turn] = await db.batch([
+    db
+      .prepare(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(settings.value AS INTEGER) <= ?",
+      )
+      .bind(leaseKey(name), until, now),
+    db
+      .prepare("UPDATE settings SET value = '' WHERE key = ? AND value != '' AND EXISTS (SELECT 1 FROM settings WHERE key = ? AND value = ?)")
+      .bind(againKey(name), leaseKey(name), until),
+  ]);
+  return turn!.meta.changes ? until : null;
 }
 
-/** Gives the turn back, unless it ran out and someone else has taken it since. */
-async function release(db: Db, name: string, lease: string) {
-  await db.prepare("UPDATE settings SET value = '0' WHERE key = ? AND value = ?").bind(leaseKey(name), lease).run();
+/** Gives the turn back, unless it ran out and someone else has taken it since. Returns whether anyone asked for another round. */
+async function release(db: Db, name: string, lease: string): Promise<boolean> {
+  const [, again] = await db.batch([
+    db.prepare("UPDATE settings SET value = '0' WHERE key = ? AND value = ?").bind(leaseKey(name), lease),
+    db.prepare("SELECT value FROM settings WHERE key = ? AND value != ''").bind(againKey(name)),
+  ]);
+  return again!.results.length > 0;
 }
 
 /**
@@ -46,15 +58,14 @@ export async function exclusively(db: Db, name: string, work: (round: number) =>
       lease = await acquire(db, name, clock());
       if (!lease) return ran;
     }
+    let again = false;
     try {
-      // Anything that asked before this point is covered by the round about to start.
-      await db.prepare("UPDATE settings SET value = '' WHERE key = ? AND value != ''").bind(againKey(name)).run();
       await work(round);
       ran = true;
     } finally {
-      await release(db, name, lease);
+      again = await release(db, name, lease);
     }
-    if (!(await getSetting(db, againKey(name)))) break;
+    if (!again) break;
   }
   return ran;
 }

@@ -7,6 +7,7 @@ import attachmentsMigration from "../migrations/0004_attachments.sql?raw";
 import sendLaterMigration from "../migrations/0005_send_later.sql?raw";
 import ownAddressesMigration from "../migrations/0006_own_addresses.sql?raw";
 import composeMigration from "../migrations/0007_compose_basics.sql?raw";
+import fasterListsMigration from "../migrations/0008_faster_lists.sql?raw";
 
 /** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
 export function makeDb(): Db {
@@ -19,10 +20,14 @@ export function makeDb(): Db {
   sqlite.exec(sendLaterMigration);
   sqlite.exec(ownAddressesMigration);
   sqlite.exec(composeMigration);
+  sqlite.exec(fasterListsMigration);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {
-    const r = sqlite.prepare(sql).run(...(values as never[]));
-    return { meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } };
+    const stmt = sqlite.prepare(sql);
+    // Like D1, a batch answers with rows for a SELECT or a RETURNING.
+    if (stmt.columns().length) return { results: stmt.all(...(values as never[])) as Record<string, unknown>[], meta: {} };
+    const r = stmt.run(...(values as never[]));
+    return { results: [], meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } };
   };
   const make = (sql: string, values: unknown[] = []): Stmt & { sql: string; values: unknown[] } => ({
     sql,

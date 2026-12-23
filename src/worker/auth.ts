@@ -230,17 +230,13 @@ export async function finishLogin(c: Context<AppEnv>, db: Db) {
 
 // ---------- agent tokens ----------
 
-const MCP_TOKEN_KEY = "mcp_token_hash";
+export const MCP_TOKEN_KEY = "mcp_token_hash";
 
 /** Makes a new token for agents. Only its hash is kept, so it is shown once. */
 export async function rotateMcpToken(db: Db): Promise<string> {
   const token = `tern_${randomToken(24)}`;
   await setSetting(db, MCP_TOKEN_KEY, await sha256(token));
   return token;
-}
-
-export async function hasMcpToken(db: Db): Promise<boolean> {
-  return Boolean(await getSetting(db, MCP_TOKEN_KEY));
 }
 
 export async function checkMcpToken(db: Db, authorization: string | undefined): Promise<boolean> {

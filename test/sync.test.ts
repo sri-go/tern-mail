@@ -47,6 +47,57 @@ describe("syncGmail", () => {
     expect((await getAccount(db))!.history_id).toBe("200");
   });
 
+  it("asks for labels alone when only labels changed", async () => {
+    const state = { threads: { a: gmailThread("a", ["INBOX", "UNREAD"]) } as Record<string, ReturnType<typeof gmailThread>>, history: [] as object[] };
+    const gmail = fakeGmail(state);
+    const client = new GmailClient(env, db, gmail.impl);
+    await syncGmail(env, db, client);
+    const relabeled = (id: string) => ({ messages: [{ id: `${id}-m`, threadId: id }], labelsAdded: [{ message: { id: `${id}-m`, threadId: id } }] });
+    const fetches = () => gmail.calls.filter((c) => c.includes("/threads/"));
+
+    gmail.calls.length = 0;
+    state.threads.a = gmailThread("a", ["INBOX", "STARRED"]);
+    state.history = [relabeled("a")];
+    await syncGmail(env, db, client);
+    expect(fetches()).toEqual(["GET /gmail/v1/users/me/threads/a minimal"]);
+    expect((await getThreadRow(db, "a"))!).toMatchObject({ starred: true, unread: false, inInbox: true, subject: "Subject a" });
+    expect(await db.prepare("SELECT label_ids, body_text FROM messages").first()).toEqual({ label_ids: '["INBOX","STARRED"]', body_text: "body" });
+
+    // A thread Tern doesn't have, and one that has another email since, need reading in full.
+    gmail.calls.length = 0;
+    state.threads.b = gmailThread("b", ["STARRED"]);
+    state.threads.a = { ...state.threads.a, messages: [...state.threads.a.messages, { ...gmailThread("a", ["INBOX"]).messages[0]!, id: "a-2" }] };
+    state.history = [relabeled("a"), relabeled("b")];
+    await syncGmail(env, db, client);
+    expect(fetches()).toContain("GET /gmail/v1/users/me/threads/b");
+    expect((await getThreadRow(db, "b"))!.starred).toBe(true);
+    expect((await getThreadRow(db, "a"))!.messageCount).toBe(2);
+
+    // New mail that also changes labels is read in full at once.
+    gmail.calls.length = 0;
+    state.history = [relabeled("a"), { messagesAdded: [{ message: { id: "a-2", threadId: "a" } }] }];
+    await syncGmail(env, db, client);
+    expect(fetches()).toEqual(["GET /gmail/v1/users/me/threads/a"]);
+  });
+
+  it("follows the history again when a thread in it couldn't be read", async () => {
+    const state = { threads: { a: gmailThread("a", ["INBOX"]) } as Record<string, ReturnType<typeof gmailThread>>, history: [] as string[] };
+    const fake = fakeGmail(state);
+    let down = false;
+    const client = new GmailClient(env, db, (async (input: RequestInfo | URL, init?: RequestInit) =>
+      down && String(input).includes("/threads/a") ? new Response("{}", { status: 500 }) : fake.impl(input, init)) as typeof fetch);
+    await syncGmail(env, db, client);
+    state.threads.a = gmailThread("a", ["INBOX"], "Changed");
+    state.threads.a.messages[0]!.id = "a-2";
+    state.history = ["a"];
+    down = true;
+    await expect(syncGmail(env, db, client)).rejects.toThrow();
+    state.history = [];
+    down = false;
+    await syncGmail(env, db, client);
+    expect((await getThreadRow(db, "a"))!.subject).toBe("Changed");
+  });
+
   it("starts over when Gmail no longer has the history", async () => {
     const state = { threads: { a: gmailThread("a", ["INBOX"]) }, historyGone: false };
     const client = new GmailClient(env, db, fakeGmail(state).impl);

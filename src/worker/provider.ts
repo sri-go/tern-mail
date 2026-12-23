@@ -13,6 +13,8 @@ import { refreshThread } from "./sync";
 /** Where mailbox changes go after they are applied locally: Gmail, or nowhere in demo mode. */
 export interface MailProvider {
   kind: "gmail" | "demo";
+  /** Says a change is likely to follow, so what it needs can load while the database is read. */
+  prepare(): void;
   modifyThread(threadId: string, add: string[], remove: string[]): Promise<void>;
   createLabel(name: string): Promise<Label>;
   send(mail: OutgoingMail, threadId: string | null): Promise<{ messageId: string; threadId: string }>;
@@ -32,6 +34,10 @@ export class GmailProvider implements MailProvider {
     private gmail: GmailClient,
     private db: Db,
   ) {}
+
+  prepare() {
+    this.gmail.prepare();
+  }
 
   async modifyThread(threadId: string, add: string[], remove: string[]) {
     await this.gmail.modifyThread(threadId, add, remove);
@@ -65,6 +71,8 @@ export class GmailProvider implements MailProvider {
 export class DemoProvider implements MailProvider {
   kind = "demo" as const;
   constructor(private db: Db) {}
+
+  prepare() {}
 
   async modifyThread() {
     // Nothing leaves the Worker in demo mode.

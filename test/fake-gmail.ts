@@ -26,7 +26,8 @@ export function gmailThread(id: string, labels: string[], subject = `Subject ${i
 /** A fake Gmail that serves a fixed set of threads and one page of history. */
 export function fakeGmail(state: {
   threads: Record<string, ReturnType<typeof gmailThread>>;
-  history?: string[];
+  /** Changed threads, or whole history records. */
+  history?: (string | object)[];
   historyGone?: boolean;
   /** Gmail search results by query; without it, every thread matches. */
   search?: Record<string, string[]>;
@@ -35,7 +36,8 @@ export function fakeGmail(state: {
   const calls: string[] = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
-    calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
+    const format = url.searchParams.get("format");
+    calls.push(`${init?.method ?? "GET"} ${url.pathname}${format === "minimal" ? " minimal" : ""}`);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (url.hostname === "oauth2.googleapis.com") return json({ access_token: "at", expires_in: 3600 });
     const path = url.pathname.replace("/gmail/v1/users/me", "");
@@ -50,13 +52,14 @@ export function fakeGmail(state: {
     }
     if (path === "/history") {
       if (state.historyGone) return json({ error: "gone" }, 404);
-      return json({ historyId: "200", history: (state.history ?? []).map((t, i) => ({ id: String(i), messages: [{ id: "x", threadId: t }] })) });
+      return json({ historyId: "200", history: (state.history ?? []).map((t, i) => ({ id: String(i), ...(typeof t === "string" ? { messages: [{ id: "x", threadId: t }] } : t) })) });
     }
     if (/^\/threads\/[^/]+\/modify$/.test(path)) return json({ id: "ok" });
     const m = path.match(/^\/threads\/([^/]+)$/);
     if (m) {
       const t = state.threads[decodeURIComponent(m[1]!)];
-      return t ? json(t) : json({ error: "not found" }, 404);
+      if (!t) return json({ error: "not found" }, 404);
+      return json(format === "minimal" ? { id: t.id, messages: t.messages.map(({ id, threadId, labelIds }) => ({ id, threadId, labelIds })) } : t);
     }
     return json({ error: `unexpected ${path}` }, 500);
   }) as typeof fetch;

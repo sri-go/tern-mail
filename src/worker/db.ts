@@ -1,4 +1,4 @@
-import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, ThreadSummary } from "../shared/types";
+import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, Split, ThreadSummary } from "../shared/types";
 import type { ParsedMessage } from "./mime";
 import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./sorter";
@@ -7,7 +7,12 @@ import { getSplits, splitWhere } from "./splits";
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
 export interface Db {
   prepare(sql: string): Stmt;
-  batch(stmts: Stmt[]): Promise<unknown[]>;
+  /** Runs them all in one trip, as one transaction. */
+  batch(stmts: Stmt[]): Promise<StmtResult[]>;
+}
+export interface StmtResult {
+  results: Record<string, unknown>[];
+  meta: { last_row_id?: number; changes?: number };
 }
 export interface Stmt {
   bind(...values: unknown[]): Stmt;
@@ -17,6 +22,23 @@ export interface Stmt {
 }
 
 type Row = Record<string, unknown>;
+
+/**
+ * A question for the database and how to read its answer. The database can be a continent away, so
+ * what a request waits for is the number of trips: `ask` takes several questions on one.
+ */
+export interface Ask<T> {
+  stmt: Stmt;
+  read(rows: Row[]): T;
+}
+
+export async function ask<A extends Ask<unknown>[]>(db: Db, ...asks: A): Promise<{ [K in keyof A]: A[K] extends Ask<infer T> ? T : never }> {
+  const answers = asks.length === 1 ? [await asks[0]!.stmt.all()] : await db.batch(asks.map((a) => a.stmt));
+  return asks.map((a, i) => a.read(answers[i]!.results as Row[])) as never;
+}
+
+/** The one answer to one question. */
+export const askOne = async <T>(db: Db, a: Ask<T>): Promise<T> => (await ask(db, a))[0];
 
 const json = <T>(v: unknown, fallback: T): T => {
   try {
@@ -119,10 +141,22 @@ const MAILBOX_WHERE: Record<BaseMailbox, string> = {
   all: "label_ids NOT LIKE '%\"TRASH\"%' AND label_ids NOT LIKE '%\"SPAM\"%'",
 };
 
-export async function listThreads(
-  db: Db,
-  opts: { mailbox?: Mailbox; query?: string; unreadOnly?: boolean; limit?: number; before?: number },
-): Promise<ThreadSummary[]> {
+export interface ListOptions {
+  mailbox?: Mailbox;
+  query?: string;
+  unreadOnly?: boolean;
+  limit?: number;
+  before?: number;
+  /** Only threads with mail since then. */
+  since?: number;
+}
+
+export async function listThreads(db: Db, opts: ListOptions): Promise<ThreadSummary[]> {
+  return askOne(db, threadsIn(db, opts, opts.mailbox?.startsWith("split:") ? await getSplits(db) : []));
+}
+
+/** One mailbox's list. `splits` are the person's, which a split's own list depends on. */
+export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<ThreadSummary[]> {
   const box = opts.mailbox ?? "inbox";
   const where: string[] = [];
   const binds: unknown[] = [];
@@ -131,7 +165,7 @@ export async function listThreads(
     binds.push(`%${JSON.stringify(box.slice(6))}%`);
   } else if (box.startsWith("split:")) {
     // A split that no longer exists (an app that hasn't caught up) shows nothing rather than the wrong mail.
-    const split = splitWhere(await getSplits(db), box.slice(6)) ?? { sql: "0", binds: [] };
+    const split = splitWhere(splits, box.slice(6)) ?? { sql: "0", binds: [] };
     where.push(split.sql);
     binds.push(...split.binds);
   } else {
@@ -141,6 +175,10 @@ export async function listThreads(
   if (opts.before) {
     where.push("last_message_at < ?");
     binds.push(opts.before);
+  }
+  if (opts.since) {
+    where.push("last_message_at >= ?");
+    binds.push(opts.since);
   }
   if (opts.query?.trim()) {
     // Each word must appear in the subject, sender, snippet or a message body.
@@ -153,16 +191,17 @@ export async function listThreads(
     }
   }
   const order = opts.mailbox === "snoozed" ? "snoozed_until ASC" : "last_message_at DESC";
-  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 1000);
   const sql = `SELECT * FROM threads WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${limit}`;
-  const { results } = await db.prepare(sql).bind(...binds).all();
-  return results.map(rowToThread);
+  return { stmt: db.prepare(sql).bind(...binds), read: (rows) => rows.map(rowToThread) };
 }
 
-export async function getThreadRow(db: Db, id: string): Promise<ThreadSummary | null> {
-  const r = await db.prepare("SELECT * FROM threads WHERE id = ?").bind(id).first();
-  return r ? rowToThread(r) : null;
-}
+export const threadRow = (db: Db, id: string): Ask<ThreadSummary | null> => ({
+  stmt: db.prepare("SELECT * FROM threads WHERE id = ?").bind(id),
+  read: ([r]) => (r ? rowToThread(r) : null),
+});
+
+export const getThreadRow = (db: Db, id: string): Promise<ThreadSummary | null> => askOne(db, threadRow(db, id));
 
 /** The stored threads among these ids, in no particular order. D1 binds at most 100 values a query. */
 export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummary[]> {
@@ -175,14 +214,48 @@ export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummar
   return found;
 }
 
-export async function getMessages(db: Db, threadId: string): Promise<Message[]> {
-  const { results } = await db
+/** A thread's emails in full. Their HTML can run to hundreds of KB, so ask for `messageHeads` when that's enough. */
+export const messagesIn = (db: Db, threadId: string): Ask<Message[]> => ({
+  stmt: db
     .prepare(
       "SELECT m.*, o.open_count, o.first_opened_at, o.last_opened_at FROM messages m LEFT JOIN opens o ON o.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date ASC",
     )
-    .bind(threadId).all();
-  return results.map(rowToMessage);
+    .bind(threadId),
+  read: (rows) => rows.map(rowToMessage),
+});
+
+export const getMessages = (db: Db, threadId: string): Promise<Message[]> => askOne(db, messagesIn(db, threadId));
+
+export type MessageHead = Pick<Message, "id" | "fromName" | "fromEmail" | "to" | "cc" | "replyTo" | "subject" | "date">;
+
+/** Who wrote each email in a thread and to whom, without what they wrote. */
+export const messageHeads = (db: Db, threadId: string): Ask<MessageHead[]> => ({
+  stmt: db.prepare("SELECT id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date FROM messages WHERE thread_id = ? ORDER BY date ASC").bind(threadId),
+  read: (rows) => rows.map(rowToMessage),
+});
+
+/** What tells one state of a thread's emails from another: Gmail never edits an email in place. */
+export interface MessageMark {
+  id: string;
+  /** Stored before Tern kept attachments, so they're still to be looked up. */
+  incomplete: boolean;
+  opens: [count: number, last: number] | null;
 }
+
+export const messageMarks = (db: Db, threadId: string): Ask<MessageMark[]> => ({
+  stmt: db
+    .prepare(
+      `SELECT m.id, m.attachments IS NULL AS incomplete, o.open_count, o.last_opened_at
+       FROM messages m LEFT JOIN opens o ON o.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date ASC`,
+    )
+    .bind(threadId),
+  read: (rows) =>
+    rows.map((r) => ({
+      id: String(r.id),
+      incomplete: Boolean(r.incomplete),
+      opens: r.open_count == null ? null : [Number(r.open_count), Number(r.last_opened_at ?? 0)],
+    })),
+});
 
 export function flagsFromLabels(labels: string[]) {
   return {
@@ -270,28 +343,38 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
 }
 
 /**
- * Applies a label change locally to a thread. Its messages keep the labels Gmail last reported:
- * nothing reads those, so a change doesn't rewrite every message in the thread.
+ * Applies a label change to a thread and answers with its new row. It changes the labels that are
+ * stored when it runs, not ones read earlier, so it can't undo a change that came in between. Its
+ * messages keep the labels Gmail last reported, so a change doesn't rewrite every message in the thread.
  */
-export async function applyLabelsLocally(db: Db, threadId: string, add: string[], remove: string[]) {
-  const thread = await getThreadRow(db, threadId);
-  if (!thread) return;
-  const next = [...new Set([...thread.labels.filter((l) => !remove.includes(l)), ...add])];
-  const flags = flagsFromLabels(next);
-  await db
-    .prepare("UPDATE threads SET label_ids = ?, unread = ?, starred = ?, in_inbox = ? WHERE id = ?")
-    .bind(JSON.stringify(next), flags.unread, flags.starred, flags.in_inbox, threadId)
-    .run();
+export function relabel(db: Db, threadId: string, add: string[], remove: string[], snoozedUntil?: number | null): Ask<ThreadSummary | null> {
+  const set = [
+    `label_ids = (SELECT json_group_array(value) FROM (
+       SELECT value FROM json_each(threads.label_ids) WHERE value NOT IN (SELECT value FROM json_each(?1))
+       UNION ALL SELECT value FROM json_each(?2) WHERE value NOT IN (SELECT value FROM json_each(threads.label_ids))))`,
+  ];
+  for (const [label, column] of [["UNREAD", "unread"], ["STARRED", "starred"], ["INBOX", "in_inbox"]] as const) {
+    if (add.includes(label)) set.push(`${column} = 1`);
+    else if (remove.includes(label)) set.push(`${column} = 0`);
+  }
+  if (snoozedUntil !== undefined) set.push("snoozed_until = ?4");
+  const binds = [JSON.stringify(remove), JSON.stringify(add), threadId, ...(snoozedUntil !== undefined ? [snoozedUntil] : [])];
+  return {
+    stmt: db.prepare(`UPDATE threads SET ${set.join(", ")} WHERE id = ?3 RETURNING *`).bind(...binds),
+    read: ([r]) => (r ? rowToThread(r) : null),
+  };
 }
 
 /**
  * The sections a phone swipes between: Inbox and Starred, then the labels with the most
  * mail, then Snoozed when anything is snoozed.
  */
-export async function listSections(db: Db): Promise<Section[]> {
+export const listSections = async (db: Db): Promise<Section[]> => askOne(db, sectionsFrom(db, await listLabels(db)));
+
+export function sectionsFrom(db: Db, all: Label[]): Ask<Section[]> {
   // Only the sorter's own labels: labels from other mail apps would crowd the sections.
   const sorted = new Set<string>(Object.values(CATEGORY_LABEL));
-  const labels = (await listLabels(db)).filter((l) => l.type === "user" && sorted.has(l.name));
+  const labels = all.filter((l) => l.type === "user" && sorted.has(l.name));
   // Every count in one pass over the threads, instead of a query (and a scan) for each.
   const sum = (where: string, as: string) => `COALESCE(SUM(CASE WHEN ${where} THEN 1 ELSE 0 END), 0) AS ${as}`;
   const columns = [
@@ -300,28 +383,30 @@ export async function listSections(db: Db): Promise<Section[]> {
     sum(MAILBOX_WHERE.snoozed, "snoozed"),
     ...labels.map((_, i) => sum(`label_ids LIKE ? AND ${MAILBOX_WHERE.all}`, `l${i}`)),
   ];
-  const n =
-    (await db
-      .prepare(`SELECT ${columns.join(", ")} FROM threads`)
-      .bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`))
-      .first<Record<string, number>>()) ?? {};
-  const count = (key: string) => Number(n[key] ?? 0);
-  const sections: Section[] = [
-    { id: "inbox", name: "Inbox", count: count("inbox") },
-    { id: "starred", name: "Starred", count: count("starred") },
-  ];
-  const withCounts = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: count(`l${i}`) }));
-  sections.push(...withCounts.filter((s) => s.count > 0).sort((a, b) => b.count - a.count).slice(0, 4));
-  if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", count: count("snoozed") });
-  return sections;
+  return {
+    stmt: db.prepare(`SELECT ${columns.join(", ")} FROM threads`).bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`)),
+    read: ([n = {}]) => {
+      const count = (key: string) => Number(n[key] ?? 0);
+      const sections: Section[] = [
+        { id: "inbox", name: "Inbox", count: count("inbox") },
+        { id: "starred", name: "Starred", count: count("starred") },
+      ];
+      const withCounts = labels.map((l, i) => ({ id: `label:${l.id}` as Mailbox, name: l.name, count: count(`l${i}`) }));
+      sections.push(...withCounts.filter((s) => s.count > 0).sort((a, b) => b.count - a.count).slice(0, 4));
+      if (count("snoozed") > 0) sections.push({ id: "snoozed", name: "Snoozed", count: count("snoozed") });
+      return sections;
+    },
+  };
 }
 
 // ---------- labels ----------
 
-export async function listLabels(db: Db): Promise<Label[]> {
-  const { results } = await db.prepare("SELECT * FROM labels ORDER BY type DESC, name ASC").all();
-  return results.map((r) => ({ id: String(r.id), name: String(r.name), type: r.type === "system" ? "system" : "user" }));
-}
+export const allLabels = (db: Db): Ask<Label[]> => ({
+  stmt: db.prepare("SELECT * FROM labels ORDER BY type DESC, name ASC"),
+  read: (rows) => rows.map((r) => ({ id: String(r.id), name: String(r.name), type: r.type === "system" ? "system" : "user" })),
+});
+
+export const listLabels = (db: Db): Promise<Label[]> => askOne(db, allLabels(db));
 
 /** Superhuman's labels that aren't inside its [Superhuman] folder. */
 const SUPERHUMAN_LABELS = new Set(["[Superhuman]", "[SH - AutoArchived]", "[News]", "Respond", "Waiting"]);
@@ -353,11 +438,20 @@ export async function getSetting(db: Db, key: string): Promise<string | null> {
   return r?.value ?? null;
 }
 
+/** Several settings at once, by key. One that was never set is missing. */
+export const settingsFor = (db: Db, ...keys: string[]): Ask<Record<string, string | undefined>> => ({
+  stmt: db.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map(() => "?").join(", ")})`).bind(...keys),
+  read: (rows) => Object.fromEntries(rows.map((r) => [String(r.key), String(r.value)])),
+});
+
+/** Stores a setting. One that already has this value isn't written again. */
+export const storing = (db: Db, key: string, value: string): Stmt =>
+  db
+    .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value")
+    .bind(key, value);
+
 export async function setSetting(db: Db, key: string, value: string) {
-  await db
-    .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-    .bind(key, value)
-    .run();
+  await storing(db, key, value).run();
 }
 
 // ---------- account ----------
@@ -372,6 +466,9 @@ export interface AccountRow {
   last_sync_error: string | null;
 }
 
-export async function getAccount(db: Db): Promise<AccountRow | null> {
-  return db.prepare("SELECT * FROM account WHERE id = 1").first<AccountRow>();
-}
+export const accountRow = (db: Db): Ask<AccountRow | null> => ({
+  stmt: db.prepare("SELECT * FROM account WHERE id = 1"),
+  read: ([r]) => (r as unknown as AccountRow | undefined) ?? null,
+});
+
+export const getAccount = (db: Db): Promise<AccountRow | null> => askOne(db, accountRow(db));

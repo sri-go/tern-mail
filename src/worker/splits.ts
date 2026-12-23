@@ -1,12 +1,12 @@
-import type { Split, SplitTab } from "../shared/types";
-import type { Db } from "./db";
-import { isHiddenLabel, listLabels } from "./db";
+import type { Label, Split, SplitTab } from "../shared/types";
+import type { Ask, Db } from "./db";
+import { askOne, getSetting, isHiddenLabel, listLabels, setSetting } from "./db";
 
 // The split inbox: tabs the person defines, each one the inbox threads that carry any of its labels.
 // A thread shows in the first split it matches, so every inbox thread is in exactly one tab, and
 // the "Inbox" tab, shown first, holds the ones that match none. Splits are settings, not mailbox changes: no label moves.
 
-const KEY = "splits";
+export const SPLITS_KEY = "splits";
 export const OTHER = "other";
 const MAX_SPLITS = 8;
 const MAX_LABELS = 10;
@@ -15,9 +15,12 @@ const MAX_LABELS = 10;
 const INBOX = "in_inbox = 1";
 
 export async function getSplits(db: Db): Promise<Split[]> {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(KEY).first<{ value: string }>();
+  return parseSplits((await getSetting(db, SPLITS_KEY)) ?? undefined);
+}
+
+export function parseSplits(stored: string | undefined): Split[] {
   try {
-    const parsed = row ? (JSON.parse(row.value) as Split[]) : [];
+    const parsed = stored ? (JSON.parse(stored) as Split[]) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -56,10 +59,7 @@ export async function saveSplits(db: Db, input: unknown): Promise<Split[]> {
     seen.add(id);
     return { id, name, labels };
   });
-  await db
-    .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-    .bind(KEY, JSON.stringify(splits))
-    .run();
+  await setSetting(db, SPLITS_KEY, JSON.stringify(splits));
   return splits;
 }
 
@@ -99,27 +99,39 @@ export function splitWhere(splits: Split[], id: string): { sql: string; binds: s
  */
 export async function listSplitTabs(db: Db): Promise<SplitTab[]> {
   const splits = await getSplits(db);
-  if (!splits.length) return [];
+  return splits.length ? askOne(db, splitTabs(db, splits)) : [];
+}
+
+/** The tabs for these splits, of which there has to be at least one. */
+export function splitTabs(db: Db, splits: Split[]): Ask<SplitTab[]> {
   const tabs = [{ id: OTHER, name: "Inbox", labels: [] }, ...splits];
   // Every count in one pass over the inbox. CASE stops at the first split that matches, the same
   // rule as splitWhere, and binds each label once (D1 allows 100 values a query).
   const matches = splits.map((s) => anyLabel(s.labels));
   const tab = `CASE ${matches.map((m, i) => `WHEN ${m.sql} THEN ${i}`).join(" ")} ELSE -1 END`;
-  const { results } = await db
-    .prepare(`SELECT ${tab} AS tab, COUNT(*) AS n, SUM(unread) AS u FROM threads WHERE ${INBOX} GROUP BY 1`)
-    .bind(...matches.flatMap((m) => m.binds))
-    .all<{ tab: number; n: number; u: number }>();
-  const counts = new Map(results.map((r) => [Number(r.tab), r]));
-  return tabs.map((s, i) => {
-    const r = counts.get(i - 1); // the Inbox tab comes first and holds what no split matched
-    return { ...s, count: Number(r?.n ?? 0), unread: Number(r?.u ?? 0) };
-  });
+  return {
+    stmt: db
+      .prepare(`SELECT ${tab} AS tab, COUNT(*) AS n, SUM(unread) AS u FROM threads WHERE ${INBOX} GROUP BY 1`)
+      .bind(...matches.flatMap((m) => m.binds)),
+    read: (rows) => {
+      const counts = new Map(rows.map((r) => [Number(r.tab), r]));
+      return tabs.map((s, i) => {
+        const r = counts.get(i - 1); // the Inbox tab comes first and holds what no split matched
+        return { ...s, count: Number(r?.n ?? 0), unread: Number(r?.u ?? 0) };
+      });
+    },
+  };
+}
+
+/** The tabs without the labels Tern hides. */
+export function shownTabs(tabs: SplitTab[], labels: Label[]): SplitTab[] {
+  const hidden = new Set(labels.filter((l) => isHiddenLabel(l.name)).map((l) => l.id));
+  return tabs.map((t) => ({ ...t, labels: t.labels.filter((l) => !hidden.has(l)) }));
 }
 
 /** `listSplitTabs` for the apps: the same tabs and counts, without the labels Tern hides. */
 export async function listShownSplitTabs(db: Db): Promise<SplitTab[]> {
   // Side by side, so the labels don't add a wait.
   const [tabs, labels] = await Promise.all([listSplitTabs(db), listLabels(db)]);
-  const hidden = new Set(labels.filter((l) => isHiddenLabel(l.name)).map((l) => l.id));
-  return tabs.map((t) => ({ ...t, labels: t.labels.filter((l) => !hidden.has(l)) }));
+  return shownTabs(tabs, labels);
 }
