@@ -6,7 +6,6 @@ import SwiftUI
 /// The icons near your finger grow and push the others aside, as in the Mac's Dock.
 struct SectionBar: View {
     static let review = "tern:review"
-    private static let below: CGFloat = 24
 
     @Environment(AppModel.self) private var model
     /// The list on screen: a `MailPlace`'s id, or `review`.
@@ -23,6 +22,8 @@ struct SectionBar: View {
     @State private var finger: CGFloat = 0
     @State private var width: CGFloat = 0
     @State private var nameWidth: CGFloat = 0
+    /// The strip under the bar that holds the home indicator, on phones that have one.
+    @State private var home: CGFloat = 0
     @State private var touch = Touch()
     @GestureState private var touching = false
 
@@ -52,9 +53,16 @@ struct SectionBar: View {
 
     var body: some View {
         let items = items
-        let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil)
+        let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil, home: home)
         ZStack(alignment: .bottom) {
             Color.clear
+            // Clears the mail from behind the dots.
+            Capsule()
+                .fill(Color(.systemBackground))
+                .frame(width: row.size.width + 16, height: 22)
+                .blur(radius: 6)
+                .opacity(out ? 0 : 0.9)
+                .position(x: width / 2, y: Row.height - row.rise(0))
             Capsule()
                 .fill(.clear)
                 .glassEffect(out ? .regular : .identity, in: .capsule)
@@ -73,14 +81,14 @@ struct SectionBar: View {
         }
         .frame(height: Row.height)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .overlay(alignment: .bottom) {
-            // On past the bar towards the edge of the screen, where a thumb often lands. Not all the
-            // way: iOS takes a sideways slide there for switching apps.
+        .padding(.bottom, 8)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { home = $0 }
+        .overlay {
+            // On down to the edge of the screen, where a thumb often lands.
             Color.clear
-                .frame(height: Row.height + Self.below)
                 .contentShape(.rect)
                 .gesture(slide(items, row))
-                .offset(y: Self.below)
+                .ignoresSafeArea(.container, edges: .bottom)
         }
         .coordinateSpace(.named("bar"))
         .onChange(of: touching) { if !touching { lifted() } }
@@ -229,6 +237,7 @@ private struct Row {
     let width: CGFloat
     let out: Bool
     let finger: CGFloat?
+    let home: CGFloat
 
     /// From one icon to the next. All of them fit, however many there are.
     private var step: CGFloat { min(44, max(1, width - 16 - 2 * Self.push) / CGFloat(max(count, 1))) }
@@ -267,8 +276,9 @@ private struct Row {
         return resting + (1 - resting) * growth(i)
     }
 
-    /// How high its middle is above the bottom of the bar.
-    func rise(_ i: Int) -> CGFloat { out ? Self.height / 2 + 9 * growth(i) : 13 }
+    /// How high its middle is above the bottom of the bar. The dots go below it, just above the home
+    /// indicator, where the mail has faded out.
+    func rise(_ i: Int) -> CGFloat { out ? Self.height / 2 + 9 * growth(i) : 13 - min(max(home - 7, 0), 27) }
 }
 
 // ---------- turning the page ----------

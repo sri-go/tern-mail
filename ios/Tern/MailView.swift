@@ -99,10 +99,14 @@ struct MailView: View {
             }
             .safeAreaBar(edge: .bottom) {
                 Group {
-                    if picking.on { PickBar(picking: picking) } else { SectionBar(chosen: page) { open($0, skimming: $1) } }
+                    if picking.on {
+                        PickBar(picking: picking)
+                            .padding(.bottom, 8)
+                    } else {
+                        SectionBar(chosen: page) { open($0, skimming: $1) }
+                    }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 8)
             }
             .sheet(item: $compose) { writer in
                 ComposerView(writer: writer)
