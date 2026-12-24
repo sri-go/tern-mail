@@ -180,9 +180,11 @@ final class MacUI {
         // Runs up to the first request at once, so the title, list and email change together.
         Task.immediate {
             if id == "review" {
+                // The tabs above it are the inbox's.
+                await model.select(mailbox: "inbox")
                 await model.refreshAll(quietly: true)
             } else if id == AppModel.packagesPlace || id == AppModel.todayPlace {
-                // The tabs above the list are the inbox's.
+                // As in Review.
                 await model.select(mailbox: "inbox")
             } else if showsMail {
                 await model.select(mailbox: id)

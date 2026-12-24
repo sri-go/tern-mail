@@ -144,6 +144,9 @@ final class DraftWriter: Identifiable {
         fields = start
     }
 
+    /// The draft this composer started, rather than one it's carrying on with.
+    var newDraftId: Int? { resumed ? nil : draftId }
+
     var title: String {
         if forwardOf != nil { return "Forward" }
         if threadId != nil { return "Reply" }

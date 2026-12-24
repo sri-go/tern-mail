@@ -82,7 +82,7 @@ jobs:
           shoot settings-search "-startTab settings -settingsSearch dark -appearance dark"
           shoot popout "-startTab popout -snapshotWidth 1512"
           # After the forward, so its saved draft is there.
-          shoot review "-startTab review"
+          shoot review "-startTab review -sidebarShown YES"
           shoot scheduled "-startTab scheduled"
           shoot undo "-startTab undo"
           # Dark by its own setting, while the Mac is light.
