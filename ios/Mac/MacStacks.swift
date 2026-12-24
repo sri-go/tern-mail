@@ -74,6 +74,7 @@ extension MacUI {
     /// else the one thread.
     func targets(_ thread: ThreadSummary, model: AppModel) -> [ThreadSummary] {
         if picked.contains(thread.id) { return pickedThreads(model) }
+        if sidebar == AppModel.packagesPlace { return [thread] }
         return foldedStack(at: thread.id, in: visible(model)) ?? [thread]
     }
 

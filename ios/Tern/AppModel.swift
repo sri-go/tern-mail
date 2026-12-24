@@ -102,6 +102,8 @@ final class AppModel {
     /// The sorter's categories by the id of their label. One whose label hasn't been made yet isn't here.
     private(set) var categories: [String: SortCategory] = [:]
     var agentActions: [ActionRecord] = [] { didSet { homeVersion = nil } }
+    /// What's on its way to you, soonest first, then what just came.
+    var packages: [Package] = [] { didSet { homeVersion = nil } }
     let calendar = CalendarStore()
     var toast: Toast?
     /// The pointer or a finger is on the bar, so it waits: Undo mustn't slip away from under them.
@@ -213,6 +215,7 @@ final class AppModel {
         scheduled = []
         reopened = nil
         agentActions = []
+        packages = []
         labels = []
         contacts = []
         contactsLoaded = .distantPast
@@ -292,6 +295,8 @@ final class AppModel {
         accept(drafts: home.drafts)
         if scheduled != home.scheduled { withAnimation(Motion.move) { scheduled = home.scheduled } }
         if agentActions != home.agentActions { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = home.agentActions } }
+        let packages = home.packages ?? []
+        if self.packages != packages { withAnimation(self.packages.isEmpty ? nil : Motion.move) { self.packages = packages } }
         if labels != home.labels { labels = home.labels }
         if signature != home.signature { signature = home.signature }
         seenChange = home.changes
@@ -761,6 +766,7 @@ final class AppModel {
             guard let i = list.firstIndex(where: { $0.id == thread.id }) else { continue }
             if Self.belongs(thread, in: box) { lists[box]?[i] = thread } else { lists[box]?.remove(at: i) }
         }
+        for i in packages.indices where packages[i].thread.id == thread.id { packages[i].thread = thread }
         saveSoon()
     }
 

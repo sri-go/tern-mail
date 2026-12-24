@@ -205,7 +205,7 @@ struct API {
 
     /// Everything that shows before an email is opened, with the list of the mailbox that's open.
     func home(mailbox: String, unless version: String?) async throws -> Versioned<Home>? {
-        try await fetch("/api/home", query: [URLQueryItem(name: "mailbox", value: mailbox)], unless: version)
+        try await fetch("/api/home", query: [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "zone", value: TimeZone.current.identifier)], unless: version)
     }
 
     /// How much is in each section and tab.

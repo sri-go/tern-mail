@@ -5,9 +5,11 @@ import SwiftUI
 /// sheets that are open. The mail itself lives in AppModel, shared with the phone.
 @Observable
 final class MacUI {
-    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? "inbox"
-    /// Whether the window is on a list of mail, rather than on Review or the calendar.
-    var showsMail: Bool { sidebar != "review" && sidebar != "calendar" }
+    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (debugStartScreen() == "packages" ? AppModel.packagesPlace : "inbox")
+    /// Whether the window is on a list of mail, rather than on Review, the calendar or Packages.
+    var showsMail: Bool { sidebar != "review" && sidebar != "calendar" && sidebar != AppModel.packagesPlace }
+    /// The package chosen in the list. See MacPackages.swift.
+    var selectedPackage: String?
     var selectedThread: String? {
         didSet {
             if inlineReply?.threadId != selectedThread { closeReply() }
@@ -116,6 +118,7 @@ final class MacUI {
         if searching { return "Searching…" }
         if sidebar == "review" { return "Review" }
         if sidebar == "calendar" { return "Calendar" }
+        if sidebar == AppModel.packagesPlace { return "Packages" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
         return userLabels.first { "label:\($0.id)" == sidebar }?.name ?? "Mail"
@@ -127,7 +130,8 @@ final class MacUI {
     }
 
     func summary(_ id: String, model: AppModel) -> ThreadSummary? {
-        visible(model).first { $0.id == id }
+        if sidebar == AppModel.packagesPlace { return model.packages.first { $0.thread.id == id }?.thread }
+        return visible(model).first { $0.id == id }
     }
 
     /// The thread open on the right, for the toolbar.
@@ -147,11 +151,15 @@ final class MacUI {
         Task.immediate {
             if id == "review" {
                 await model.refreshAll(quietly: true)
+            } else if id == AppModel.packagesPlace {
+                // The tabs above the list are the inbox's.
+                await model.select(mailbox: "inbox")
             } else if showsMail {
                 await model.select(mailbox: id)
             }
         }
         if showsMail { selectedThread = model.threads.first?.id }
+        if id == AppModel.packagesPlace { selectedThread = model.packages.first?.thread.id }
     }
 
     /// Starts an event in the calendar, from wherever you are.
@@ -202,7 +210,7 @@ final class MacUI {
     /// Changes a thread, and if it's about to leave the list, selects the next one first.
     func act(_ action: ThreadAction, on t: ThreadSummary, model: AppModel) {
         let list = visible(model)
-        if searchResults != nil {
+        if searchResults != nil || sidebar == AppModel.packagesPlace {
             picked = []
         } else if !model.stays(AppModel.predicted(t, action), after: action, in: model.listMailbox) {
             picked.remove(t.id)

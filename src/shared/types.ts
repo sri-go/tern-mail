@@ -382,6 +382,30 @@ export interface Counts {
   splits: SplitTab[];
 }
 
+export type Carrier = "UPS" | "USPS" | "FedEx" | "OnTrac" | "DHL";
+export type PackageStatus = "shipped" | "out" | "delayed" | "delivered";
+
+/** Something on its way, or just delivered, as the latest email about it said. */
+export interface Package {
+  id: string;
+  store: string;
+  carrier: Carrier | null;
+  tracking: string | null;
+  order: string | null;
+  status: PackageStatus;
+  /** The day it's expected, as YYYY-MM-DD in the time zone the app asked with. */
+  due: string | null;
+  /** The part of that day, such as "4:30 PM – 8:30 PM". */
+  hours: string | null;
+  deliveredOn: string | null;
+  /** Where the building's front desk put it. */
+  place: string | null;
+  /** The carrier's tracking page. Null when no email gave a number Tern knows a page for. */
+  url: string | null;
+  /** The email that said so last. */
+  thread: ThreadSummary;
+}
+
 /** Everything the apps show before an email is opened. */
 export interface Home extends Counts {
   account: AccountStatus;
@@ -392,6 +416,7 @@ export interface Home extends Counts {
   agentActions: ActionRecord[];
   labels: Label[];
   signature: RichText;
+  packages: Package[];
 }
 
 /** The mail an app keeps on its device. */

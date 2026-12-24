@@ -1,5 +1,6 @@
 import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, Split, ThreadSummary } from "../shared/types";
 import { parseAddressList, type ParsedMessage } from "./mime";
+import { type Notice, noticesIn } from "./packages";
 import { queryWhere } from "./query";
 import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./categories";
@@ -41,7 +42,7 @@ export async function ask<A extends Ask<unknown>[]>(db: Db, ...asks: A): Promise
 /** The one answer to one question. */
 export const askOne = async <T>(db: Db, a: Ask<T>): Promise<T> => (await ask(db, a))[0];
 
-const json = <T>(v: unknown, fallback: T): T => {
+export const json = <T>(v: unknown, fallback: T): T => {
   try {
     return typeof v === "string" ? (JSON.parse(v) as T) : fallback;
   } catch {
@@ -142,7 +143,7 @@ export function rowToDraft(r: Row, attachments: DraftAttachment[] = []): Draft {
 
 // ---------- threads ----------
 
-const MAILBOX_WHERE: Record<BaseMailbox, string> = {
+export const MAILBOX_WHERE: Record<BaseMailbox, string> = {
   inbox: "in_inbox = 1",
   starred: "starred = 1",
   snoozed: "snoozed_until IS NOT NULL",
@@ -343,9 +344,22 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
           m.bcc,
         ),
     ),
+    // Deleting the messages above took their old notices along.
+    ...sorted.flatMap((m) => packageNotices(db, m, noticesIn(m))),
   ];
   await db.batch(stmts);
 }
+
+/** Stores what an email said about packages (see packages.ts). */
+export const packageNotices = (db: Db, m: Pick<ParsedMessage, "id" | "threadId" | "date">, notices: Notice[]): Stmt[] =>
+  notices.map((n, seq) =>
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO package_notices (message_id, seq, thread_id, date, status, store, carrier, tracking, order_number, due, hours, place)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(m.id, seq, m.threadId, m.date, n.status, n.store, n.carrier, n.tracking, n.order, n.due, n.hours, n.place),
+  );
 
 /**
  * Applies a label change to a thread and answers with its new row. It changes the labels that are

@@ -181,6 +181,8 @@ nonisolated struct Home: Decodable {
     let agentActions: [ActionRecord]
     let labels: [MailLabel]
     let signature: RichText
+    /// Nil from a server from before it.
+    let packages: [Package]?
 }
 
 /// The mail to keep on this device.

@@ -30,6 +30,8 @@ import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
 import { REPLY_TRIAL_KEY, runReplyTrial, runTrial, TRIAL_KEY } from "./trial";
 import type { SyncResult } from "./sync";
+import { PACKAGES_READ_KEY, READ_ALL, readOlderPackages } from "./package-list";
+import { zoneOf } from "./packages";
 import { ATTACHMENTS_FILLED_KEY, fillAttachments, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
 
 type App = AppEnv;
@@ -95,7 +97,7 @@ app.use("/api/*", async (c, next) => {
 app.get("/api/me", async (c) => c.json(await accountStatus(c.env, db(c.env), c.get("email"))));
 
 app.get("/api/home", async (c) => {
-  const answer = await home(c.env, db(c.env), c.get("email"), (c.req.query("mailbox") as Mailbox) || undefined);
+  const answer = await home(c.env, db(c.env), c.get("email"), (c.req.query("mailbox") as Mailbox) || undefined, zoneOf(c.req.query("zone")));
   answer.drafts = answer.drafts.map((d) => forApp(c, d));
   answer.scheduled = answer.scheduled.map((d) => forApp(c, d));
   answer.signature = forApp(c, answer.signature);
@@ -493,7 +495,7 @@ async function lookAhead(d: Db, now = Date.now()) {
         .bind(now),
       read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes) }),
     },
-    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY),
+    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY),
   );
   return { ...due, settings };
 }
@@ -553,6 +555,7 @@ export default {
         if (settings[TRIAL_KEY]) await runTrial(env, d);
         if (settings[REPLY_TRIAL_KEY]) await runReplyTrial(env, d);
         if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
+        if (settings[PACKAGES_READ_KEY] !== READ_ALL) await readOlderPackages(d);
         if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) {
           await fillAttachments(d, new GmailClient(env, d), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
         }

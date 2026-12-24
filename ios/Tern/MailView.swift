@@ -6,7 +6,8 @@ import SwiftUI
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
-    @State private var reviewing = false
+    /// The page that isn't mail, when one is open: Review or Packages.
+    @State private var aside: String?
     @State private var searching = false
     @State private var pull = SearchPull()
     @State private var showSettings = false
@@ -17,15 +18,18 @@ struct MailView: View {
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The page on screen: a place in the mail, or Review.
-    private var page: String { reviewing ? SectionBar.review : model.place }
+    /// The page on screen: a place in the mail, Review or Packages.
+    private var page: String { aside ?? model.place }
+    private var title: String { aside == nil ? model.mailboxTitle : aside == SectionBar.review ? "Review" : "Packages" }
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
                 Group {
-                    if reviewing {
+                    if aside == SectionBar.review {
                         ReviewView()
+                    } else if aside != nil {
+                        PackagesView { path = [$0] }
                     } else {
                         ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking)
                     }
@@ -41,7 +45,7 @@ struct MailView: View {
             }
             .animation(Motion.page, value: page)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .navigationTitle(picking.on ? picking.title : reviewing ? "Review" : model.mailboxTitle)
+            .navigationTitle(picking.on ? picking.title : title)
             .toolbarTitleMenu {
                 if picking.on {
                     // Nothing: another list would let go of what's selected.
@@ -76,7 +80,7 @@ struct MailView: View {
                         }
                         .accessibilityLabel("Calendar")
                     }
-                    if !reviewing {
+                    if aside == nil {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
                                 picking.start()
@@ -151,7 +155,8 @@ struct MailView: View {
         }
         .task {
             switch debugStartScreen() {
-            case "review": reviewing = true
+            case "review": aside = SectionBar.review
+            case "packages": aside = AppModel.packagesPlace
             case "settings": showSettings = true
             case "search": searching = true
             case "compose": debugCompose(model) { compose = $0 }
@@ -178,9 +183,9 @@ struct MailView: View {
     private func open(_ id: String, skimming: Bool) {
         guard id != page else { return }
         turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review])
-        reviewing = id == SectionBar.review
+        aside = id == SectionBar.review || id == AppModel.packagesPlace ? id : nil
         // At once, so the page and its mail change together.
-        if !reviewing { Task.immediate { await model.open(place: id, skimming: skimming) } }
+        if aside == nil { Task.immediate { await model.open(place: id, skimming: skimming) } }
     }
 
     private func placeButtons(_ places: [MailPlace]) -> some View {

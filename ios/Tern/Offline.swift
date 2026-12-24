@@ -105,6 +105,7 @@ extension AppModel {
         scheduled = saved.scheduled
         agentActions = saved.agentActions
         signature = saved.signature
+        packages = saved.packages ?? []
         threads = shown(lists[listMailbox] ?? [], in: listMailbox)
         // Another build may know of more than the one that saved this, so it asks for everything once.
         guard saved.build == OfflineStore.build else { return }
@@ -120,7 +121,7 @@ extension AppModel {
             guard !Task.isCancelled, signedIn else { return }
             await OfflineStore.shared.save(SavedMail(
                 server: serverURL, account: account, sections: sections, splits: splits, labels: labels, lists: SavedLists(rows: lists), drafts: drafts,
-                scheduled: scheduled, agentActions: agentActions, signature: signature, build: OfflineStore.build, version: homeVersion, recentVersion: recentVersion
+                scheduled: scheduled, agentActions: agentActions, signature: signature, packages: packages, build: OfflineStore.build, version: homeVersion, recentVersion: recentVersion
             ))
         }
     }

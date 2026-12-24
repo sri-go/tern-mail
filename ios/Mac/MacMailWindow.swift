@@ -23,6 +23,15 @@ struct MacMailWindow: View {
                 } else if ui.sidebar == "calendar" {
                     MacCalendarSide()
                         .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
+                } else if ui.sidebar == AppModel.packagesPlace {
+                    MacPackageList()
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            VStack(spacing: 0) {
+                                OfflineNote().background(.background)
+                                SplitTabBar()
+                                MacWritingRow()
+                            }
+                        }
                 } else {
                     MacThreadList(threads: ui.visible(model))
                         .safeAreaInset(edge: .top, spacing: 0) {
@@ -261,6 +270,12 @@ struct MacSidebar: View {
             }
             Label("Calendar", systemImage: "calendar")
                 .tag("calendar")
+            // Only while there are any, or while you're there. ⌘K always goes to it.
+            if ui.sidebar == AppModel.packagesPlace || !model.packages.isEmpty {
+                Label("Packages", systemImage: "shippingbox")
+                    .badge(model.comingPackages.count)
+                    .tag(AppModel.packagesPlace)
+            }
 
             Section("Mail") {
                 ForEach(MacUI.mailboxes, id: \.id) { box in

@@ -193,6 +193,43 @@ const threads: DemoThread[] = [
       },
     ],
   },
+  // Shipping mail that has left the inbox, as most of it soon does. The tracking numbers are made up.
+  {
+    id: "demo-package-out",
+    subject: "Your package is out for delivery",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Fernway Outfitters", email: "shipping@fernway.example" },
+        ago: 5 * H,
+        body: "Order #FW-20418 is out for delivery.\n\nUPS tracking number: 1Z00000W0300004182\n\nEstimated delivery: today between 2:15 PM - 6:15 PM",
+      },
+    ],
+  },
+  {
+    id: "demo-package-tomorrow",
+    subject: "Your order is on the way",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Paper & Pine", email: "hello@paperandpine.example" },
+        ago: 9 * H,
+        body: "Order number: 700318\n\nShipped via FedEx\nYour tracking number is 000000417730\n\nArriving tomorrow",
+      },
+    ],
+  },
+  {
+    id: "demo-package-delivered",
+    subject: "Your order has been delivered",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Little Harbor Toys", email: "orders@littleharbor.example" },
+        ago: 29 * H,
+        body: "Order #LH-3307 has been delivered.\n\nUSPS tracking number: 9400 1000 0000 0000 0071 26",
+      },
+    ],
+  },
   {
     id: "demo-school",
     subject: "Winter concert on Friday",
