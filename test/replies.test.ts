@@ -9,7 +9,7 @@ import * as mailbox from "../src/worker/mailbox";
 import type { ParsedMessage } from "../src/worker/mime";
 import { DemoProvider } from "../src/worker/provider";
 import type { ReplyRequest, ReplyWriter, WrittenReply } from "../src/worker/replies";
-import { draftAhead, ownWords, parseReply, pickExamples, repliesStatus, replyWriterFor, settleReplies, updateRepliesSettings, usuallyAnswers, withoutHistory, writeReply } from "../src/worker/replies";
+import { draftAhead, mostlyBlank, ownWords, parseReply, pickExamples, repliesStatus, replyWriterFor, settleReplies, updateRepliesSettings, usuallyAnswers, withoutHistory, writeReply } from "../src/worker/replies";
 import { setSignature } from "../src/worker/signature";
 import { updateSorterSettings } from "../src/worker/sorter";
 import { signedInApp } from "./api";
@@ -111,6 +111,14 @@ describe("drafting ahead", () => {
     await run(w);
     expect(w.seen).toHaveLength(1);
     expect(await drafts()).toEqual([]);
+  });
+
+  it("leaves out a reply that's more blanks than words", async () => {
+    await wroteTo(DAN);
+    await store([message("m1", "t1", 1)]);
+    await run(new Fake(() => ({ needed: true, reason: "", reply: "hey! [feedback on the slides, especially section 3]" })));
+    expect(await drafts()).toEqual([]);
+    expect(mostlyBlank("hey! i [can / can't] do Thursday")).toBe(false);
   });
 
   it("doesn't draft where a draft is already waiting", async () => {

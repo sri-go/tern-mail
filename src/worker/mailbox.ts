@@ -629,7 +629,7 @@ function requireUploaded(draft: Draft) {
 }
 
 /** Blanks in a text, such as [day]. */
-const blanksIn = (text: string) => text.match(/\[[^[\]\n]{1,80}\]/g) ?? [];
+export const blanksIn = (text: string) => text.match(/\[[^[\]\n]{1,80}\]/g) ?? [];
 
 /** A reply Tern wrote can have blanks for what only the person knows. It mustn't go out with one still in it. */
 async function requireFilledIn(db: Db, draft: Draft) {
