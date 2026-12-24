@@ -69,6 +69,7 @@ jobs:
           }
           shoot inbox ""
           shoot invoice "-startTab invoice"
+          shoot cleanup "-startTab cleanup"
           shoot forward "-startTab forward"
           shoot compose "-startTab compose -formatBarShown YES"
           shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
@@ -95,6 +96,8 @@ jobs:
           shoot second-account "-secondAccount open -snapshotWidth 1512"
           shoot second-compose "-secondAccount open -startTab compose"
           shoot settings-accounts "-secondAccount open -startTab settings -settingsPage account"
+          # Every sender it can leave, left.
+          shoot cleaned "-startTab cleaned"
           # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
           source .github/demo-token.sh
           setting() {

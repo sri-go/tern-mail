@@ -110,6 +110,21 @@ final class AppModel {
     var agentActions: [ActionRecord] = [] { didSet { homeVersion = nil } }
     /// What's on its way to you, soonest first, then what just came.
     var packages: [Package] = [] { didSet { homeVersion = nil } }
+    /// How many senders there are to clean up after. Nil from a server that can't tell. See Cleanup.swift.
+    var cleanupCount: Int? {
+        didSet {
+            homeVersion = nil
+            if let cleanupCount, cleanupCount < cleanupClosed { cleanupClosed = cleanupCount }
+        }
+    }
+    /// How many there were when the line above the inbox was closed. It comes back when there are more.
+    var cleanupClosed = 0 { didSet { UserDefaults.standard.set(cleanupClosed, forKey: "cleanupClosed:\(accountId)") } }
+    /// Who they are, once Clean Up has been opened.
+    var cleanup: Cleanup?
+    /// Why they couldn't be loaded.
+    var cleanupProblem: String?
+    /// What each decision made here changed, for its Undo.
+    @ObservationIgnored var cleanupUndo: [String: [Int]] = [:]
     let calendar: CalendarStore
     var toast: Toast?
     /// The pointer or a finger is on the bar, so it waits: Undo mustn't slip away from under them.
@@ -138,6 +153,7 @@ final class AppModel {
         self.accounts = accounts
         store = OfflineStore.of(accountId)
         calendar = CalendarStore(account: accountId)
+        cleanupClosed = UserDefaults.standard.integer(forKey: "cleanupClosed:\(accountId)")
         restore()
     }
 
@@ -211,6 +227,10 @@ final class AppModel {
         reopened = nil
         agentActions = []
         packages = []
+        cleanupCount = nil
+        cleanup = nil
+        cleanupProblem = nil
+        cleanupUndo = [:]
         labels = []
         contacts = []
         contactsLoaded = .distantPast
@@ -299,6 +319,7 @@ final class AppModel {
         if agentActions != home.agentActions { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = home.agentActions } }
         let packages = home.packages ?? []
         if self.packages != packages { withAnimation(self.packages.isEmpty ? nil : Motion.move) { self.packages = packages } }
+        if cleanupCount != home.cleanup { withAnimation(cleanupCount == nil ? nil : Motion.move) { cleanupCount = home.cleanup } }
         if labels != home.labels { labels = home.labels }
         if signature != home.signature { signature = home.signature }
         seenChange = home.changes

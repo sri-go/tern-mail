@@ -79,6 +79,8 @@ final class MacUI {
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
+    /// Whether Clean Up is open, in a sheet.
+    var cleaning = false
     var snoozing: ThreadSummary?
     /// The email whose category is being chosen, in a sheet like Snooze's.
     var filing: ThreadSummary?
@@ -157,6 +159,7 @@ final class MacUI {
     }
 
     func choose(_ id: String, model: AppModel) {
+        if id == AppModel.cleanupPlace { return cleaning = true }
         // Another list of mail can show beside what you're writing. Review and the calendar need the pane.
         if id == "review" || id == "calendar" { leaveWriting() }
         guard id != sidebar || searchResults != nil || searching else { return }

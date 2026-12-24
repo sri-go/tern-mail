@@ -69,6 +69,18 @@ struct SettingsView: View {
                     }
                 }
 
+                if let count = model.cleanupCount {
+                    Section {
+                        NavigationLink {
+                            CleanupView()
+                        } label: {
+                            LabeledContent("Clean up", value: count == 0 ? "" : count == 1 ? "1 sender" : "\(count) senders")
+                        }
+                    } footer: {
+                        Text("Unsubscribe from mail you never open, or have it skip your inbox.")
+                    }
+                }
+
                 if let replies = model.replies {
                     Section {
                         Toggle(isOn: Binding(

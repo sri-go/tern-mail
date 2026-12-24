@@ -9,6 +9,7 @@ import { GmailClient } from "./gmail";
 import type { OutgoingMail, ParsedMessage } from "./mime";
 import { buildMessage, buildRawMessage, bytesToBase64, parseAddress } from "./mime";
 import { refreshThread } from "./sync";
+import { askToStop } from "./unsubscribe";
 
 /** Where mailbox changes go after they are applied locally: Gmail, or nowhere in demo mode. */
 export interface MailProvider {
@@ -25,6 +26,8 @@ export interface MailProvider {
   /** Adds an event to one of the person's calendars. Asked twice, it's still there once. */
   addEvent(event: NewEvent): Promise<CalendarEvent>;
   removeEvent(eventId: string): Promise<void>;
+  /** Asks a sender to take the person off their list. False when they didn't say yes. */
+  unsubscribe(url: string): Promise<boolean>;
 }
 
 export function providerFor(env: Env, db: Db): MailProvider {
@@ -77,6 +80,10 @@ export class GmailProvider implements MailProvider {
   removeEvent(eventId: string) {
     return deleteEvent(this.gmail, eventId);
   }
+
+  unsubscribe(url: string) {
+    return askToStop(url);
+  }
 }
 
 export class DemoProvider implements MailProvider {
@@ -111,6 +118,11 @@ export class DemoProvider implements MailProvider {
 
   removeEvent(eventId: string) {
     return demoRemove(this.db, eventId);
+  }
+
+  async unsubscribe() {
+    // Nobody is asked: the demo's senders are made up.
+    return true;
   }
 
   async send(mail: OutgoingMail, threadId: string | null) {

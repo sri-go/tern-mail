@@ -1,7 +1,7 @@
 import type { AccountRow, Db } from "./db";
 import { getAccount } from "./db";
 import type { Env } from "./env";
-import type { GmailMessage } from "./mime";
+import type { GmailHeader, GmailMessage } from "./mime";
 import { findPart } from "./mime";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -167,6 +167,14 @@ export class GmailClient {
   /** `minimal` leaves out the emails themselves: each comes with its id and its labels. */
   getThread(id: string, format: "full" | "minimal" = "full") {
     return this.request<GmailThread>(`/threads/${encodeURIComponent(id)}?format=${format}`);
+  }
+
+  /** The headers of an email that say whether it's from a list, and how to leave it. */
+  async listHeaders(messageId: string): Promise<GmailHeader[]> {
+    const params = new URLSearchParams({ format: "metadata" });
+    for (const name of ["List-Unsubscribe", "List-Unsubscribe-Post", "List-Post", "Authentication-Results"]) params.append("metadataHeaders", name);
+    const message = await this.request<GmailMessage>(`/messages/${encodeURIComponent(messageId)}?${params}`);
+    return message.payload?.headers ?? [];
   }
 
   listHistory(startHistoryId: string, pageToken?: string) {

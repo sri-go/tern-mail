@@ -41,6 +41,11 @@ struct MacMailWindow: View {
                                 OfflineNote().background(.background)
                                 if ui.searchResults == nil { SplitTabBar() }
                                 MacWritingRow()
+                                if model.offersCleanup, ui.searchResults == nil, ui.sidebar == "inbox", model.splits.isEmpty || model.activeSplit == "other" {
+                                    CleanupHint { ui.cleaning = true }
+                                        .background(.background)
+                                        .overlay(alignment: .bottom) { Divider() }
+                                }
                             }
                         }
                 }
@@ -100,6 +105,7 @@ struct MacMailWindow: View {
                 ui.act({ _ in model.filing(under: category) }, on: threads, model: model)
             }
         }
+        .sheet(isPresented: $ui.cleaning) { MacCleanupSheet() }
         .background { MacPaneKeys() }
         .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay {
@@ -164,6 +170,23 @@ private struct MacSearchSuggestions: View {
             }
             .searchCompletion(suggestion.text)
         }
+    }
+}
+
+/// The senders you never open, from the sidebar, ⌘K, Settings or the line above the inbox.
+struct MacCleanupSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CleanupView()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
+        .frame(width: 560, height: 540)
     }
 }
 
@@ -297,6 +320,13 @@ struct MacSidebar: View {
                 Label("Packages", systemImage: "shippingbox")
                     .badge(model.comingPackages.count)
                     .tag(AppModel.packagesPlace)
+            }
+
+            // As with Packages.
+            if let count = model.cleanupCount, count > 0 {
+                Label("Clean Up", systemImage: "archivebox")
+                    .badge(count)
+                    .tag(AppModel.cleanupPlace)
             }
 
             Section("Mail") {

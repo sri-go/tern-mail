@@ -1,5 +1,6 @@
 import type { Account, AccountStatus, Changes, Counts, Home, Label, Mailbox, RecentMail, Section, Split, SplitTab, ThreadSummary } from "../shared/types";
 import { MCP_TOKEN_KEY } from "./auth";
+import { suggestionCount } from "./cleanup";
 import type { AccountRow, Ask, Db } from "./db";
 import { accountRow, allLabels, ask, askOne, isHiddenLabel, ours, sectionsFrom, settingKey, settingsFor, threadsIn } from "./db";
 import type { Env } from "./env";
@@ -90,7 +91,7 @@ export async function counts(db: Db): Promise<Counts> {
 /** Everything on screen: the tabs with their lists, the sections, drafts and what agents did. `open` is the mailbox being looked at, whose list comes too. `zone` says which day it is for whoever asks. */
 export async function home(env: Env, db: Db, open: Mailbox = "inbox", zone = "UTC"): Promise<Home> {
   // The first trip is for what the second one's questions depend on, along with everything that depends on nothing.
-  const [changes, settings, labels, account, pending, drafts, draftFiles, scheduled, scheduledFiles, agentActions, notices, mail] = await ask(
+  const [changes, settings, labels, account, pending, drafts, draftFiles, scheduled, scheduledFiles, agentActions, notices, mail, cleanup] = await ask(
     db,
     // First, so a change made while the rest is read is noticed the next time an app asks.
     changesNow(db),
@@ -103,6 +104,7 @@ export async function home(env: Env, db: Db, open: Mailbox = "inbox", zone = "UT
     actionsToReview(db),
     noticesSince(db),
     packageThreads(db),
+    suggestionCount(db),
   );
   const splits = parseSplits(settings[SPLITS_KEY]);
   // With splits the inbox shows as its tabs, and every email in it is in one of them.
@@ -125,6 +127,7 @@ export async function home(env: Env, db: Db, open: Mailbox = "inbox", zone = "UT
     labels: labels.filter((l) => !isHiddenLabel(l.name)),
     signature: parseSignature(settings[SIGNATURE_KEY]),
     packages: packagesFrom(notices, mail, zone),
+    cleanup,
   };
 }
 

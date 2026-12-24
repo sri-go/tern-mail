@@ -1,8 +1,10 @@
 import type { Attachment, CalendarEvent, CalendarGuest, CalendarResponse, NewEvent, OwnCalendar } from "../shared/types";
 import type { Db } from "./db";
 import { accountNamed } from "./accounts";
+import { countSenders } from "./cleanup";
 import { FIRST_ACCOUNT, forAccount, getAccount, getSetting, setSetting, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
+import type { Unsubscribe } from "./unsubscribe";
 import { base64ToBytes } from "./mime";
 
 // A made-up inbox, so Tern can be tried without a Google account. Every name and address is fictional.
@@ -19,6 +21,7 @@ interface DemoMsg {
   html?: string;
   labels?: string[];
   attachments?: Attachment[];
+  unsubscribe?: Unsubscribe;
 }
 
 interface DemoThread {
@@ -78,6 +81,16 @@ const saleHtml = `<html><body style="margin:0;background-color:#f4efe4">
 <tr><td align="center" style="font-size:16px">Our winter sale ends Sunday at midnight.<br>Use code <b>WINTER30</b> at checkout.</td></tr>
 <tr><td><img src="cid:dot@threadpine.example" width="600" height="24" alt="" style="display:block"></td></tr>
 </table></td></tr></table></body></html>`;
+
+/** A list's emails, two days apart, archived without being opened, or all but `opened` of them. */
+function unopened(id: string, from: { name: string; email: string }, subjects: string[], { oneClick = true, opened = 0 } = {}): DemoThread[] {
+  return subjects.map((subject, i) => ({
+    id: `demo-${id}-${i}`,
+    subject,
+    labels: i < subjects.length - opened ? ["UNREAD", "CATEGORY_PROMOTIONS"] : ["CATEGORY_PROMOTIONS"],
+    messages: [{ from, ago: (80 + i * 48) * H, body: `${subject}. Open this email to see more.`, unsubscribe: { url: `https://${from.email.split("@")[1]}/unsubscribe`, oneClick } }],
+  }));
+}
 
 const threads: DemoThread[] = [
   {
@@ -306,6 +319,11 @@ const threads: DemoThread[] = [
       },
     ],
   },
+  // Mail nobody opens, for Clean Up to find.
+  ...unopened("spoon", { name: "Gilded Spoon", email: "hello@gildedspoon.example" }, ["Dinner is on us tonight", "Your $60 is about to expire", "New: 15-minute ramen", "We miss you! Here's $80", "Last call for free dessert"]),
+  ...unopened("dunes", { name: "Dune & Harbor", email: "offers@duneandharbor.example" }, ["Swim week starts now", "Extra 20% off sale", "The linen edit", "Free shipping ends tonight"]),
+  ...unopened("miles", { name: "Northwind Rewards", email: "rewards@northwind-rewards.example" }, ["You have 412 points", "Double points Friday", "A gift for members"], { oneClick: false }),
+  ...unopened("ledger", { name: "The Morning Ledger", email: "brief@morningledger.example" }, ["Markets wobble before the holiday", "Five charts to end the year", "What the Fed said", "The week ahead", "Why eggs cost less"], { opened: 1 }),
   {
     id: "demo-old",
     subject: "Photos from the hike",
@@ -406,6 +424,7 @@ async function seedMail(db: Db, threads: DemoThread[], me: typeof ME) {
       bodyHtml: m.html ?? "",
       messageIdHeader: `<${t.id}-${i}@demo.tern>`,
       attachments: m.attachments ?? [],
+      unsubscribe: m.unsubscribe ?? null,
       referencesHeader: i > 0 ? `<${t.id}-${i - 1}@demo.tern>` : "",
     }));
     // The thread's labels go on its newest message so the thread reads correctly.
@@ -413,6 +432,7 @@ async function seedMail(db: Db, threads: DemoThread[], me: typeof ME) {
     last.labelIds = [...new Set([...last.labelIds, ...t.labels])];
     await upsertThread(db, t.id, parsed, null);
   }
+  await countSenders(db, null, 100);
 }
 
 // ---------- the made-up calendar ----------
