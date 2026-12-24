@@ -24,7 +24,7 @@ final class Tap: XCTestCase {
         finger(0.0, 0.5, 0.25, 0.5, speed: 150, hold: 0.4); state("t06-let-go-early")
         app.buttons["Menu"].tap(); sleep(1)
         // Off a row, so letting go on it mustn't choose it.
-        let row = app.buttons["Starred"].firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Starred'")).firstMatch
         row.press(forDuration: 0.01, thenDragTo: app.buttons["Settings"], withVelocity: 600, thenHoldForDuration: 0.02); state("t07-up-and-down")
         if !menuOut { app.buttons["Menu"].tap(); sleep(1) }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap(); state("t08-tapped-beside")

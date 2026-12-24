@@ -77,10 +77,7 @@ jobs:
               -H 'content-type: application/json' -d "{\"splits\":$1}"
           }
           splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
-          shoot splits ""
-          shoot menu "-startTab menu"
           splits '[]'
-          shoot menu-plain "-startTab menu"
           xcrun simctl ui "$UDID" appearance dark
           shoot menu-dark "-startTab menu"
           xcrun simctl ui "$UDID" appearance light
@@ -100,7 +97,7 @@ jobs:
           LOOP=$!
           xcodebuild $T test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" | tee /tmp/tap.log || true
           grep -q 'TAP t01' /tmp/tap.log || xcodebuild $T test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
-          kill $LOOP || true
+          touch /tmp/req/film-end; sleep 3; kill $LOOP || true
           cp /tmp/taps/*.png shots/ || true
           for v in menu boxes; do
             avconvert -s /tmp/film-$v.mov -o /tmp/$v.m4v -p Preset640x480 --replace >/dev/null || true
