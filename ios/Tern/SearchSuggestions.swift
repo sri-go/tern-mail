@@ -75,8 +75,8 @@ extension SearchSuggestion {
         if let colon = typed.firstIndex(of: ":") {
             let name = String(typed[...colon]), value = String(typed[typed.index(after: colon)...])
             if let found = values(of: name, matching: value, people: people, labels: labels) {
-                return found.prefix(limit).filter { $0.detail != typed }.map {
-                    SearchSuggestion(title: $0.title, detail: $0.detail, icon: $0.icon, text: start + $0.text + " ")
+                return found.filter { $0.text != typed }.prefix(limit).map {
+                    SearchSuggestion(title: $0.title, detail: $0.text, icon: $0.icon, text: start + $0.text + " ")
                 }
             }
         }
