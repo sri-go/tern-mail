@@ -104,9 +104,13 @@ jobs:
           setting replies '{"ahead":true}'
           shoot draft "-startTab draft"
           # Packages is a tab beside the split that holds your orders.
-          curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' \
-            -d '{"splits":[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]}'
+          splits() {
+            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
+              -H 'content-type: application/json' -d "{\"splits\":$1}"
+          }
+          splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages -snapshotWidth 1512"
+          splits '[]'
           # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
           offline() {
             "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
@@ -125,7 +129,6 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
           # Only the first account is on screen now, but what waits in the second has to go out as well.
           offline back-online "-openAccount 1"
-          node .github/check-offline.mjs "$TOKEN" accounts
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
           ls -la shots
@@ -133,6 +136,9 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
+          # Last, so a failure still has its screenshots.
+          find ~/Library/Application\ Support ~/Library/Containers -maxdepth 6 \( -name 'waiting*' -o -name accounts.json -o -name lists.json \) -exec ls -la {} + 2>/dev/null || true
+          node .github/check-offline.mjs "$TOKEN" accounts
       - name: Finish the app to download
         run: |
           while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
