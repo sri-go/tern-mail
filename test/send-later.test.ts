@@ -246,7 +246,7 @@ describe("the send API", () => {
 
     await call(`/api/drafts/${draft.id}/send`, { body: { at: START + HOUR } });
     vi.setSystemTime(START + HOUR + MIN);
-    await syncAndSort(env as never);
+    await syncAndSort(env as never, env.DB as Db);
     const { messages } = await call<ThreadDetail>("/api/threads/demo-dinner");
     expect(messages.at(-1)).toMatchObject({ bodyText: "See you there.", readStatus: { opens: 0 } });
     expect((await call<ActionRecord[]>("/api/actions"))[0]!.kind).toBe("send");

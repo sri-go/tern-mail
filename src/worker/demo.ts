@@ -1,6 +1,7 @@
 import type { Attachment, CalendarEvent, CalendarGuest, CalendarResponse, NewEvent, OwnCalendar } from "../shared/types";
 import type { Db } from "./db";
-import { getAccount, getSetting, setSetting, upsertLabel, upsertThread } from "./db";
+import { accountNamed } from "./accounts";
+import { FIRST_ACCOUNT, forAccount, getAccount, getSetting, setSetting, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
 import { base64ToBytes } from "./mime";
 
@@ -319,12 +320,67 @@ const threads: DemoThread[] = [
   },
 ];
 
+const ME_AT_HOME = { name: "You", email: "you.at.home@example.net" };
+
+const threadsAtHome: DemoThread[] = [
+  {
+    id: "home-allotment",
+    subject: "Garden plot 14 is yours",
+    labels: ["INBOX", "UNREAD"],
+    messages: [
+      {
+        from: { name: "Rosa Lind", email: "rosa@mossgarden.example" },
+        ago: 2 * H,
+        body: "Good news: plot 14 came free, and you're next on the list.\n\nCould you let me know by Sunday if you'd still like it? The key costs $20, and the water is on from March.\n\nRosa",
+      },
+    ],
+  },
+  {
+    id: "home-choir",
+    subject: "Choir practice moves to Tuesdays",
+    labels: ["INBOX", "UNREAD"],
+    messages: [
+      {
+        from: { name: "Tom Becker", email: "tom@millstreetchoir.example" },
+        ago: 9 * H,
+        body: "From January we'll sing on Tuesdays at 7 PM instead of Wednesdays. Same hall, same biscuits.\n\nTom",
+      },
+    ],
+  },
+  {
+    id: "home-bike",
+    subject: "Your bike is ready",
+    labels: ["INBOX"],
+    messages: [
+      {
+        from: { name: "Spoke & Chain", email: "workshop@spokeandchain.example" },
+        ago: 27 * H,
+        body: "Your bike is ready to pick up. We fitted new brake pads and trued the back wheel.\n\nWe're open until 6 PM.",
+      },
+    ],
+  },
+];
+
 export async function seedDemo(db: Db) {
   if (await getAccount(db)) return;
   await db
-    .prepare("INSERT INTO account (id, email, refresh_token, history_id, last_sync_at) VALUES (1, ?, NULL, 'demo', ?)")
-    .bind(ME.email, Date.now())
+    .prepare("INSERT INTO account (id, email, refresh_token, history_id, last_sync_at) VALUES (?, ?, NULL, 'demo', ?)")
+    .bind(FIRST_ACCOUNT, ME.email, Date.now())
     .run();
+  await seedMail(db, threads, ME);
+}
+
+/** The second made-up account, for trying to add one. Returns its id. */
+export async function seedSecondDemo(db: Db): Promise<number> {
+  const there = await accountNamed(db, ME_AT_HOME.email);
+  if (there !== null) return there;
+  const { meta } = await db.prepare("INSERT INTO account (email, refresh_token, history_id, last_sync_at) VALUES (?, NULL, 'demo', ?)").bind(ME_AT_HOME.email, Date.now()).run();
+  const id = Number(meta.last_row_id);
+  await seedMail(forAccount(db, id), threadsAtHome, ME_AT_HOME);
+  return id;
+}
+
+async function seedMail(db: Db, threads: DemoThread[], me: typeof ME) {
   const system = ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "TRASH", "SPAM", "CATEGORY_PROMOTIONS"];
   for (const id of system) await upsertLabel(db, { id, name: id, type: "system" });
   await upsertLabel(db, { id: "Label_travel", name: "Travel", type: "user" });
@@ -339,7 +395,7 @@ export async function seedDemo(db: Db) {
       labelIds: m.labels ?? t.labels,
       fromName: m.from.name,
       fromEmail: m.from.email,
-      to: m.to ?? `${ME.name} <${ME.email}>`,
+      to: m.to ?? `${me.name} <${me.email}>`,
       cc: m.cc ?? "",
       bcc: "",
       replyTo: "",

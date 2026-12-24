@@ -3,10 +3,12 @@ import SwiftUI
 /// The main window: sections on the left, the mail list in the middle, the thread on the right.
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(MacUI.self) private var ui
     @EnvironmentObject private var updater: MacUpdater
     @FocusState private var searchFocused: Bool
     @State private var suggesting = false
+    private var subtitle: String { model.sendsFrom ?? "" }
 
     var body: some View {
         @Bindable var ui = ui
@@ -45,6 +47,7 @@ struct MacMailWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
             .navigationTitle(ui.title(model: model))
+            .navigationSubtitle(subtitle)
         } detail: {
             MacDetail()
         }
@@ -73,6 +76,7 @@ struct MacMailWindow: View {
                 }
                 .help("New message (C)")
             }
+            if accounts.several { MacAccountsMenu(accounts: accounts) }
             // The sidebar has this at its foot; it starts hidden, so show it here then.
             if ui.columns != .all, let relaunch = updater.relaunch {
                 ToolbarItem(placement: .primaryAction) {
@@ -106,6 +110,24 @@ struct MacMailWindow: View {
             if ui.paletteOpen { MacCommandPalette() }
         }
         .onChange(of: model.labels, initial: true) { ui.labels = model.labels }
+    }
+}
+
+/// Which account you're in, and the others, with how much is unread there.
+private struct MacAccountsMenu: ToolbarContent {
+    let accounts: Accounts
+
+    var body: some ToolbarContent {
+        let unread = accounts.unreadElsewhere
+        ToolbarItem(placement: .navigation) {
+            Menu {
+                AccountChoices()
+            } label: {
+                Label("Accounts", systemImage: "person.crop.circle")
+            }
+            .help(unread > 0 ? "Switch account. \(unread.formatted()) unread in the others." : "Switch account")
+            .badge(unread)
+        }
     }
 }
 

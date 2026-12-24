@@ -46,6 +46,7 @@ private final class Pointer {
 /// ⌘K: a search field over the window that finds a command and runs it with Return.
 struct MacCommandPalette: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(MacUI.self) private var ui
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var updater: MacUpdater
@@ -292,6 +293,13 @@ struct MacCommandPalette: View {
             list.append(MacCommand(id: "go:\(box.id)", group: "Go to", title: box.name, shortcut: keys[box.id] ?? "", icon: box.icon) {
                 ui.choose(box.id, model: model)
             })
+        }
+        if accounts.several {
+            for (i, account) in accounts.all.enumerated() where account.id != accounts.openId {
+                list.append(MacCommand(id: "account:\(account.id)", group: "Accounts", title: "Switch to \(account.email)", shortcut: "⌃\(i + 1)", icon: "person.crop.circle", keywords: ["account inbox"]) {
+                    accounts.open(account.id)
+                })
+            }
         }
         for label in ui.sortedLabels {
             list.append(MacCommand(id: "go:label:\(label.id)", group: "Go to", title: label.name, icon: "tag", keywords: ["sorted \(label.name)"]) {

@@ -5,6 +5,22 @@ import SwiftUI
 /// sheets that are open. The mail itself lives in AppModel, shared with the phone.
 @Observable
 final class MacUI {
+    /// One for each account, so an email you're writing in one is still there when you switch back.
+    private static var all: [Int: MacUI] = [:]
+
+    static func of(_ account: Int) -> MacUI {
+        if let known = all[account] { return known }
+        let ui = MacUI()
+        all[account] = ui
+        return ui
+    }
+
+    /// Once signed out: puts away whatever was being written.
+    static func forgetAll() {
+        for ui in all.values { ui.compose = nil }
+        all = all.filter { $0.key == Accounts.first }
+    }
+
     var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (debugStartScreen() == "packages" ? AppModel.packagesPlace : "inbox")
     /// Whether the window is on a list of mail, rather than on Review, the calendar or Packages.
     var showsMail: Bool { sidebar != "review" && sidebar != "calendar" && sidebar != AppModel.packagesPlace }
@@ -57,8 +73,9 @@ final class MacUI {
     private(set) var dockFocus = 0
     /// Whether the draft open in Review has changes that aren't saved yet.
     var draftEdited = false
-    /// Relaunching would lose this text, so Relaunch to update waits for it.
-    var hasUnsentText: Bool { writing || docked || compose?.unsaved == true || compose?.sending == true || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
+    /// Relaunching would lose this text, in whichever account it is, so Relaunch to update waits for it.
+    var hasUnsentText: Bool { Self.all.values.contains(where: \.isWriting) }
+    private var isWriting: Bool { writing || docked || compose?.unsaved == true || compose?.sending == true || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }

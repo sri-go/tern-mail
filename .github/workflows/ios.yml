@@ -89,6 +89,8 @@ jobs:
           splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"
+          shoot second-account "-secondAccount open"
+          shoot second-settings "-secondAccount open -startTab settings"
           shoot select "-startTab select"
           shoot search "-startTab search"
           shoot compose "-startTab compose"
@@ -114,16 +116,16 @@ jobs:
           # The same without a connection: load the mail, stop the server, and work.
           xcrun simctl ui "$UDID" appearance light
           source .github/demo-token.sh
-          shoot before-offline "-debugToken $TOKEN"
+          shoot before-offline "-openAccount 1 -debugToken $TOKEN"
           pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline "-debugToken $TOKEN -startTab offline"
-          shoot offline-review "-debugToken $TOKEN -startTab review"
+          shoot offline "-openAccount 1 -debugToken $TOKEN -startTab offline"
+          shoot offline-review "-openAccount 1 -debugToken $TOKEN -startTab review"
           nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
           # The app is still open and has to notice by itself; the Mac build covers one that was closed.
           sleep 16
           node .github/check-offline.mjs "$TOKEN"
-          shoot back-online "-debugToken $TOKEN"
+          shoot back-online "-openAccount 1 -debugToken $TOKEN"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"

@@ -31,6 +31,7 @@ function watched(db: Db) {
       },
     });
   const watching: Db = {
+    account: db.account,
     prepare: (sql) => {
       seen.sql.push(sql);
       return wrap(db.prepare(sql));
@@ -93,6 +94,7 @@ describe("trips to the database", () => {
       return outer;
     };
     const counting: Db = {
+      account: db.account,
       prepare: (sql) => wrap(db.prepare(sql), sql),
       batch: (stmts) => {
         const all = stmts.map((s) => inner.get(s)!);
@@ -225,10 +227,10 @@ describe("trips to the database", () => {
     const c = counted(db);
     const on = { ...env, DB: c.db } as unknown as Env;
     const client = new GmailClient(on, c.db, fakeGmail({ threads: { a: gmailThread("a", ["INBOX"]) } }).impl);
-    await syncAndSort(on, client);
-    await syncAndSort(on, client);
+    await syncAndSort(on, c.db, client);
+    await syncAndSort(on, c.db, client);
     c.trips.length = 0;
-    expect(await syncAndSort(on, client)).toMatchObject({ fetched: 0 });
+    expect(await syncAndSort(on, c.db, client)).toMatchObject({ fetched: 0 });
     expect(c.trips.length).toBeLessThanOrEqual(6);
   });
 
@@ -299,7 +301,7 @@ describe("closing a draft's undo", () => {
 
     const update = w.seen.sql.find((s) => s.includes("SET undo = NULL"))!;
     const { results } = await db.prepare(`EXPLAIN QUERY PLAN ${update}`).bind(gone.id, gone.id).all<{ detail: string }>();
-    expect(results.map((r) => r.detail).join("\n")).toContain("actions_recent (created_at>?)");
+    expect(results.map((r) => r.detail).join("\n")).toContain("actions_recent (account_id=? AND created_at>?)");
   });
 });
 

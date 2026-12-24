@@ -76,7 +76,7 @@ describe("syncAndSort", () => {
     const gmail = fakeGmail({ threads: { a: gmailThread("a", ["INBOX"]), b: gmailThread("b", ["INBOX"]) } });
     const client = new GmailClient(env, db, gmail.impl);
 
-    const [one, two] = await Promise.all([syncAndSort(env, client), syncAndSort(env, client)]);
+    const [one, two] = await Promise.all([syncAndSort(env, db, client), syncAndSort(env, db, client)]);
     expect([one, two].filter((r) => "busy" in r)).toHaveLength(1);
     expect(gmail.calls.filter((c) => c === "GET /gmail/v1/users/me/threads/a")).toHaveLength(1);
     expect(gmail.calls.filter((c) => c === "GET /gmail/v1/users/me/threads/b")).toHaveLength(1);

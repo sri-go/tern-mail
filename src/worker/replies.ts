@@ -3,7 +3,7 @@ import type { AiModel, AiProvider } from "./ai";
 import { AiError, aiChoices, chosenAi, describeError, PROVIDERS } from "./ai";
 import { CATEGORY_LABEL } from "./categories";
 import type { Ask, Db } from "./db";
-import { ask, askOne, getAccount, getSetting, rowToMessage, setSetting, settingsFor, storing } from "./db";
+import { ask, askOne, getAccount, getSetting, ours, rowToMessage, setSetting, settingsFor, storing } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient } from "./gmail";
@@ -253,7 +253,7 @@ export async function conversationText(db: Db, threadId: string): Promise<string
     .prepare(
       `SELECT from_name, from_email, to_addrs, cc_addrs, subject, date, label_ids, attachments, body_text,
          CASE WHEN trim(body_text) = '' THEN body_html ELSE '' END AS body_html
-       FROM messages WHERE thread_id = ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date ASC, rowid ASC`,
+       FROM messages WHERE thread_id = ? AND ${ours(db)} AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date ASC, rowid ASC`,
     )
     .bind(threadId)
     .all();
@@ -303,8 +303,8 @@ async function sentMail(db: Db, me: string): Promise<Sent[]> {
     db
       .prepare(
         `SELECT m.thread_id, m.to_addrs, m.cc_addrs, substr(m.body_text, 1, 6000) AS body,
-           (SELECT json_group_array(r.body) FROM replies r WHERE r.thread_id = m.thread_id AND r.body != '') AS written
-         FROM messages m WHERE m.from_email = ? AND m.label_ids LIKE '%"SENT"%' ORDER BY m.date DESC LIMIT ${SENT_READ}`,
+           (SELECT json_group_array(r.body) FROM replies r WHERE r.thread_id = m.thread_id AND ${ours(db, "r")} AND r.body != '') AS written
+         FROM messages m WHERE ${ours(db, "m")} AND m.from_email = ? AND m.label_ids LIKE '%"SENT"%' ORDER BY m.date DESC LIMIT ${SENT_READ}`,
       )
       .bind(me)
       .all<{ thread_id: string; to_addrs: string; cc_addrs: string; body: string; written: string }>(),
@@ -369,7 +369,7 @@ async function subjectOf(db: Db, me: string, threadId: string): Promise<Subject 
   const { thread, latest, mine } = await readConversation(db, threadId);
   if (!thread || !latest) throw new MailboxError(`No thread with id ${threadId}`, 404);
   const row = await db
-    .prepare(`SELECT * FROM messages WHERE thread_id = ? AND from_email != ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date DESC, rowid DESC LIMIT 1`)
+    .prepare(`SELECT * FROM messages WHERE thread_id = ? AND ${ours(db)} AND from_email != ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date DESC, rowid DESC LIMIT 1`)
     .bind(threadId, me)
     .first();
   const email = row ? rowToMessage(row) : latest;
@@ -385,7 +385,7 @@ async function requestFor(db: Db, subject: Subject, sent: Sent[]): Promise<Reply
 
 const noting = (db: Db, s: Subject, asked: 0 | 1, body = "") =>
   db
-    .prepare("INSERT OR IGNORE INTO replies (created_at, thread_id, message_id, from_email, reply_to, seen_at, asked, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .prepare(`INSERT OR IGNORE INTO replies (created_at, thread_id, message_id, from_email, reply_to, seen_at, asked, body, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${db.account})`)
     .bind(Date.now(), s.thread.id, s.messageId, s.from, s.replyTo, s.thread.lastMessageAt, asked, body);
 
 const meOf = async (db: Db) => ((await getAccount(db))?.email ?? "").toLowerCase();
@@ -424,7 +424,7 @@ const REMEMBERED = 6;
 const AUTOMATED = /(^|[-_.+])(no|do[-_.]?not)[-_.]?reply([-_.+@]|$)|^(mailer-daemon|postmaster|bounces?|notifications?)@/i;
 
 const outcomesFrom = (db: Db, from: string): Ask<string[]> => ({
-  stmt: db.prepare(`SELECT outcome FROM replies WHERE from_email = ? AND asked = 0 AND outcome IS NOT NULL ORDER BY created_at DESC LIMIT ${REMEMBERED}`).bind(from),
+  stmt: db.prepare(`SELECT outcome FROM replies WHERE from_email = ? AND ${ours(db)} AND asked = 0 AND outcome IS NOT NULL ORDER BY created_at DESC LIMIT ${REMEMBERED}`).bind(from),
   read: (rows) => rows.map((r) => String(r.outcome)),
 });
 
@@ -447,8 +447,8 @@ export function mostlyBlank(reply: string): boolean {
 async function toLookAt(db: Db, since: number): Promise<string[]> {
   const { results } = await db
     .prepare(
-      `SELECT id FROM threads t WHERE in_inbox = 1 AND sorted_at IS NOT NULL AND last_message_at >= ?
-         AND instr(label_ids, (SELECT '"' || id || '"' FROM labels WHERE name = ?))
+      `SELECT id FROM threads t WHERE ${ours(db, "t")} AND in_inbox = 1 AND sorted_at IS NOT NULL AND last_message_at >= ?
+         AND instr(label_ids, (SELECT '"' || id || '"' FROM labels WHERE name = ? AND ${ours(db)}))
          AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.thread_id = t.id AND r.seen_at >= t.last_message_at)
          AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.thread_id = t.id AND d.status = 'pending')
        ORDER BY last_message_at DESC LIMIT ${LOOKS_PER_RUN}`,
@@ -475,7 +475,7 @@ export async function draftAhead(env: Env, db: Db, provider: MailProvider, given
     const claim = await noting(db, subject, 0).run();
     if (!claim.meta.changes) {
       // The same email as before, though the thread's last date moved, as when a draft in Gmail is deleted.
-      await db.prepare("UPDATE replies SET seen_at = ? WHERE message_id = ? AND asked = 0").bind(subject.thread.lastMessageAt, subject.messageId).run();
+      await db.prepare(`UPDATE replies SET seen_at = ? WHERE message_id = ? AND ${ours(db)} AND asked = 0`).bind(subject.thread.lastMessageAt, subject.messageId).run();
       continue;
     }
     const row = Number(claim.meta.last_row_id);
@@ -491,15 +491,15 @@ export async function draftAhead(env: Env, db: Db, provider: MailProvider, given
       // Not if they answered, put it away or got another email in it meanwhile: the next run sees to that one.
       const now = await readConversation(db, id);
       if (!now.thread?.inInbox || now.thread.lastMessageAt !== subject.thread.lastMessageAt) continue;
-      if (await db.prepare("SELECT 1 FROM drafts WHERE thread_id = ? AND status = 'pending'").bind(id).first()) continue;
+      if (await db.prepare(`SELECT 1 FROM drafts WHERE thread_id = ? AND ${ours(db)} AND status = 'pending'`).bind(id).first()) continue;
       const draft = await mailbox.createDraft({ db, provider, actor: "agent", sorter: true, reason: written.reason }, { threadId: id, body: written.reply });
-      await db.prepare("UPDATE replies SET body = ?, draft_id = ? WHERE id = ?").bind(draft.body, draft.id, row).run();
+      await db.prepare(`UPDATE replies SET body = ?, draft_id = ? WHERE id = ? AND ${ours(db)}`).bind(draft.body, draft.id, row).run();
       drafted++;
     } catch (err) {
       // The AI can't take this one email, so asking again won't help.
       if (err instanceof AiError && [400, 413, 422].includes(err.status ?? 0)) continue;
       // Looked at again on the next run. A bad key or a rate limit would stop the others too.
-      await db.prepare("DELETE FROM replies WHERE id = ? AND draft_id IS NULL").bind(row).run();
+      await db.prepare(`DELETE FROM replies WHERE id = ? AND ${ours(db)} AND draft_id IS NULL`).bind(row).run();
       problem = describeError(err, writer.name, "writing");
       console.error("drafting ahead failed", err);
       break;
@@ -526,7 +526,7 @@ export async function settleReplies(db: Db, provider: MailProvider): Promise<voi
       `SELECT r.*, t.id AS stored, t.in_inbox, t.snoozed_until, t.last_message_at, d.status, d.send_at,
          d.body = r.body AND d.updated_at = d.created_at AS untouched
        FROM replies r LEFT JOIN threads t ON t.id = r.thread_id LEFT JOIN drafts d ON d.id = r.draft_id
-       WHERE r.asked = 0 AND (r.outcome IS NULL OR (r.outcome = 'unanswered' AND r.created_at > ?1))
+       WHERE ${ours(db, "r")} AND r.asked = 0 AND (r.outcome IS NULL OR (r.outcome = 'unanswered' AND r.created_at > ?1))
          AND (t.id IS NULL OR t.last_message_at > r.seen_at OR d.status = 'discarded'
            OR (t.in_inbox = 0 AND NOT EXISTS (SELECT 1 FROM actions a WHERE a.created_at > ?2 AND a.thread_id = r.thread_id)))
        ORDER BY r.id DESC LIMIT 50`,
@@ -538,7 +538,7 @@ export async function settleReplies(db: Db, provider: MailProvider): Promise<voi
   const { results: sent } = await db
     .prepare(
       `SELECT thread_id, date, to_addrs, cc_addrs FROM messages
-       WHERE from_email = ? AND thread_id IN (${threads.map(() => "?").join(", ")}) AND label_ids LIKE '%"SENT"%'`,
+       WHERE ${ours(db)} AND from_email = ? AND thread_id IN (${threads.map(() => "?").join(", ")}) AND label_ids LIKE '%"SENT"%'`,
     )
     .bind(await meOf(db), ...threads)
     .all<{ thread_id: string; date: number; to_addrs: string; cc_addrs: string }>();
@@ -556,8 +556,8 @@ export async function settleReplies(db: Db, provider: MailProvider): Promise<voi
       // Unless it was sent or discarded just now.
       await mailbox.discardDraft({ db, provider, actor: "agent", sorter: true, reason }, Number(r.draft_id)).catch(() => {});
       // So that it doesn't pass for one the person threw away.
-      await db.prepare("UPDATE replies SET draft_id = NULL WHERE id = ?").bind(r.id).run();
+      await db.prepare(`UPDATE replies SET draft_id = NULL WHERE id = ? AND ${ours(db)}`).bind(r.id).run();
     }
-    if (outcome && outcome !== r.outcome) await db.prepare("UPDATE replies SET outcome = ? WHERE id = ?").bind(outcome, r.id).run();
+    if (outcome && outcome !== r.outcome) await db.prepare(`UPDATE replies SET outcome = ? WHERE id = ? AND ${ours(db)}`).bind(outcome, r.id).run();
   }
 }

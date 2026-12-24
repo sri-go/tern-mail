@@ -90,12 +90,12 @@ extension ComposeContext {
 
 extension AppModel {
     /// Who the mail on screen belongs to.
-    private var owner: String? { account.map { "\(serverURL) \($0.email)" } }
+    private var owner: String? { email.map { "\(serverURL) \($0)" } }
 
     /// Shows the mail as it was when Tern last ran, before the server has said anything.
     func restore() {
-        if let kept = OfflineStore.waiting() { waiting = kept }
-        guard signedIn, let saved = OfflineStore.savedMail(), saved.server == serverURL else { return }
+        if let kept = store.waiting() { waiting = kept }
+        guard signedIn, let saved = store.savedMail(), saved.server == serverURL else { return }
         account = saved.account
         sections = saved.sections
         splits = saved.splits
@@ -119,7 +119,7 @@ extension AppModel {
         saving = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, signedIn else { return }
-            await OfflineStore.shared.save(SavedMail(
+            await store.save(SavedMail(
                 server: serverURL, account: account, sections: sections, splits: splits, labels: labels, lists: SavedLists(rows: lists), drafts: drafts,
                 scheduled: scheduled, agentActions: agentActions, signature: signature, packages: packages, build: OfflineStore.build, version: homeVersion, recentVersion: recentVersion
             ))
@@ -135,7 +135,7 @@ extension AppModel {
         defer { keepingMail = false }
         recentMailAt = .now
         recentMailDue = false
-        let api = self.api, store = OfflineStore.shared
+        let api = self.api, store = self.store
         do {
             // It has the lists that can hold older mail too, as each of those should open without a connection.
             guard let answer = try await api.recent(days: Int(OfflineStore.days), unless: recentVersion), signedIn else { return }
@@ -191,10 +191,6 @@ extension AppModel {
     /// How much you've done that the server hasn't heard. Opening an email marks it read, which isn't worth a mention.
     var waitingCount: Int {
         waiting.changes.filter { $0.step != .act(.read) }.count + waitingEmails.filter(\.sending).count
-    }
-
-    var signOutWarning: String {
-        waiting.isEmpty ? "The mail saved on this device is deleted. It stays in Gmail." : "What you did offline hasn't reached Gmail yet, and signing out deletes it."
     }
 
     @discardableResult

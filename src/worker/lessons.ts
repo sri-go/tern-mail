@@ -1,7 +1,7 @@
 import type { SortLesson, ThreadSummary, SortCategory } from "../shared/types";
 import { gmailTab } from "./categories";
 import type { Ask, Db, Stmt } from "./db";
-import { askOne } from "./db";
+import { askOne, ours } from "./db";
 
 /**
  * What the person taught the sorter: each time they change an email's category in Tern, who wrote it,
@@ -29,13 +29,13 @@ const rowToLesson = (r: Record<string, unknown>): Lesson => ({
 });
 
 export const lessonsFor = (db: Db, limit = KEPT): Ask<Lesson[]> => ({
-  stmt: db.prepare("SELECT * FROM lessons ORDER BY created_at DESC LIMIT ?").bind(limit),
+  stmt: db.prepare(`SELECT * FROM lessons WHERE ${ours(db)} ORDER BY created_at DESC LIMIT ?`).bind(limit),
   read: (rows) => rows.map(rowToLesson),
 });
 
 /** What the person said about this very thread. */
 export const lessonOn = (db: Db, threadId: string): Ask<Lesson | null> => ({
-  stmt: db.prepare("SELECT * FROM lessons WHERE thread_id = ?").bind(threadId),
+  stmt: db.prepare(`SELECT * FROM lessons WHERE thread_id = ? AND ${ours(db)}`).bind(threadId),
   read: ([r]) => (r ? rowToLesson(r) : null),
 });
 
@@ -53,10 +53,10 @@ export const lessonFrom = (thread: ThreadSummary, category: SortCategory): Lesso
 
 export const savingLesson = (db: Db, l: Lesson): Stmt =>
   db
-    .prepare("INSERT OR REPLACE INTO lessons (thread_id, created_at, category, from_name, from_email, subject, gmail_tab) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .prepare(`INSERT OR REPLACE INTO lessons (thread_id, created_at, category, from_name, from_email, subject, gmail_tab, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ${db.account})`)
     .bind(l.threadId, l.createdAt, l.category, l.fromName, l.fromEmail, l.subject, l.gmailTab);
 
-export const forgettingLesson = (db: Db, threadId: string): Stmt => db.prepare("DELETE FROM lessons WHERE thread_id = ?").bind(threadId);
+export const forgettingLesson = (db: Db, threadId: string): Stmt => db.prepare(`DELETE FROM lessons WHERE thread_id = ? AND ${ours(db)}`).bind(threadId);
 
 /** Where anyone can have an address, so two addresses there say nothing about each other. */
 const SHARED = new Set(["gmail.com", "googlemail.com", "icloud.com", "me.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "aol.com", "proton.me", "protonmail.com"]);

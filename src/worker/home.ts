@@ -1,10 +1,10 @@
-import type { AccountStatus, Changes, Counts, Home, Label, Mailbox, RecentMail, Section, Split, SplitTab, ThreadSummary } from "../shared/types";
+import type { Account, AccountStatus, Changes, Counts, Home, Label, Mailbox, RecentMail, Section, Split, SplitTab, ThreadSummary } from "../shared/types";
 import { MCP_TOKEN_KEY } from "./auth";
 import type { AccountRow, Ask, Db } from "./db";
-import { accountRow, allLabels, ask, askOne, isHiddenLabel, sectionsFrom, settingsFor, threadsIn } from "./db";
+import { accountRow, allLabels, ask, askOne, isHiddenLabel, ours, sectionsFrom, settingKey, settingsFor, threadsIn } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
-import { actionsToReview, draftsIn } from "./mailbox";
+import { actionsToReview, draftsIn, MailboxError } from "./mailbox";
 import { noticesSince, packageThreads } from "./package-list";
 import { packagesFrom } from "./packages";
 import { parseSignature, SIGNATURE_KEY } from "./signature";
@@ -20,36 +20,45 @@ const LIST = 100;
 const RECENT = 1000;
 
 const pendingAgentDrafts = (db: Db): Ask<number> => ({
-  stmt: db.prepare("SELECT COUNT(*) AS n FROM drafts WHERE status = 'pending' AND created_by = 'agent' AND send_at IS NULL"),
+  stmt: db.prepare(`SELECT COUNT(*) AS n FROM drafts WHERE ${ours(db)} AND status = 'pending' AND created_by = 'agent' AND send_at IS NULL`),
   read: ([r]) => Number(r?.n ?? 0),
 });
 
-const status = (env: Env, email: string, account: AccountRow | null, pendingDrafts: number, mcpToken: string | undefined): AccountStatus => ({
-  email,
+const status = (env: Env, account: AccountRow, pendingDrafts: number, mcpToken: string | undefined): AccountStatus => ({
+  email: account.email,
   demo: isDemo(env),
-  gmailConnected: Boolean(account?.refresh_token),
-  lastSyncAt: account?.last_sync_at ?? null,
-  lastSyncError: account?.last_sync_error ?? null,
+  gmailConnected: Boolean(account.refresh_token),
+  lastSyncAt: account.last_sync_at,
+  lastSyncError: account.last_sync_error,
   pendingDrafts,
   mcpTokenSet: Boolean(mcpToken),
 });
 
-export async function accountStatus(env: Env, db: Db, email: string): Promise<AccountStatus> {
+/** The account this is about, which can have been removed since an app last asked. */
+function still(account: AccountRow | null): AccountRow {
+  if (!account) throw new MailboxError("That account is no longer in Tern.", 410);
+  return account;
+}
+
+export async function accountStatus(env: Env, db: Db): Promise<AccountStatus> {
   const [account, pending, settings] = await ask(db, accountRow(db), pendingAgentDrafts(db), settingsFor(db, MCP_TOKEN_KEY));
-  return status(env, email, account, pending, settings[MCP_TOKEN_KEY]);
+  return status(env, still(account), pending, settings[MCP_TOKEN_KEY]);
 }
 
 /**
  * When sync last stored changed mail and when the last change was made, kept apart so an app can skip
- * reloading for its own change, and how the last sync went. Every open app asks every few seconds.
+ * reloading for its own change, and how the last sync went. With them, how each account is doing, for
+ * switching between them. Every open app asks every few seconds.
  */
 const changesNow = (db: Db): Ask<Changes> => ({
   stmt: db
     .prepare(
-      `SELECT (SELECT value FROM settings WHERE key = ?) AS synced, (SELECT MAX(created_at) FROM actions) AS acted,
-       (SELECT last_sync_at FROM account WHERE id = 1) AS last_sync_at, (SELECT last_sync_error FROM account WHERE id = 1) AS last_sync_error`,
+      `SELECT (SELECT value FROM settings WHERE key = ?1) AS synced, (SELECT MAX(created_at) FROM actions WHERE ${ours(db)}) AS acted,
+       (SELECT last_sync_at FROM account WHERE id = ?2) AS last_sync_at, (SELECT last_sync_error FROM account WHERE id = ?2) AS last_sync_error,
+       (SELECT json_group_array(json_object('id', id, 'email', email, 'problem', last_sync_error,
+          'unread', (SELECT COUNT(*) FROM threads WHERE account_id = account.id AND unread = 1 AND in_inbox = 1))) FROM account) AS accounts`,
     )
-    .bind(MAIL_CHANGED_KEY),
+    .bind(settingKey(db, MAIL_CHANGED_KEY), db.account),
   read: ([r]) => {
     const syncedAt = Number(r?.synced ?? 0);
     const actedAt = Number(r?.acted ?? 0);
@@ -59,6 +68,7 @@ const changesNow = (db: Db): Ask<Changes> => ({
       actedAt,
       lastSyncAt: r?.last_sync_at == null ? null : Number(r.last_sync_at),
       lastSyncError: r?.last_sync_error == null ? null : String(r.last_sync_error),
+      accounts: (JSON.parse(String(r?.accounts ?? "[]")) as Account[]).sort((a, b) => a.id - b.id),
     };
   },
 });
@@ -78,7 +88,7 @@ export async function counts(db: Db): Promise<Counts> {
 }
 
 /** Everything on screen: the tabs with their lists, the sections, drafts and what agents did. `open` is the mailbox being looked at, whose list comes too. `zone` says which day it is for whoever asks. */
-export async function home(env: Env, db: Db, email: string, open: Mailbox = "inbox", zone = "UTC"): Promise<Home> {
+export async function home(env: Env, db: Db, open: Mailbox = "inbox", zone = "UTC"): Promise<Home> {
   // The first trip is for what the second one's questions depend on, along with everything that depends on nothing.
   const [changes, settings, labels, account, pending, drafts, draftFiles, scheduled, scheduledFiles, agentActions, notices, mail] = await ask(
     db,
@@ -105,7 +115,7 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
   );
   return {
     changes,
-    account: status(env, email, account, pending, settings[MCP_TOKEN_KEY]),
+    account: status(env, still(account), pending, settings[MCP_TOKEN_KEY]),
     sections,
     splits: shownTabs(tabs, labels),
     lists: Object.fromEntries([...boxes].map((box, i) => [box, lists[i]!])),

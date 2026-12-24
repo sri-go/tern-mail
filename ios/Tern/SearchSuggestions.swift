@@ -136,7 +136,7 @@ extension SearchSuggestion {
 extension AppModel {
     /// What the suggestions are made of, for when the search field gets the cursor.
     func loadSearchHelp() async {
-        recentSearches = await OfflineStore.shared.searches()
+        recentSearches = await store.searches()
         await loadContacts()
     }
 
@@ -144,11 +144,11 @@ extension AppModel {
     func remember(search text: String) {
         let text = MailQuery.ready(text)
         guard !text.isEmpty else { return }
-        Task { recentSearches = await OfflineStore.shared.keep(search: text) }
+        Task { recentSearches = await store.keep(search: text) }
     }
 
     /// Forgets one search, or all of them.
     func forget(search text: String? = nil) {
-        Task { recentSearches = await OfflineStore.shared.forget(search: text) }
+        Task { recentSearches = await store.forget(search: text) }
     }
 }

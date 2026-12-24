@@ -105,8 +105,8 @@ export class GmailClient {
       throw new GmailError(`Google refused the token refresh (${data.error ?? res.status}). Sign in again.`, 401);
     }
     await this.db
-      .prepare("UPDATE account SET access_token = ?, access_expires_at = ? WHERE id = 1")
-      .bind(data.access_token, Date.now() + (data.expires_in ?? 3600) * 1000)
+      .prepare("UPDATE account SET access_token = ?, access_expires_at = ? WHERE id = ?")
+      .bind(data.access_token, Date.now() + (data.expires_in ?? 3600) * 1000, this.db.account)
       .run();
     this.token = { value: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 };
     return data.access_token;

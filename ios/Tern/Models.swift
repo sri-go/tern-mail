@@ -159,6 +159,8 @@ nonisolated struct Changes: Codable, Equatable {
     var actedAt: Double
     var lastSyncAt: Double?
     var lastSyncError: String?
+    /// Every account, each with its unread count. Nil from a server that has only the one.
+    var accounts: [MailAccount]?
 }
 
 /// How much is in each section and tab.

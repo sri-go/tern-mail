@@ -1,9 +1,10 @@
 import { type Context, Hono } from "hono";
 import type { Attachment, Mailbox, Mark, RichText, SendResult, ThreadDetail, ThreadSummary } from "../shared/types";
-import { checkMcpToken, endSession, exchangeAppCode, finishLogin, rotateMcpToken, sessionEmail, startLogin } from "./auth";
+import { accountIds, makeAccountLink, removeAccount } from "./accounts";
+import { endSession, exchangeAppCode, finishLogin, mcpTokenAccount, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
 import type { Db, MessageMark } from "./db";
-import { ask, askOne, listSections, listShownLabels, listThreads, messageMarks, messagesIn, settingsFor, threadRow } from "./db";
+import { ask, askOne, FIRST_ACCOUNT, forAccount, listSections, listShownLabels, listThreads, messageMarks, messagesIn, ours, settingsFor, threadRow } from "./db";
 import type { AppEnv, Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
@@ -25,7 +26,7 @@ import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./re
 import type { SorterSettings } from "./sorter";
 import { classifierFor, parseSorterSettings, runSorter, SORTER_KEY, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
 import { getSplits, listShownSplitTabs, saveSplits, SplitError } from "./splits";
-import { ensureWatch, pushEnabled, verifyPushToken, WATCH_KEY, watchEndsSoon } from "./push";
+import { ensureWatch, pushedAccounts, pushEnabled, verifyPushToken, WATCH_KEY, watchEndsSoon } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
 import { REPLY_TRIAL_KEY, runReplyTrial, runTrial, TRIAL_KEY } from "./trial";
@@ -37,8 +38,10 @@ import { ATTACHMENTS_FILLED_KEY, fillAttachments, refreshThread, syncGmail, THRE
 type App = AppEnv;
 const app = new Hono<App>();
 
-const db = (env: Env): Db => env.DB as unknown as Db;
-const human = (env: Env): mailbox.Ctx => ({ db: db(env), provider: providerFor(env, db(env)), actor: "human" });
+const stored = (env: Env, account = FIRST_ACCOUNT): Db => forAccount(env.DB as unknown as Db, account);
+/** The mail of the account the app is showing. */
+const db = (c: Context<App>): Db => stored(c.env, c.get("account"));
+const human = (c: Context<App>): mailbox.Ctx => ({ db: db(c), provider: providerFor(c.env, db(c)), actor: "human" });
 
 app.onError((err, c) => {
   if (err instanceof MailboxError) return c.json({ error: err.message }, err.status as 400);
@@ -51,16 +54,16 @@ app.onError((err, c) => {
 // ---------- sign-in ----------
 
 app.get("/auth/info", (c) => c.json({ demo: isDemo(c.env) }));
-app.get("/auth/login", (c) => startLogin(c, db(c.env)));
-app.get("/auth/callback", (c) => finishLogin(c, db(c.env)));
+app.get("/auth/login", (c) => startLogin(c, stored(c.env)));
+app.get("/auth/callback", (c) => finishLogin(c, stored(c.env)));
 app.post("/auth/app-token", async (c) => {
   const body = await c.req.json<{ code?: string; verifier?: string }>().catch(() => ({}) as { code?: string; verifier?: string });
-  const token = await exchangeAppCode(db(c.env), String(body.code ?? ""), String(body.verifier ?? ""));
+  const token = await exchangeAppCode(stored(c.env), String(body.code ?? ""), String(body.verifier ?? ""));
   if (!token) return c.json({ error: "That sign-in has expired. Sign in again from the app." }, 400);
   return c.json({ token });
 });
 app.post("/auth/logout", async (c) => {
-  await endSession(c, db(c.env));
+  await endSession(c, stored(c.env));
   return c.json({ ok: true });
 });
 
@@ -69,7 +72,7 @@ app.post("/auth/logout", async (c) => {
 // Public: recipients' mail apps load this image. It always answers with the same pixel,
 // so it gives nothing away about which tokens exist.
 app.get("/t/:token", async (c) => {
-  await recordOpen(db(c.env), c.req.param("token").replace(/\.gif$/, ""), c.req.header("cf-connecting-ip"));
+  await recordOpen(stored(c.env), c.req.param("token").replace(/\.gif$/, ""), c.req.header("cf-connecting-ip"));
   return c.body(PIXEL, 200, { "Content-Type": "image/gif", "Cache-Control": "no-store, max-age=0" });
 });
 
@@ -81,23 +84,32 @@ app.post("/gmail/push", async (c) => {
   if (!pushEnabled(c.env) || !(await verifyPushToken(c.env, c.req.header("authorization")))) {
     return c.json({ error: "Not a Tern push." }, 401);
   }
-  c.executionCtx.waitUntil(syncAndSort(c.env).catch((err) => console.error("push sync failed", err)));
+  const body = await c.req.text();
+  c.executionCtx.waitUntil(
+    pushedAccounts(stored(c.env), body)
+      .then((accounts) => syncAccounts(c.env, accounts))
+      .catch((err) => console.error("push sync failed", err)),
+  );
   return c.body(null, 204);
 });
 
 app.use("/api/*", async (c, next) => {
-  const email = await sessionEmail(c, db(c.env));
+  const email = await sessionEmail(c, stored(c.env));
   if (!email) return c.json({ error: "Sign in first." }, 401);
   // Browsers won't add this header to a cross-site form post, which blocks CSRF.
   if (c.req.method !== "GET" && c.req.header("x-tern") !== "1") return c.json({ error: "Missing x-tern header." }, 400);
   c.set("email", email);
+  // Which account it's for. Apps from before there were several don't say, and mean the first.
+  const account = Number(c.req.header("x-tern-account") ?? FIRST_ACCOUNT);
+  if (!Number.isSafeInteger(account) || account < 1) return c.json({ error: "Tern doesn't know that account." }, 400);
+  c.set("account", account);
   await next();
 });
 
-app.get("/api/me", async (c) => c.json(await accountStatus(c.env, db(c.env), c.get("email"))));
+app.get("/api/me", async (c) => c.json(await accountStatus(c.env, db(c))));
 
 app.get("/api/home", async (c) => {
-  const answer = await home(c.env, db(c.env), c.get("email"), (c.req.query("mailbox") as Mailbox) || undefined, zoneOf(c.req.query("zone")));
+  const answer = await home(c.env, db(c), (c.req.query("mailbox") as Mailbox) || undefined, zoneOf(c.req.query("zone")));
   answer.drafts = answer.drafts.map((d) => forApp(c, d));
   answer.scheduled = answer.scheduled.map((d) => forApp(c, d));
   answer.signature = forApp(c, answer.signature);
@@ -106,13 +118,13 @@ app.get("/api/home", async (c) => {
   return versioned(c, await fingerprint(JSON.stringify(news)), () => JSON.stringify(answer));
 });
 
-app.get("/api/counts", async (c) => c.json(await counts(db(c.env))));
+app.get("/api/counts", async (c) => c.json(await counts(db(c))));
 
 app.get("/api/recent", async (c) => {
   const days = Math.min(Math.max(Number(c.req.query("days")) || 30, 1), 90);
   // From the start of a day, so the answer doesn't change by the minute.
   const today = Math.floor(Date.now() / 86_400_000);
-  const body = JSON.stringify(await recentMail(db(c.env), (today - days) * 86_400_000));
+  const body = JSON.stringify(await recentMail(db(c), (today - days) * 86_400_000));
   return versioned(c, await fingerprint(body), body);
 });
 
@@ -123,8 +135,8 @@ app.get("/api/threads", async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query("limit")) || 50, 1), 200);
   // Searching all mail, the apps' search box, also asks Gmail so older mail turns up. An app can
   // ask for Tern's copy alone (local=1) while the person is still typing.
-  if (query && mailbox === "all" && !before && c.req.query("local") !== "1") return c.json(await searchMail(c.env, db(c.env), query, limit));
-  const threads = await listThreads(db(c.env), { mailbox, query, before, limit });
+  if (query && mailbox === "all" && !before && c.req.query("local") !== "1") return c.json(await searchMail(c.env, db(c), query, limit));
+  const threads = await listThreads(db(c), { mailbox, query, before, limit });
   return c.json(threads);
 });
 
@@ -138,7 +150,7 @@ async function detailVersion(thread: ThreadSummary, messages: MessageMark[]) {
 }
 
 app.get("/api/threads/:id", async (c) => {
-  const d = db(c.env);
+  const d = db(c);
   const id = c.req.param("id");
   const complete = (marks: MessageMark[]) => isDemo(c.env) || marks.every((m) => !m.incomplete);
   // An app that has the thread first asks whether it's still the same, which takes none of its emails' text to answer.
@@ -172,7 +184,7 @@ app.get("/api/threads/:id", async (c) => {
 
 // A file from an email, straight from Gmail: { size, data }, with data in base64url for the app to decode.
 app.get("/api/messages/:id/attachments/:part", async (c) => {
-  const file = await providerFor(c.env, db(c.env)).attachment(c.req.param("id"), c.req.param("part"));
+  const file = await providerFor(c.env, db(c)).attachment(c.req.param("id"), c.req.param("part"));
   return new Response(file.body, { status: file.status, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
 });
 
@@ -180,19 +192,19 @@ app.get("/api/messages/:id/attachments/:part", async (c) => {
 app.get("/api/img", (c) => proxyImage(c.req.query("u")));
 
 app.get("/api/threads/:id/reply", async (c) =>
-  c.json(await mailbox.replyRecipients(db(c.env), c.req.param("id"), c.req.query("all") === "1")),
+  c.json(await mailbox.replyRecipients(db(c), c.req.param("id"), c.req.query("all") === "1")),
 );
 
 // The words of a reply, for the app to put in the composer. `note` is what the person wants it to say.
 app.post("/api/threads/:id/write", async (c) => {
   const body = await c.req.json<{ note?: unknown }>().catch(() => ({}) as { note?: unknown });
-  return c.json(await writeReply(c.env, db(c.env), c.req.param("id"), typeof body.note === "string" ? body.note : ""));
+  return c.json(await writeReply(c.env, db(c), c.req.param("id"), typeof body.note === "string" ? body.note : ""));
 });
 
 app.post("/api/threads/:id/actions", async (c) => {
   const id = c.req.param("id");
   const body = await c.req.json<{ action: string; until?: number; add?: string[]; remove?: string[]; category?: string }>();
-  const ctx = human(c.env);
+  const ctx = human(c);
   let result: mailbox.ThreadChange;
   switch (body.action) {
     case "archive":
@@ -233,20 +245,20 @@ app.post("/api/threads/:id/actions", async (c) => {
 
 // The event an email invites you to, found through the calendar file on the email.
 app.get("/api/messages/:id/invitation", async (c) => {
-  const row = await db(c.env).prepare("SELECT attachments FROM messages WHERE id = ?").bind(c.req.param("id")).first<{ attachments: string | null }>();
+  const row = await db(c).prepare(`SELECT attachments FROM messages WHERE id = ? AND ${ours(db(c))}`).bind(c.req.param("id")).first<{ attachments: string | null }>();
   const file = (JSON.parse(row?.attachments ?? "[]") as Attachment[]).find(isCalendarFile);
   if (!file) return c.json({ error: "That email has no invitation." }, 404);
-  return c.json(await readInvitation(c.env, db(c.env), await providerFor(c.env, db(c.env)).attachment(c.req.param("id"), file.partId)));
+  return c.json(await readInvitation(c.env, db(c), await providerFor(c.env, db(c)).attachment(c.req.param("id"), file.partId)));
 });
 
 app.post("/api/calendar/answer", async (c) => {
   const body = await c.req.json<{ event?: string; response?: string; threadId?: string }>();
-  return c.json(await mailbox.answerInvitation(human(c.env), String(body.event ?? ""), String(body.response ?? ""), body.threadId ?? null));
+  return c.json(await mailbox.answerInvitation(human(c), String(body.event ?? ""), String(body.response ?? ""), body.threadId ?? null));
 });
 
 app.post("/api/calendar/events", async (c) => {
   const body = await c.req.json<unknown>().catch(() => null);
-  return c.json(await mailbox.addEvent(human(c.env), body && typeof body === "object" ? body : {}));
+  return c.json(await mailbox.addEvent(human(c), body && typeof body === "object" ? body : {}));
 });
 
 // Google Calendar between two times, read live. Agents have no tool for it.
@@ -254,36 +266,36 @@ app.get("/api/calendar", async (c) => {
   const from = Number(c.req.query("from"));
   const to = Number(c.req.query("to"));
   if (!(from > 0 && to > from && to - from <= MAX_DAYS * 86_400_000)) return c.json({ error: `Ask for up to ${MAX_DAYS} days of calendar.` }, 400);
-  return c.json(await readCalendar(c.env, db(c.env), from, to));
+  return c.json(await readCalendar(c.env, db(c), from, to));
 });
 
-app.get("/api/sections", async (c) => c.json(await listSections(db(c.env), (await getSplits(db(c.env))).length > 0)));
+app.get("/api/sections", async (c) => c.json(await listSections(db(c), (await getSplits(db(c))).length > 0)));
 
-app.get("/api/splits", async (c) => c.json(await listShownSplitTabs(db(c.env))));
+app.get("/api/splits", async (c) => c.json(await listShownSplitTabs(db(c))));
 
 app.put("/api/splits", async (c) => {
   const body = await c.req.json<{ splits?: unknown }>().catch(() => ({}) as { splits?: unknown });
   try {
-    await saveSplits(db(c.env), body.splits);
+    await saveSplits(db(c), body.splits);
   } catch (err) {
     if (err instanceof SplitError) return c.json({ error: err.message }, 400);
     throw err;
   }
-  return c.json(await listShownSplitTabs(db(c.env)));
+  return c.json(await listShownSplitTabs(db(c)));
 });
 
-app.get("/api/labels", async (c) => c.json(await listShownLabels(db(c.env))));
+app.get("/api/labels", async (c) => c.json(await listShownLabels(db(c))));
 
 app.get("/api/actions", async (c) => {
   const actor = c.req.query("actor");
   const limit = Number(c.req.query("limit")) || 50;
   // Asked for the agents' part, the apps show it in Review. Without an actor it's the whole log.
-  if (actor === "agent") return c.json(await askOne(db(c.env), mailbox.actionsToReview(db(c.env), limit)));
-  return c.json(await mailbox.listActions(db(c.env), { limit, actor: actor === "human" ? actor : undefined }));
+  if (actor === "agent") return c.json(await askOne(db(c), mailbox.actionsToReview(db(c), limit)));
+  return c.json(await mailbox.listActions(db(c), { limit, actor: actor === "human" ? actor : undefined }));
 });
 
 app.post("/api/actions/:id/undo", async (c) => {
-  await mailbox.undoAction(human(c.env), Number(c.req.param("id")));
+  await mailbox.undoAction(human(c), Number(c.req.param("id")));
   return c.json({ ok: true });
 });
 
@@ -299,32 +311,32 @@ const withHidden = (marks: unknown, text: string, before: RichText): unknown =>
 
 app.get("/api/drafts", async (c) => {
   const status = c.req.query("status");
-  const drafts = await mailbox.listDrafts(db(c.env), mailbox.isDraftList(status) ? status : "pending");
+  const drafts = await mailbox.listDrafts(db(c), mailbox.isDraftList(status) ? status : "pending");
   return c.json(drafts.map((d) => forApp(c, d)));
 });
 
 app.post("/api/drafts", async (c) => {
   const body = await c.req.json<mailbox.DraftInput>();
-  return c.json(forApp(c, await mailbox.createDraft(human(c.env), body)));
+  return c.json(forApp(c, await mailbox.createDraft(human(c), body)));
 });
 
 app.get("/api/drafts/:id", async (c) => {
-  const draft = await mailbox.getDraft(db(c.env), Number(c.req.param("id")));
+  const draft = await mailbox.getDraft(db(c), Number(c.req.param("id")));
   return draft ? c.json(forApp(c, draft)) : c.json({ error: "Not found" }, 404);
 });
 
 // A file goes up in pieces: its name and size first, then each piece as base64 text.
 app.post("/api/drafts/:id/attachments", async (c) => {
   const body = await c.req.json<{ filename?: string; mimeType?: string; size?: number; contentId?: string | null }>();
-  return c.json(await mailbox.addAttachment(human(c.env), Number(c.req.param("id")), body));
+  return c.json(await mailbox.addAttachment(human(c), Number(c.req.param("id")), body));
 });
 
 app.put("/api/drafts/:id/attachments/:file/chunks/:seq", async (c) =>
-  c.json(await mailbox.addChunk(human(c.env), Number(c.req.param("id")), Number(c.req.param("file")), Number(c.req.param("seq")), await c.req.text())),
+  c.json(await mailbox.addChunk(human(c), Number(c.req.param("id")), Number(c.req.param("file")), Number(c.req.param("seq")), await c.req.text())),
 );
 
 app.delete("/api/drafts/:id/attachments/:file", async (c) => {
-  await mailbox.removeAttachment(human(c.env), Number(c.req.param("id")), Number(c.req.param("file")));
+  await mailbox.removeAttachment(human(c), Number(c.req.param("id")), Number(c.req.param("file")));
   return c.json({ ok: true });
 });
 
@@ -332,10 +344,10 @@ app.patch("/api/drafts/:id", async (c) => {
   const body = await c.req.json<Parameters<typeof mailbox.updateDraft>[2]>();
   const id = Number(c.req.param("id"));
   if (!knowsLooks(c) && body.marks !== undefined) {
-    const draft = await mailbox.getDraft(db(c.env), id);
+    const draft = await mailbox.getDraft(db(c), id);
     if (draft) body.marks = withHidden(body.marks, body.body ?? draft.body, { text: draft.body, marks: draft.marks });
   }
-  return c.json(forApp(c, await mailbox.updateDraft(human(c.env), id, body)));
+  return c.json(forApp(c, await mailbox.updateDraft(human(c), id, body)));
 });
 
 /** The most a message's files can add up to and still be sent in the seconds left after a hold. */
@@ -345,7 +357,7 @@ const HELD_SEND_MAX_BYTES = 3 * 1024 * 1024;
 // once, which is also what apps from before Undo Send ask for.
 app.post("/api/drafts/:id/send", async (c) => {
   const body = await c.req.json<{ at?: number; undoable?: boolean }>().catch(() => ({}) as { at?: number; undoable?: boolean });
-  const ctx = { ...human(c.env), origin: new URL(c.req.url).origin };
+  const ctx = { ...human(c), origin: new URL(c.req.url).origin };
   const id = Number(c.req.param("id"));
   if (body.at !== undefined) {
     const result: SendResult = { ...(await mailbox.scheduleSend(ctx, id, Number(body.at))), undoSeconds: null };
@@ -371,89 +383,105 @@ app.post("/api/drafts/:id/send", async (c) => {
   return c.json(result);
 });
 
-app.post("/api/drafts/:id/cancel-send", async (c) => c.json(forApp(c, await mailbox.cancelSend(human(c.env), Number(c.req.param("id"))))));
+app.post("/api/drafts/:id/cancel-send", async (c) => c.json(forApp(c, await mailbox.cancelSend(human(c), Number(c.req.param("id"))))));
 
 app.post("/api/drafts/:id/discard", async (c) => {
-  await mailbox.discardDraft(human(c.env), Number(c.req.param("id")));
+  await mailbox.discardDraft(human(c), Number(c.req.param("id")));
   return c.json({ ok: true });
 });
 
-app.get("/api/changes", async (c) => c.json(await getChanges(db(c.env))));
+app.get("/api/changes", async (c) => c.json(await getChanges(db(c))));
 
-app.post("/api/sync", async (c) => c.json(await syncAndSort(c.env)));
+app.post("/api/sync", async (c) => c.json(await syncAndSort(c.env, db(c))));
 
-app.get("/api/sorter", async (c) => c.json(await sorterStatus(c.env, db(c.env))));
+app.get("/api/sorter", async (c) => c.json(await sorterStatus(c.env, db(c))));
 
 app.post("/api/sorter", async (c) => {
   type Patch = { enabled?: boolean; archiveNoise?: boolean; model?: string };
   const body = await c.req.json<Patch>().catch(() => ({}) as Patch);
   try {
-    const settings = await updateSorterSettings(c.env, db(c.env), body);
-    if (settings.enabled) await sortNewMail(c.env, settings, 25);
+    const settings = await updateSorterSettings(c.env, db(c), body);
+    if (settings.enabled) await sortNewMail(c.env, db(c), settings, 25);
   } catch (err) {
     if (err instanceof SorterError) return c.json({ error: err.message }, 400);
     throw err;
   }
-  return c.json(await sorterStatus(c.env, db(c.env)));
+  return c.json(await sorterStatus(c.env, db(c)));
 });
 
 // Has the sorter forget one thing it was taught. The email keeps its category.
 app.delete("/api/sorter/lessons/:thread", async (c) => {
-  await forgettingLesson(db(c.env), c.req.param("thread")).run();
-  return c.json(await sorterStatus(c.env, db(c.env)));
+  await forgettingLesson(db(c), c.req.param("thread")).run();
+  return c.json(await sorterStatus(c.env, db(c)));
 });
 
-app.get("/api/replies", async (c) => c.json(await repliesStatus(c.env, db(c.env))));
+app.get("/api/replies", async (c) => c.json(await repliesStatus(c.env, db(c))));
 
 app.post("/api/replies", async (c) => {
   type Patch = { ahead?: boolean; model?: string };
-  const settings = await updateRepliesSettings(c.env, db(c.env), await c.req.json<Patch>().catch(() => ({}) as Patch));
+  const settings = await updateRepliesSettings(c.env, db(c), await c.req.json<Patch>().catch(() => ({}) as Patch));
   // For real mail the schedule starts within two minutes: writing takes too long to wait for here.
   if (settings.ahead && isDemo(c.env)) {
-    for (let i = 0; i < 5; i++) await draftAhead(c.env, db(c.env), providerFor(c.env, db(c.env)));
+    for (let i = 0; i < 5; i++) await draftAhead(c.env, db(c), providerFor(c.env, db(c)));
   }
-  return c.json(await repliesStatus(c.env, db(c.env)));
+  return c.json(await repliesStatus(c.env, db(c)));
 });
 
-app.get("/api/read-status", async (c) => c.json({ enabled: await readStatusEnabled(db(c.env)) }));
+app.get("/api/read-status", async (c) => c.json({ enabled: await readStatusEnabled(db(c)) }));
 
 app.post("/api/read-status", async (c) => {
   const body = await c.req.json<{ enabled?: boolean }>().catch(() => ({}) as { enabled?: boolean });
-  if (body.enabled !== undefined) await setReadStatusEnabled(db(c.env), Boolean(body.enabled));
-  return c.json({ enabled: await readStatusEnabled(db(c.env)) });
+  if (body.enabled !== undefined) await setReadStatusEnabled(db(c), Boolean(body.enabled));
+  return c.json({ enabled: await readStatusEnabled(db(c)) });
 });
 
-app.get("/api/contacts", async (c) => c.json(await listContacts(db(c.env))));
+app.get("/api/contacts", async (c) => c.json(await listContacts(db(c))));
 
-app.get("/api/signature", async (c) => c.json(forApp(c, await getSignature(db(c.env)))));
+app.get("/api/signature", async (c) => c.json(forApp(c, await getSignature(db(c)))));
 
 app.put("/api/signature", async (c) => {
   const body = await c.req.json<{ text?: unknown; marks?: unknown }>().catch(() => ({}) as { text?: unknown; marks?: unknown });
   if (typeof body.text !== "string") return c.json({ error: "A signature needs its text." }, 400);
   if (body.text.length > MAX_SIGNATURE_LENGTH) return c.json({ error: "That signature is too long." }, 400);
-  const marks = knowsLooks(c) ? body.marks : withHidden(body.marks, body.text.trimEnd(), await getSignature(db(c.env)));
-  return c.json(forApp(c, await setSignature(db(c.env), { text: body.text, marks })));
+  const marks = knowsLooks(c) ? body.marks : withHidden(body.marks, body.text.trimEnd(), await getSignature(db(c)));
+  return c.json(forApp(c, await setSignature(db(c), { text: body.text, marks })));
 });
 
-app.get("/api/undo-send", async (c) => c.json({ seconds: await undoSendSeconds(db(c.env)), choices: UNDO_SEND_CHOICES }));
+app.get("/api/undo-send", async (c) => c.json({ seconds: await undoSendSeconds(db(c)), choices: UNDO_SEND_CHOICES }));
 
 app.post("/api/undo-send", async (c) => {
   const body = await c.req.json<{ seconds?: number }>().catch(() => ({}) as { seconds?: number });
   if (body.seconds === undefined || !UNDO_SEND_CHOICES.includes(body.seconds)) {
     return c.json({ error: `Undo Send can hold mail for ${UNDO_SEND_CHOICES.join(", ")} seconds.` }, 400);
   }
-  await setUndoSendSeconds(db(c.env), body.seconds);
+  await setUndoSendSeconds(db(c), body.seconds);
   return c.json({ seconds: body.seconds, choices: UNDO_SEND_CHOICES });
 });
 
-app.post("/api/settings/mcp-token", async (c) => c.json({ token: await rotateMcpToken(db(c.env)) }));
+// ---------- accounts ----------
+
+/** What an app opens in a browser, as /auth/login?link=…, to add an account or sign in to one again. */
+app.post("/api/accounts/link", async (c) => {
+  const body = await c.req.json<{ account?: number }>().catch(() => ({}) as { account?: number });
+  return c.json({ link: await makeAccountLink(db(c), body.account === undefined ? null : Number(body.account)) });
+});
+
+app.delete("/api/accounts/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isSafeInteger(id)) return c.json({ error: "Tern doesn't know that account." }, 400);
+  await removeAccount(stored(c.env, id));
+  return c.json({ ok: true });
+});
+
+app.post("/api/settings/mcp-token", async (c) => c.json({ token: await rotateMcpToken(db(c)) }));
 
 // ---------- MCP for agents ----------
 
 app.on(["GET", "DELETE"], "/mcp", (c) => c.json({ error: "Tern's MCP endpoint takes POST only." }, 405));
 
 app.post("/mcp", async (c) => {
-  if (!(await checkMcpToken(db(c.env), c.req.header("authorization")))) {
+  const account = await mcpTokenAccount(stored(c.env), c.req.header("authorization"));
+  if (account === null) {
     c.header("WWW-Authenticate", 'Bearer realm="tern"');
     return c.json({ error: "Missing or wrong agent token. Make one in Tern's settings." }, 401);
   }
@@ -463,7 +491,8 @@ app.post("/mcp", async (c) => {
   } catch {
     return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
-  const ctx = { db: db(c.env), provider: providerFor(c.env, db(c.env)) };
+  const d = stored(c.env, account);
+  const ctx = { db: d, provider: providerFor(c.env, d) };
   if (Array.isArray(payload)) {
     const out = (await Promise.all(payload.map((p) => handleRpc(p, ctx)))).filter(Boolean);
     return out.length ? c.json(out) : c.body(null, 202);
@@ -473,9 +502,9 @@ app.post("/mcp", async (c) => {
 });
 
 /** Files new inbox mail when the sorter is on. Gmail's tabs are used even without an AI key. */
-async function sortNewMail(env: Env, settings: SorterSettings, limit = 10) {
+async function sortNewMail(env: Env, d: Db, settings: SorterSettings, limit = 10) {
   if (!settings.enabled) return { sorted: 0 };
-  return runSorter(db(env), providerFor(env, db(env)), classifierFor(env, settings), { limit, settings });
+  return runSorter(d, providerFor(env, d), classifierFor(env, settings), { limit, settings });
 }
 
 /**
@@ -488,9 +517,9 @@ async function lookAhead(d: Db, now = Date.now()) {
     {
       stmt: d
         .prepare(
-          `SELECT EXISTS (SELECT 1 FROM drafts WHERE send_at IS NOT NULL
+          `SELECT EXISTS (SELECT 1 FROM drafts WHERE ${ours(d)} AND send_at IS NOT NULL
              AND ((status = 'pending' AND send_at <= ?1) OR (status = 'sent' AND sent_message_id IS NULL))) AS sends,
-           EXISTS (SELECT 1 FROM threads WHERE snoozed_until IS NOT NULL AND snoozed_until <= ?1) AS wakes`,
+           EXISTS (SELECT 1 FROM threads WHERE ${ours(d)} AND snoozed_until IS NOT NULL AND snoozed_until <= ?1) AS wakes`,
         )
         .bind(now),
       read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes) }),
@@ -500,40 +529,85 @@ async function lookAhead(d: Db, now = Date.now()) {
   return { ...due, settings };
 }
 
+type Ahead = Awaited<ReturnType<typeof lookAhead>>;
+
+/** Sends what is due, if anything is. Returns how many it tried. */
+async function sendsDue(env: Env, d: Db, ahead: Ahead): Promise<number> {
+  if (!ahead.sends) return 0;
+  return mailbox.sendDue(d, providerFor(env, d)).catch((err) => {
+    console.error("scheduled sends failed", err);
+    return 0;
+  });
+}
+
+/** A run's part of what one Worker run may do, when it's shared between accounts. */
+interface Share {
+  ahead: Ahead;
+  /** How many threads it may fetch from Gmail, and how many it may sort. */
+  fetches: number;
+  sorts: number;
+}
+
 /**
- * Sends mail that is due, wakes snoozes, syncs and sorts: the 2-minute schedule, each Gmail push
- * and pull-to-refresh. Only one run syncs at a time. A second one that arrives meanwhile reports `busy` and leaves
- * the first to go round again for it (see lease.ts).
+ * Sends one account's mail that is due, wakes its snoozes, syncs and sorts: the 2-minute schedule, each
+ * Gmail push and pull-to-refresh. Only one run syncs an account at a time. A second one that arrives
+ * meanwhile reports `busy` and leaves the first to go round again for it (see lease.ts).
  */
-async function syncAndSort(env: Env, gmail?: GmailClient, ahead?: Awaited<ReturnType<typeof lookAhead>>) {
-  const d = db(env);
-  ahead ??= await lookAhead(d);
-  const { sends: sendsDue, wakes, settings } = ahead;
+async function syncAndSort(env: Env, d: Db, gmail?: GmailClient, share?: Share) {
+  const ahead = share?.ahead ?? (await lookAhead(d));
+  // Each send used two requests of the allowance. Outside the lease and first, so a long or failing sync never holds up a scheduled message.
+  const fetches = share?.fetches ?? THREADS_PER_RUN - (await sendsDue(env, d, ahead)) * 2;
+  const { wakes, settings } = ahead;
   const done: { woke: number; fetched: number; synced: SyncResult | { demo: true } | null } = { woke: 0, fetched: 0, synced: null };
-  // Outside the lease and first, so a long or failing sync never holds up a scheduled message.
-  const sends = !sendsDue
-    ? 0
-    : await mailbox.sendDue(d, providerFor(env, d)).catch((err) => {
-        console.error("scheduled sends failed", err);
-        return 0;
-      });
   const ran = await exclusively(d, "sync", async (round) => {
     if (wakes || round) done.woke += await mailbox.wakeSnoozed(d, providerFor(env, d));
     if (isDemo(env)) {
       done.synced = { demo: true };
       return;
     }
-    // A second round shares the first one's allowance of threads to fetch, and each send used two requests of it.
-    const result = await syncGmail(env, d, gmail, THREADS_PER_RUN - done.fetched - sends * 2);
+    // A second round shares the first one's allowance of threads to fetch.
+    const result = await syncGmail(env, d, gmail, fetches - done.fetched);
     done.fetched += result.fetched;
     done.synced = { ...result, fetched: done.fetched };
   });
   if (!ran) return { busy: true, woke: 0, sorted: 0 };
-  const sorted = await sortNewMail(env, parseSorterSettings(settings[SORTER_KEY]));
+  const sorted = await sortNewMail(env, d, parseSorterSettings(settings[SORTER_KEY]), share?.sorts);
   if (parseRepliesSettings(settings[REPLIES_KEY]).ahead) {
     await settleReplies(d, providerFor(env, d)).catch((err) => console.error("settling replies failed", err));
   }
   return { ...done.synced, woke: done.woke, sorted: sorted.sorted };
+}
+
+/** What every account can count on fetching in a run, however much another has to catch up on. */
+const FETCHES_KEPT = 5;
+const SORTS_PER_RUN = 10;
+
+/**
+ * Syncs these accounts one after another. Cloudflare limits how many requests one run can make, so they
+ * share one allowance: what an account with nothing new leaves goes to the next. One that fails, such as
+ * an account that has to sign in again, doesn't stop the others. `then` is for each account once it's synced.
+ */
+async function syncAccounts(env: Env, accounts: number[], then?: (d: Db, ahead: Ahead, fetched: number, left: number) => Promise<void>) {
+  const runs = await Promise.all(
+    accounts.map(async (id) => {
+      const d = stored(env, id);
+      return { d, ahead: await lookAhead(d) };
+    }),
+  );
+  // Everyone's due mail first, so none waits for another account's sync.
+  const sends = await Promise.all(runs.map(({ d, ahead }) => sendsDue(env, d, ahead)));
+  let left = THREADS_PER_RUN - sends.reduce((a, b) => a + b, 0) * 2;
+  for (const [i, { d, ahead }] of runs.entries()) {
+    const after = runs.length - 1 - i;
+    try {
+      const synced = await syncAndSort(env, d, undefined, { ahead, fetches: left - after * FETCHES_KEPT, sorts: Math.ceil(SORTS_PER_RUN / runs.length) });
+      const fetched = "fetched" in synced ? synced.fetched : 0;
+      left -= fetched;
+      await then?.(d, ahead, fetched, left - after * FETCHES_KEPT);
+    } catch (err) {
+      console.error(`syncing account ${d.account} failed`, err);
+    }
+  }
 }
 
 /** Looking for earlier mail takes requests to Gmail too, of the same allowance as the sync's. */
@@ -544,24 +618,20 @@ export default {
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
       (async () => {
-        const d = db(env);
-        const ahead = await lookAhead(d);
-        const { settings } = ahead;
-        const synced = await syncAndSort(env, undefined, ahead);
-        // Only on the schedule, which has the minutes that writing can take. After a big sync it waits for the next run.
-        if (parseRepliesSettings(settings[REPLIES_KEY]).ahead && !("fetched" in synced && synced.fetched > MAX_FETCHED_TO_WRITE)) {
-          await draftAhead(env, d, providerFor(env, d));
-        }
-        if (settings[TRIAL_KEY]) await runTrial(env, d);
-        if (settings[REPLY_TRIAL_KEY]) await runReplyTrial(env, d);
-        if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
-        if (settings[PACKAGES_READ_KEY] !== READ_ALL) await readOlderPackages(d);
-        if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) {
-          await fillAttachments(d, new GmailClient(env, d), THREADS_PER_RUN - ("fetched" in synced ? synced.fetched : 0));
-        }
+        await syncAccounts(env, await accountIds(stored(env)), async (d, { settings }, fetched, left) => {
+          // Only on the schedule, which has the minutes that writing can take. After a big sync it waits for the next run.
+          if (parseRepliesSettings(settings[REPLIES_KEY]).ahead && fetched <= MAX_FETCHED_TO_WRITE) {
+            await draftAhead(env, d, providerFor(env, d));
+          }
+          if (settings[TRIAL_KEY]) await runTrial(env, d);
+          if (settings[REPLY_TRIAL_KEY]) await runReplyTrial(env, d);
+          if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
+          if (settings[PACKAGES_READ_KEY] !== READ_ALL) await readOlderPackages(d);
+          if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) await fillAttachments(d, new GmailClient(env, d), left);
+        });
       })().catch((err) => console.error("scheduled sync failed", err)),
     );
   },
 } satisfies ExportedHandler<Env>;
 
-export { app, syncAndSort };
+export { app, syncAccounts, syncAndSort };

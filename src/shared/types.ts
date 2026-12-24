@@ -373,6 +373,18 @@ export interface Changes {
   actedAt: number;
   lastSyncAt: number | null;
   lastSyncError: string | null;
+  /** Every account in Tern, the one that signs in first. */
+  accounts: Account[];
+}
+
+/** One of the Gmail accounts in Tern. */
+export interface Account {
+  id: number;
+  email: string;
+  /** Unread threads in its inbox. */
+  unread: number;
+  /** Why its last sync failed, if it did. */
+  problem: string | null;
 }
 
 /** How much is in each section and tab. */

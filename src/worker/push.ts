@@ -1,4 +1,5 @@
 import type { Db } from "./db";
+import { accountIds, accountNamed } from "./accounts";
 import { getAccount, getSetting, setSetting } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
@@ -29,6 +30,20 @@ export async function ensureWatch(env: Env, db: Db, gmail = new GmailClient(env,
   const watch = await gmail.watch(env.GMAIL_PUSH_TOPIC!);
   await setSetting(db, WATCH_KEY, String(watch.expiration));
   return true;
+}
+
+/** Whose mail a push is about, which its message names. One that can't be read means all of them; an account that has been removed, none. */
+export async function pushedAccounts(db: Db, body: string): Promise<number[]> {
+  let email: unknown;
+  try {
+    const { message } = JSON.parse(body) as { message: { data: string } };
+    email = base64UrlJson<{ emailAddress?: unknown }>(message.data).emailAddress;
+  } catch {
+    // Not what Gmail sends. The accounts are few, so look at each.
+  }
+  if (typeof email !== "string") return accountIds(db);
+  const id = await accountNamed(db, email);
+  return id === null ? [] : [id];
 }
 
 type Jwk = JsonWebKey & { kid?: string };

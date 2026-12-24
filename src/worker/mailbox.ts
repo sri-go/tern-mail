@@ -11,6 +11,7 @@ import {
   getThreadRow,
   isHiddenLabel,
   messageHeads,
+  ours,
   relabel,
   rowToAction,
   rowToDraft,
@@ -68,7 +69,7 @@ const PROTECTED_LABELS = new Set(["TRASH", "SPAM", "SENT", "DRAFT", "CHAT"]);
 
 function logEntry(ctx: Ctx, kind: ActionKind, threadId: string | null, params: Record<string, unknown>, undo: UndoSpec | null): Stmt {
   return ctx.db
-    .prepare("INSERT INTO actions (created_at, actor, kind, thread_id, params, reason, undo, by_sorter) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .prepare(`INSERT INTO actions (created_at, actor, kind, thread_id, params, reason, undo, by_sorter, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${ctx.db.account})`)
     .bind(Date.now(), ctx.actor, kind, threadId, JSON.stringify(params), (ctx.reason ?? "").slice(0, 500), undo ? JSON.stringify(undo) : null, ctx.sorter ? 1 : 0);
 }
 
@@ -194,7 +195,7 @@ export async function categorize(ctx: Ctx, threadId: string, category: string): 
   const now = lessonFrom(thread, chosen);
   const change = await changeLabels(ctx, "label", thread, add ? [add] : [], remove, { category: chosen }, undefined, { now, before });
   // The person has sorted it, so the sorter needn't.
-  if (change.changed) await ctx.db.prepare("UPDATE threads SET sorted_at = ? WHERE id = ?").bind(now.createdAt, threadId).run();
+  if (change.changed) await ctx.db.prepare(`UPDATE threads SET sorted_at = ? WHERE id = ? AND ${ours(ctx.db)}`).bind(now.createdAt, threadId).run();
   return change;
 }
 
@@ -214,7 +215,7 @@ export async function unsnooze(ctx: Ctx, threadId: string): Promise<ThreadChange
 /** Brings back every thread whose snooze has run out. */
 export async function wakeSnoozed(db: Db, provider: MailProvider): Promise<number> {
   const { results } = await db
-    .prepare("SELECT id FROM threads WHERE snoozed_until IS NOT NULL AND snoozed_until <= ? LIMIT 25")
+    .prepare(`SELECT id FROM threads WHERE ${ours(db)} AND snoozed_until IS NOT NULL AND snoozed_until <= ? LIMIT 25`)
     .bind(Date.now())
     .all<{ id: string }>();
   for (const r of results) await unsnooze({ db, provider, actor: "human", reason: "Snooze ended" }, r.id);
@@ -236,10 +237,9 @@ export function actionsToReview(db: Db, limit?: number): Ask<ActionRecord[]> {
 
 export function actionsBy(db: Db, opts: { limit?: number; actor?: Actor; and?: string } = {}): Ask<ActionRecord[]> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
-  const wanted = [opts.actor && "a.actor = ?", opts.and].filter(Boolean);
-  const where = wanted.length ? `WHERE ${wanted.join(" AND ")}` : "";
+  const where = [ours(db, "a"), opts.actor && "a.actor = ?", opts.and].filter(Boolean).join(" AND ");
   const stmt = db.prepare(
-    `SELECT a.*, t.subject AS thread_subject FROM actions a LEFT JOIN threads t ON t.id = a.thread_id ${where} ORDER BY a.id DESC LIMIT ${limit}`,
+    `SELECT a.*, t.subject AS thread_subject FROM actions a LEFT JOIN threads t ON t.id = a.thread_id WHERE ${where} ORDER BY a.id DESC LIMIT ${limit}`,
   );
   return { stmt: opts.actor ? stmt.bind(opts.actor) : stmt, read: (rows) => rows.map(rowToAction) };
 }
@@ -248,9 +248,9 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
   ctx.provider.prepare();
   const [row, thread] = await ask(
     ctx.db,
-    { stmt: ctx.db.prepare("SELECT * FROM actions WHERE id = ?").bind(actionId), read: ([r]) => r },
+    { stmt: ctx.db.prepare(`SELECT * FROM actions WHERE id = ? AND ${ours(ctx.db)}`).bind(actionId), read: ([r]) => r },
     {
-      stmt: ctx.db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = (SELECT thread_id FROM actions WHERE id = ?)`).bind(actionId),
+      stmt: ctx.db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = (SELECT thread_id FROM actions WHERE id = ?) AND ${ours(ctx.db)}`).bind(actionId),
       read: ([r]) => (r ? rowToThread(r) : null),
     },
   );
@@ -258,7 +258,7 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
   if (row.undone_at != null) throw new MailboxError("That action was already undone.");
   if (row.undo == null) throw new MailboxError("That action can't be undone.");
   const spec = JSON.parse(String(row.undo)) as UndoSpec;
-  const undone = ctx.db.prepare("UPDATE actions SET undone_at = ? WHERE id = ?").bind(Date.now(), actionId);
+  const undone = ctx.db.prepare(`UPDATE actions SET undone_at = ? WHERE id = ? AND ${ours(ctx.db)}`).bind(Date.now(), actionId);
   if (spec.type === "labels") {
     const { id, labels } = found(thread, String(row.thread_id));
     const add = spec.add.filter((l) => !labels.includes(l));
@@ -277,7 +277,7 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     const draft = await getDraft(ctx.db, spec.draftId);
     if (draft?.status === "pending" && draft.sendAt !== null) throw new MailboxError("That draft is scheduled to send. Cancel the send first.", 409);
     const res = await ctx.db
-      .prepare("UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NULL")
+      .prepare(`UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND ${ours(ctx.db)} AND status = 'pending' AND send_at IS NULL`)
       .bind(Date.now(), spec.draftId)
       .run();
     if (res.meta.changes) await dropAttachments(ctx.db, spec.draftId);
@@ -321,7 +321,7 @@ export async function addEvent(ctx: Ctx, asked: object): Promise<AddedEvent> {
   const undo: UndoSpec = { type: "remove_event", eventId: event.id };
   // Asked again because the first answer got lost: it's the same event, so it's in the log once.
   const logged = await ctx.db
-    .prepare("SELECT id FROM actions WHERE kind = 'add_event' AND undo = ? AND undone_at IS NULL")
+    .prepare(`SELECT id FROM actions WHERE ${ours(ctx.db)} AND kind = 'add_event' AND undo = ? AND undone_at IS NULL`)
     .bind(JSON.stringify(undo))
     .first<{ id: number }>();
   // As with answers, the log agents can read doesn't say what the event is.
@@ -354,15 +354,15 @@ export function draftsIn(db: Db, list: DraftList, limit = 50): [Ask<(files: Draf
   const max = Math.min(Math.max(limit, 1), 200);
   return [
     {
-      stmt: db.prepare(`${DRAFT_SELECT} WHERE ${DRAFT_LISTS[list]} LIMIT ?`).bind(max),
+      stmt: db.prepare(`${DRAFT_SELECT} WHERE ${ours(db, "d")} AND ${DRAFT_LISTS[list]} LIMIT ?`).bind(max),
       read: (rows) => (files) => rows.map((r) => rowToDraft(r, files.get(Number(r.id)))),
     },
-    filesOf(db, `SELECT id FROM (SELECT d.id FROM drafts d WHERE ${DRAFT_LISTS[list]} LIMIT ?)`, max),
+    filesOf(db, `SELECT id FROM (SELECT d.id FROM drafts d WHERE ${ours(db, "d")} AND ${DRAFT_LISTS[list]} LIMIT ?)`, max),
   ];
 }
 
 export async function getDraft(db: Db, id: number): Promise<Draft | null> {
-  const [draft, files] = await ask(db, { stmt: db.prepare(`${DRAFT_SELECT} WHERE d.id = ?`).bind(id), read: ([r]) => r }, filesOf(db, "?", id));
+  const [draft, files] = await ask(db, { stmt: db.prepare(`${DRAFT_SELECT} WHERE d.id = ? AND ${ours(db, "d")}`).bind(id), read: ([r]) => r }, filesOf(db, "?", id));
   return draft ? rowToDraft(draft, files.get(id)) : null;
 }
 
@@ -438,7 +438,7 @@ export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
   const t = Date.now();
   const res = await ctx.db
     .prepare(
-      "INSERT INTO drafts (created_at, updated_at, created_by, thread_id, in_reply_to_message_id, to_addrs, cc_addrs, bcc_addrs, subject, body, marks, signature, reason, forward_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO drafts (created_at, updated_at, created_by, thread_id, in_reply_to_message_id, to_addrs, cc_addrs, bcc_addrs, subject, body, marks, signature, reason, forward_message_id, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${ctx.db.account})`,
     )
     .bind(
       t, t, ctx.actor, input.threadId ?? null, inReplyTo, to, cc, bcc, subject, body,
@@ -464,7 +464,7 @@ async function requireEditable(db: Db, id: number): Promise<Draft> {
 
 /** The email a draft forwards, with only these columns filled in. */
 async function requireMessage(db: Db, threadId: string, messageId: string, columns = "*"): Promise<Message> {
-  const row = await db.prepare(`SELECT ${columns} FROM messages WHERE id = ? AND thread_id = ?`).bind(messageId, threadId).first();
+  const row = await db.prepare(`SELECT ${columns} FROM messages WHERE id = ? AND thread_id = ? AND ${ours(db)}`).bind(messageId, threadId).first();
   if (!row) throw new MailboxError("The email you're forwarding is no longer in this thread.", 404);
   return rowToMessage(row);
 }
@@ -476,7 +476,7 @@ export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draf
   const marks = patch.marks !== undefined ? cleanMarks(body, patch.marks) : body === draft.body ? draft.marks : [];
   const res = await ctx.db
     .prepare(
-      "UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, subject = ?, body = ?, marks = ?, signature = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NULL",
+      `UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, subject = ?, body = ?, marks = ?, signature = ?, send_error = NULL, updated_at = ? WHERE id = ? AND ${ours(ctx.db)} AND status = 'pending' AND send_at IS NULL`,
     )
     .bind(
       patch.to ?? draft.to, patch.cc ?? draft.cc, patch.bcc ?? draft.bcc, patch.subject ?? draft.subject, body,
@@ -494,7 +494,7 @@ export async function updateDraft(ctx: Ctx, id: number, patch: Partial<Pick<Draf
 async function closeDraftUndo(db: Db, draftId: number, kinds: ActionKind[] = ["draft", "schedule_send"]) {
   await db
     .prepare(
-      `UPDATE actions SET undo = NULL WHERE created_at >= (SELECT created_at FROM drafts WHERE id = ?)
+      `UPDATE actions SET undo = NULL WHERE ${ours(db)} AND created_at >= (SELECT created_at FROM drafts WHERE id = ?)
        AND kind IN (${kinds.map(() => "?").join(", ")}) AND undone_at IS NULL AND json_extract(params, '$.draftId') = ?`,
     )
     .bind(draftId, ...kinds, draftId)
@@ -505,7 +505,7 @@ export async function discardDraft(ctx: Ctx, id: number) {
   const draft = await getDraft(ctx.db, id);
   if (!draft) throw new MailboxError(`No draft with id ${id}`, 404);
   const res = await ctx.db
-    .prepare("UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NULL")
+    .prepare(`UPDATE drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND ${ours(ctx.db)} AND status = 'pending' AND send_at IS NULL`)
     .bind(Date.now(), id)
     .run();
   if (!res.meta.changes) throw new MailboxError("That draft is no longer waiting for review.");
@@ -655,7 +655,7 @@ export const blanksIn = (text: string) => text.match(/\[[^[\]\n]{1,80}\]/g) ?? [
 async function requireFilledIn(db: Db, draft: Draft) {
   const blanks = draft.threadId ? blanksIn(draft.body) : [];
   if (!blanks.length) return;
-  const { results } = await db.prepare("SELECT body FROM replies WHERE thread_id = ?").bind(draft.threadId).all<{ body: string }>();
+  const { results } = await db.prepare(`SELECT body FROM replies WHERE thread_id = ? AND ${ours(db)}`).bind(draft.threadId).all<{ body: string }>();
   const left = blanks.find((b) => results.some((r) => r.body.includes(b)));
   if (left) throw new MailboxError(`There's still a blank to fill in: ${left}`);
 }
@@ -692,7 +692,7 @@ export async function scheduleSend(ctx: Ctx, id: number, at: number): Promise<{ 
   const draft = await requireSendable(ctx.db, id);
   const res = await ctx.db
     .prepare(
-      "UPDATE drafts SET send_at = ?, send_origin = ?, send_error = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NULL",
+      `UPDATE drafts SET send_at = ?, send_origin = ?, send_error = NULL, updated_at = ? WHERE id = ? AND ${ours(ctx.db)} AND status = 'pending' AND send_at IS NULL`,
     )
     .bind(Math.round(at), ctx.origin ?? null, Date.now(), id)
     .run();
@@ -706,13 +706,13 @@ export async function scheduleSend(ctx: Ctx, id: number, at: number): Promise<{ 
 export async function cancelSend(ctx: Ctx, id: number): Promise<Draft> {
   requireSender(ctx);
   const res = await ctx.db
-    .prepare("UPDATE drafts SET send_at = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND send_at IS NOT NULL")
+    .prepare(`UPDATE drafts SET send_at = NULL, updated_at = ? WHERE id = ? AND ${ours(ctx.db)} AND status = 'pending' AND send_at IS NOT NULL`)
     .bind(Date.now(), id)
     .run();
   if (!res.meta.changes) throw new MailboxError("It's too late to take that back. It has already been sent.", 409);
   await ctx.db
     .prepare(
-      `UPDATE actions SET undone_at = ? WHERE created_at >= (SELECT created_at FROM drafts WHERE id = ?)
+      `UPDATE actions SET undone_at = ? WHERE ${ours(ctx.db)} AND created_at >= (SELECT created_at FROM drafts WHERE id = ?)
        AND kind = 'schedule_send' AND undone_at IS NULL AND undo IS NOT NULL AND json_extract(params, '$.draftId') = ?`,
     )
     .bind(Date.now(), id, id)
@@ -758,7 +758,7 @@ async function outgoingBody(db: Db, draft: Draft): Promise<{ body: string; html?
  */
 async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageId: string; threadId: string } | null> {
   const claim = ctx.db.prepare(
-    `UPDATE drafts SET status = 'sent', send_error = NULL, updated_at = ? WHERE id = ? AND status = 'pending'${dueBy === undefined ? "" : " AND send_at <= ?"}`,
+    `UPDATE drafts SET status = 'sent', send_error = NULL, updated_at = ? WHERE id = ? AND ${ours(ctx.db)} AND status = 'pending'${dueBy === undefined ? "" : " AND send_at <= ?"}`,
   );
   const claimed = await (dueBy === undefined ? claim.bind(Date.now(), id) : claim.bind(Date.now(), id, dueBy)).run();
   if (!claimed.meta.changes) return null;
@@ -776,7 +776,7 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
     let references: string | undefined;
     if (draft.threadId && draft.inReplyToMessageId) {
       const parent = await ctx.db
-        .prepare("SELECT message_id_header AS id, references_header AS refs FROM messages WHERE id = ? AND thread_id = ?")
+        .prepare(`SELECT message_id_header AS id, references_header AS refs FROM messages WHERE id = ? AND thread_id = ? AND ${ours(ctx.db)}`)
         .bind(draft.inReplyToMessageId, draft.threadId)
         .first<{ id: string; refs: string }>();
       if (parent?.id) {
@@ -793,7 +793,7 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
   } catch (err) {
     const retry = dueBy !== undefined && draft.sendAt !== null && isBusy(err) && dueBy - draft.sendAt < RETRY_FOR_MS;
     if (retry) {
-      await ctx.db.prepare("UPDATE drafts SET status = 'pending', updated_at = ? WHERE id = ?").bind(Date.now(), id).run();
+      await ctx.db.prepare(`UPDATE drafts SET status = 'pending', updated_at = ? WHERE id = ? AND ${ours(ctx.db)}`).bind(Date.now(), id).run();
     } else {
       await returnToReview(ctx, draft, sendErrorText(err), dueBy !== undefined);
     }
@@ -801,7 +801,7 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
     throw err;
   }
   // It's out: nothing below may put the draft back.
-  await ctx.db.prepare("UPDATE drafts SET sent_message_id = ? WHERE id = ?").bind(sent.messageId, id).run();
+  await ctx.db.prepare(`UPDATE drafts SET sent_message_id = ? WHERE id = ? AND ${ours(ctx.db)}`).bind(sent.messageId, id).run();
   if (tracking) await attachMessage(ctx.db, tracking.token, sent.messageId);
   await closeDraftUndo(ctx.db, id);
   await dropAttachments(ctx.db, id);
@@ -812,7 +812,7 @@ async function deliver(ctx: Ctx, id: number, dueBy?: number): Promise<{ messageI
 /** Puts a message that didn't go out back in the review queue, saying why. Logged when nobody was there to see it fail. */
 async function returnToReview(ctx: Ctx, draft: Draft, why: string, log: boolean) {
   await ctx.db
-    .prepare("UPDATE drafts SET status = 'pending', send_at = NULL, send_error = ?, updated_at = ? WHERE id = ?")
+    .prepare(`UPDATE drafts SET status = 'pending', send_at = NULL, send_error = ?, updated_at = ? WHERE id = ? AND ${ours(ctx.db)}`)
     .bind(why, Date.now(), draft.id)
     .run();
   await closeDraftUndo(ctx.db, draft.id, ["schedule_send"]);
@@ -835,13 +835,13 @@ export async function sendDue(db: Db, provider: MailProvider, now = Date.now()):
     db,
     {
       stmt: db
-        .prepare("SELECT id FROM drafts WHERE status = 'sent' AND sent_message_id IS NULL AND send_at IS NOT NULL AND updated_at < ? LIMIT 5")
+        .prepare(`SELECT id FROM drafts WHERE ${ours(db)} AND status = 'sent' AND sent_message_id IS NULL AND send_at IS NOT NULL AND updated_at < ? LIMIT 5`)
         .bind(now - STUCK_MS),
       read: (rows) => rows.map((r) => Number(r.id)),
     },
     {
       stmt: db
-        .prepare("SELECT id, send_origin FROM drafts WHERE status = 'pending' AND send_at <= ? ORDER BY send_at LIMIT ?")
+        .prepare(`SELECT id, send_origin FROM drafts WHERE ${ours(db)} AND status = 'pending' AND send_at <= ? ORDER BY send_at LIMIT ?`)
         .bind(now, SENDS_PER_RUN),
       read: (rows) => rows as { id: number; send_origin: string | null }[],
     },

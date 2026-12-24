@@ -5,6 +5,7 @@ import SwiftUI
 /// down for it. Settings sits at the top, out of the way.
 struct MailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @State private var compose: DraftWriter?
     /// The page that isn't mail, when one is open: Review or Packages.
     @State private var aside: String?
@@ -21,6 +22,9 @@ struct MailView: View {
     /// The page on screen: a place in the mail, Review or Packages.
     private var page: String { aside ?? model.place }
     private var title: String { aside == nil ? model.mailboxTitle : aside == SectionBar.review ? "Review" : "Packages" }
+
+    /// Which account it is, when there are several.
+    private var subtitle: String { picking.on ? "" : model.sendsFrom ?? "" }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -46,6 +50,7 @@ struct MailView: View {
             .animation(Motion.page, value: page)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle(picking.on ? picking.title : title)
+            .navigationSubtitle(subtitle)
             .toolbarTitleMenu {
                 if picking.on {
                     // Nothing: another list would let go of what's selected.
@@ -55,6 +60,9 @@ struct MailView: View {
                     // Apart, since a split and a mailbox can share a name.
                     Section("Inbox") { placeButtons(model.inboxPlaces) }
                     Section("More") { placeButtons(model.otherPlaces) }
+                }
+                if accounts.several, !picking.on {
+                    Section("Accounts") { AccountChoices() }
                 }
             }
             .navigationDestination(for: ThreadSummary.self) { thread in

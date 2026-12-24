@@ -2,8 +2,9 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { CALENDAR_SCOPES, calendarAllowed, saveGrantedScopes } from "./calendar";
 import type { Db } from "./db";
-import { getAccount, getSetting, setSetting } from "./db";
-import { seedDemo } from "./demo";
+import { FIRST_ACCOUNT, forAccount, getAccount, getSetting, setSetting } from "./db";
+import { readAccountLink, saveAccount } from "./accounts";
+import { seedDemo, seedSecondDemo } from "./demo";
 import type { AppEnv } from "./env";
 import { isDemo } from "./env";
 import { GMAIL_SCOPES } from "./gmail";
@@ -11,6 +12,7 @@ import { noteOwnAddress } from "./readstatus";
 
 const STATE_COOKIE = "tern_oauth_state";
 const APP_COOKIE = "tern_app_challenge";
+const LINK_COOKIE = "tern_account_link";
 const SESSION_DAYS = 30;
 const APP_CODE_MINUTES = 5;
 /** Where a sign-in started from the iPhone app hands control back to it. */
@@ -129,10 +131,20 @@ export async function exchangeAppCode(db: Db, code: string, verifier: string): P
   return newSessionToken(db, email);
 }
 
+/** Hands control back to the app that added an account, or signed in to one again. It's signed in already, so there is no code. */
+const linkedRedirect = (c: Context<AppEnv>, account: number) => c.redirect(`${APP_CALLBACK}?account=${account}`);
+
+const LINK_EXPIRED = "This link has expired. Start again from the app.";
+
+/** Starts a sign-in to Tern itself or, with a `link` that a signed-in app asked for, to another account for it. */
 export async function startLogin(c: Context<AppEnv>, db: Db) {
   const app = c.req.query("app");
+  const token = c.req.query("link");
   if (app !== undefined && !APP_CHALLENGE.test(app)) return c.text("The app sent a sign-in request Tern can't read. Update the app and try again.", 400);
+  const link = token === undefined ? null : await readAccountLink(db, token, isDemo(c.env));
+  if (token !== undefined && !link) return c.text(LINK_EXPIRED, 400);
   if (isDemo(c.env)) {
+    if (link) return linkedRedirect(c, link.account ?? (await seedSecondDemo(db)));
     await seedDemo(db);
     const email = (await getAccount(db))!.email;
     if (app) return appRedirect(c, db, email, app);
@@ -146,17 +158,22 @@ export async function startLogin(c: Context<AppEnv>, db: Db) {
   setCookie(c, STATE_COOKIE, state, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
   if (app) setCookie(c, APP_COOKIE, app, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
   else deleteCookie(c, APP_COOKIE, { path: "/auth" });
+  if (token) setCookie(c, LINK_COOKIE, token, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
+  else deleteCookie(c, LINK_COOKIE, { path: "/auth" });
+  // The address Google should offer. For a new account the person picks one.
+  const account = link ? link.account : FIRST_ACCOUNT;
+  const hint = account === FIRST_ACCOUNT ? c.env.ALLOWED_EMAIL : account && (await getAccount(forAccount(db, account)))?.email;
   // Only once the person asks for their calendar, and then at every sign-in, so it stays connected.
-  const calendar = c.req.query("calendar") === "1" || (await calendarAllowed(db));
+  const calendar = c.req.query("calendar") === "1" || (account !== null && (await calendarAllowed(forAccount(db, account))));
   const params = new URLSearchParams({
     client_id: c.env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(c),
     response_type: "code",
     scope: [...GMAIL_SCOPES, ...(calendar ? CALENDAR_SCOPES : [])].join(" "),
     access_type: "offline",
-    prompt: "consent",
+    prompt: hint ? "consent" : "select_account consent",
     include_granted_scopes: "true",
-    login_hint: c.env.ALLOWED_EMAIL,
+    ...(hint ? { login_hint: hint } : {}),
     state,
   });
   return c.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
@@ -171,11 +188,16 @@ function decodeJwtPayload(jwt: string): Record<string, unknown> {
 export async function finishLogin(c: Context<AppEnv>, db: Db) {
   const url = new URL(c.req.url);
   const state = getCookie(c, STATE_COOKIE);
+  const linkToken = getCookie(c, LINK_COOKIE);
   deleteCookie(c, STATE_COOKIE, { path: "/auth" });
+  deleteCookie(c, LINK_COOKIE, { path: "/auth" });
   if (url.searchParams.get("error")) return c.text(`Google sign-in was cancelled: ${url.searchParams.get("error")}`, 400);
   if (!state || state !== url.searchParams.get("state")) return c.text("Sign-in expired. Start again from the app.", 400);
   const code = url.searchParams.get("code");
   if (!code) return c.text("Google didn't return a sign-in code.", 400);
+
+  const link = linkToken ? await readAccountLink(db, linkToken, true) : null;
+  if (linkToken && !link) return c.text(LINK_EXPIRED, 400);
 
   // The token response comes straight from Google over TLS, so its id_token can be trusted as is.
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -200,25 +222,25 @@ export async function finishLogin(c: Context<AppEnv>, db: Db) {
   if (!res.ok || !tokens.id_token || !tokens.access_token) return c.text(`Google sign-in failed: ${tokens.error ?? res.status}`, 400);
   const claims = decodeJwtPayload(tokens.id_token);
   const email = String(claims.email ?? "").toLowerCase();
-  if (!claims.email_verified || email !== (c.env.ALLOWED_EMAIL ?? "").toLowerCase()) {
+  // Any account of theirs can be added, but only by an app that is signed in, which is who gets a link.
+  if (!claims.email_verified || !email || (!link && email !== (c.env.ALLOWED_EMAIL ?? "").toLowerCase())) {
     return c.text("This Google account isn't allowed to use this Tern.", 403);
   }
   if (!tokens.scope?.includes("gmail.modify")) {
     return c.text("Tern needs Gmail access. Sign in again and tick the Gmail box on Google's screen.", 400);
   }
-  const existing = await getAccount(db);
-  if (existing && existing.email !== email) return c.text("This Tern is already connected to another account.", 409);
-  if (existing) {
-    await db
-      .prepare("UPDATE account SET refresh_token = COALESCE(?, refresh_token), access_token = ?, access_expires_at = ? WHERE id = 1")
-      .bind(tokens.refresh_token ?? null, tokens.access_token, Date.now() + (tokens.expires_in ?? 3600) * 1000)
-      .run();
-  } else {
-    await db
-      .prepare("INSERT INTO account (id, email, refresh_token, access_token, access_expires_at) VALUES (1, ?, ?, ?, ?)")
-      .bind(email, tokens.refresh_token ?? null, tokens.access_token, Date.now() + (tokens.expires_in ?? 3600) * 1000)
-      .run();
+  const signedIn = { ...tokens, access_token: tokens.access_token };
+  if (link) {
+    // Signing in again to one account mustn't quietly add another.
+    const wanted = link.account && (await getAccount(forAccount(db, link.account)))?.email;
+    if (wanted && wanted !== email) return c.text(`Sign in with ${wanted}. To add ${email}, use Add account in Tern's settings.`, 409);
+    const account = await saveAccount(db, email, signedIn);
+    await saveGrantedScopes(forAccount(db, account), tokens.scope);
+    return linkedRedirect(c, account);
   }
+  const first = await getAccount(db);
+  if (first && first.email !== email) return c.text("This Tern is already connected to another account.", 409);
+  await saveAccount(db, email, signedIn);
   await saveGrantedScopes(db, tokens.scope);
   const app = getCookie(c, APP_COOKIE);
   if (app && APP_CHALLENGE.test(app)) {
@@ -239,9 +261,12 @@ export async function rotateMcpToken(db: Db): Promise<string> {
   return token;
 }
 
-export async function checkMcpToken(db: Db, authorization: string | undefined): Promise<boolean> {
+/** The account an agent's token is for, or null if it's not a token of this Tern. Each account has its own, which reaches no other. */
+export async function mcpTokenAccount(db: Db, authorization: string | undefined): Promise<number | null> {
   const token = authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
-  if (!token) return false;
-  const stored = await getSetting(db, MCP_TOKEN_KEY);
-  return Boolean(stored) && stored === (await sha256(token));
+  if (!token) return null;
+  const hash = await sha256(token);
+  const { results } = await db.prepare("SELECT id FROM account ORDER BY id").all<{ id: number }>();
+  for (const { id } of results) if ((await getSetting(forAccount(db, id), MCP_TOKEN_KEY)) === hash) return id;
+  return null;
 }

@@ -92,6 +92,9 @@ jobs:
           shoot calendars "-startTab calendars"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
+          shoot second-account "-secondAccount open -snapshotWidth 1512"
+          shoot second-compose "-secondAccount open -startTab compose"
+          shoot settings-accounts "-secondAccount open -startTab settings -settingsPage account"
           # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
           source .github/demo-token.sh
           setting() {
@@ -116,14 +119,16 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          offline before-offline ""
+          offline before-offline "-openAccount 1"
+          offline second-before-offline "-openAccount 2"
           pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
           ! curl -s http://localhost:8787/auth/info
-          offline offline "-startTab offline"
+          offline offline "-openAccount 1 -startTab offline"
+          offline second-offline "-openAccount 2 -startTab offline"
           nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          offline back-online ""
-          node .github/check-offline.mjs "$TOKEN"
+          # Only the first account is on screen now, but what waits in the second has to go out as well.
+          offline back-online "-openAccount 1"
           grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
           grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
           ls -la shots
@@ -131,6 +136,9 @@ jobs:
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
+          # Last, so a failure still has its screenshots.
+          find ~/Library/Application\ Support ~/Library/Containers -maxdepth 6 \( -name 'waiting*' -o -name accounts.json -o -name lists.json \) -exec ls -la {} + 2>/dev/null || true
+          node .github/check-offline.mjs "$TOKEN" accounts
       - name: Finish the app to download
         run: |
           while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done

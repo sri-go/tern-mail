@@ -242,7 +242,7 @@ final class CalendarStore {
     }
 
     /// Apple Calendar on this device, and what to show of it.
-    let apple = AppleCalendar()
+    let apple = AppleCalendar.shared
     /// How Google Calendar stands. Nil until the server first answers.
     private(set) var status: Status?
     /// Whether Google lets Tern answer invitations and add events.
@@ -283,12 +283,13 @@ final class CalendarStore {
     /// Counts sign-outs, so an answer to the last account's request is dropped.
     @ObservationIgnored private var generation = 0
     /// Whether Google Calendar has shown here, so losing it is worth saying while Apple's still does.
-    private var hadGoogle = UserDefaults.standard.bool(forKey: "googleCalendarShown") {
-        didSet { UserDefaults.standard.set(hadGoogle, forKey: "googleCalendarShown") }
-    }
+    private var hadGoogle: Bool { didSet { UserDefaults.standard.set(hadGoogle, forKey: hadGoogleKey) } }
+    @ObservationIgnored private let hadGoogleKey: String
 
-    init() {
-        apple.changed = { [weak self] in Task { await self?.readApple() } }
+    init(account: Int) {
+        hadGoogleKey = account == Accounts.first ? "googleCalendarShown" : "googleCalendarShown \(account)"
+        hadGoogle = UserDefaults.standard.bool(forKey: hadGoogleKey)
+        apple.onChange { [weak self] in Task { await self?.readApple() } }
     }
 
     var week: Date { Self.week(of: day) }

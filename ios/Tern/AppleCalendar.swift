@@ -23,6 +23,9 @@ nonisolated struct AppleCalendarAccount: Identifiable, Equatable {
 /// Whether Apple Calendar shows, and which of its calendars. Kept on this device alone.
 @Observable
 final class AppleCalendar {
+    /// One for every account in Tern, as it belongs to the device and not to them.
+    static let shared = AppleCalendar()
+
     /// Whether you asked to see it. macOS or iOS may still refuse; see `refused`.
     private(set) var wanted = UserDefaults.standard.bool(forKey: "appleCalendar")
     /// What the system lets Tern do, as last looked at.
@@ -33,16 +36,22 @@ final class AppleCalendar {
     /// The calendars you've turned off, by id, so a new one shows by itself.
     private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: "appleCalendarHidden") ?? [])
     /// Called when something in Apple Calendar changed, or in what to show of it.
-    @ObservationIgnored var changed: () -> Void = {}
+    @ObservationIgnored private var listeners: [() -> Void] = []
     @ObservationIgnored private let reader = AppleCalendarReader()
     @ObservationIgnored private var settling: Task<Void, Never>?
 
     var isOn: Bool { wanted && access == .fullAccess }
 
-    init() {
+    private init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.storeChanged() }
         }
+    }
+
+    func onChange(_ listener: @escaping () -> Void) { listeners.append(listener) }
+
+    private func changed() {
+        for listener in listeners { listener() }
     }
 
     func show(_ on: Bool) async {

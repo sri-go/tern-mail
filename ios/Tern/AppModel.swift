@@ -38,14 +38,20 @@ struct ChangedRow: Equatable {
     let index: Int?
 }
 
+/// One account's mail, and everything you do with it. See Accounts for switching between several.
 @Observable
 final class AppModel {
     static let defaultServer = "https://tern-mail.sri-gowda.workers.dev"
 
-    var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? AppModel.defaultServer {
-        didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
+    let accountId: Int
+    @ObservationIgnored private unowned let accounts: Accounts
+    /// The rest of this account on this device.
+    @ObservationIgnored let store: OfflineStore
+
+    var serverURL: String {
+        get { accounts.serverURL }
+        set { accounts.serverURL = newValue }
     }
-    private(set) var token: String? = debugToken() ?? Keychain.read("session")
 
     var account: AccountStatus? { didSet { homeVersion = nil } }
     var sections: [MailSection] = [] { didSet { homeVersion = nil } }
@@ -104,7 +110,7 @@ final class AppModel {
     var agentActions: [ActionRecord] = [] { didSet { homeVersion = nil } }
     /// What's on its way to you, soonest first, then what just came.
     var packages: [Package] = [] { didSet { homeVersion = nil } }
-    let calendar = CalendarStore()
+    let calendar: CalendarStore
     var toast: Toast?
     /// The pointer or a finger is on the bar, so it waits: Undo mustn't slip away from under them.
     @ObservationIgnored var holdingToast = false
@@ -115,7 +121,7 @@ final class AppModel {
     @ObservationIgnored private var stale = false
 
     /// What you've done that the server doesn't know yet. See Offline.swift for this and the rest here.
-    var waiting = Waiting() { didSet { if waiting != oldValue { OfflineStore.save(waiting) } } }
+    var waiting = Waiting() { didSet { if waiting != oldValue { store.save(waiting) } } }
     /// The waiting emails that are open in a composer, which saves them itself.
     var writing: Set<UUID> = []
     @ObservationIgnored var sendingWaiting = false
@@ -127,14 +133,20 @@ final class AppModel {
     @ObservationIgnored var recentMailDue = true
     @ObservationIgnored var recentMailAt = Date.distantPast
 
-    init() {
+    init(_ accountId: Int, in accounts: Accounts) {
+        self.accountId = accountId
+        self.accounts = accounts
+        store = OfflineStore.of(accountId)
+        calendar = CalendarStore(account: accountId)
         restore()
-        Connection.shared.networkIsBack = { [weak self] in Task { await self?.reloadIfChanged() } }
-        Connection.shared.serverIsBack = { [weak self] in Task { await self?.sendWaiting() } }
     }
 
-    var signedIn: Bool { token != nil }
-    var api: API { API(base: serverURL, token: token) }
+    var signedIn: Bool { accounts.token != nil }
+    var api: API { API(base: serverURL, token: accounts.token, account: accountId) }
+    /// Its address, also before its mail has loaded.
+    var email: String? { account?.email ?? accounts.email(of: accountId) }
+    /// The address mail goes out from, where that needs saying.
+    var sendsFrom: String? { accounts.several ? email : nil }
     /// Drafts agents wrote, waiting for you to send or discard them.
     var agentDrafts: [Draft] { drafts.filter { !$0.isMine } }
     /// Emails you started and haven't sent.
@@ -175,31 +187,14 @@ final class AppModel {
 
     // ---------- signing in and out ----------
 
-    func signIn(code: String, verifier: String) async throws {
-        let newToken = try await API(base: serverURL, token: nil).exchange(code: code, verifier: verifier)
-        Keychain.save(newToken, for: "session")
-        await OfflineStore.shared.wipe()
-        await OfflineStore.shared.start()
-        token = newToken
-        await refreshAll()
-    }
+    func signIn(code: String, verifier: String) async throws { try await accounts.signIn(code: code, verifier: verifier) }
 
-    func signOut() async {
-        try? await api.logout()
-        waiting = Waiting()
-        clearSession()
-    }
-
-    /// Forgets the mail, here and on disk. What still waits to be sent stays, in case the session only
-    /// expired and you sign back in.
-    func clearSession() {
+    /// Forgets the mail, once you've signed out or the account has left Tern. Not what waits to be sent.
+    func clear() {
         saving?.cancel()
-        Task { await OfflineStore.shared.wipe() }
         recentMailDue = true
         recentMailAt = .distantPast
         stale = false
-        Keychain.delete("session")
-        token = nil
         account = nil
         threads = []
         lists = [:]
@@ -224,6 +219,8 @@ final class AppModel {
         calendar.clear()
     }
 
+    func clearSession() { accounts.clearSession() }
+
     /// Runs a request, and drops the session if the server no longer knows it.
     @discardableResult
     func guarded<T>(_ work: () async throws -> T) async -> T? {
@@ -231,6 +228,10 @@ final class AppModel {
             return try await work()
         } catch let error as APIError where error.status == 401 {
             clearSession()
+            return nil
+        } catch let error as APIError where error.status == 410 && accountId != Accounts.first {
+            // Another device removed it.
+            accounts.forget(accountId)
             return nil
         } catch {
             if !Task.isCancelled { lastError = error.localizedDescription }
@@ -267,11 +268,12 @@ final class AppModel {
     private func loadHome() async -> Bool {
         let api = self.api, box = mailbox, held = homeVersion?.version
         homeAsked += 1
-        let turn = homeAsked
+        let turn = homeAsked, asked = Date.now
         guard let answer = await guarded({ try await api.home(mailbox: box, unless: held) }), signedIn else { return false }
         guard turn > homeShown else { return true }
         if let new = answer {
             homeShown = turn
+            accounts.take(new.value.changes.accounts, asked: asked)
             show(new.value, version: new.version)
             return true
         }
@@ -323,7 +325,7 @@ final class AppModel {
     func followChanges() async {
         while !Task.isCancelled {
             await reloadIfChanged()
-            await sendWaiting()
+            await accounts.sendWaiting()
             await keepRecentMail()
             let wait = Self.inView ? 15.0 : 120.0
             // The leeway lets the system do it along with other work, rather than wake up for it alone.
@@ -342,10 +344,12 @@ final class AppModel {
 
     /// One check, also run when the app comes back to the front.
     func reloadIfChanged() async {
+        let asked = Date.now
         guard signedIn, let changed = try? await api.changes(), signedIn else { return }
         // The first time there's nothing to compare with, and mail may have come since the lists loaded.
         let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? (homeShown > 0)
         seenChange = changed
+        accounts.take(changed.accounts, asked: asked)
         if var now = account, now.lastSyncAt != changed.lastSyncAt || now.lastSyncError != changed.lastSyncError {
             now.lastSyncAt = changed.lastSyncAt
             now.lastSyncError = changed.lastSyncError
@@ -359,10 +363,11 @@ final class AppModel {
     /// After a change made here, which this app has already shown: brings the counts up to date and marks
     /// it seen, so the next check doesn't reload everything for it. New mail is tracked apart and still reloads.
     func absorbOwnChange() async {
-        let api = self.api
+        let api = self.api, asked = Date.now
         guard let now = await guarded({ try await api.counts() }), signedIn else { return }
         if sections != now.sections { sections = now.sections }
         if splits != now.splits { splits = now.splits }
+        accounts.take(now.changes.accounts, asked: asked)
         if seenChange == nil { seenChange = now.changes } else { seenChange?.actedAt = now.changes.actedAt }
     }
 
@@ -377,7 +382,7 @@ final class AppModel {
         } else if !Task.isCancelled {
             stale = true
             // A mailbox that wasn't opened before: what the saved mail has of it.
-            if Connection.shared.offline, lists[box] == nil, !box.hasPrefix("split:") { list = await OfflineStore.shared.rows(in: box) }
+            if Connection.shared.offline, lists[box] == nil, !box.hasPrefix("split:") { list = await store.rows(in: box) }
         }
         guard listMailbox == box else { return }
         noteLoad(ok: list != nil || lists[box] != nil)
@@ -460,7 +465,7 @@ final class AppModel {
         let names = Dictionary(labels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         // What you've read or starred meanwhile may not be in the saved copy yet.
         let known = Dictionary((lists.values.joined() + waiting.changes.compactMap(\.thread)).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return .success(await OfflineStore.shared.search(query, latest: shown(Array(known.values), in: "all"), labels: names, me: account?.email))
+        return .success(await store.search(query, latest: shown(Array(known.values), in: "all"), labels: names, me: account?.email))
     }
 
     func detail(_ id: String) async throws -> ThreadDetail {
@@ -498,7 +503,7 @@ final class AppModel {
     /// The thread as last fetched, from this device's disk if it isn't in memory.
     func keptDetail(_ id: String) async -> ThreadDetail? {
         if let held = cachedDetail(id) { return held }
-        guard let kept = await OfflineStore.shared.detail(id) else { return nil }
+        guard let kept = await store.detail(id) else { return nil }
         // Something fresher may have arrived while the disk was read.
         if details[id] == nil { remember(kept) }
         return cachedDetail(id)
@@ -513,7 +518,7 @@ final class AppModel {
     func hold(_ detail: ThreadDetail) {
         remember(detail)
         let row = threads.first { $0.id == detail.id }
-        Task { await OfflineStore.shared.keep(detail, row: row) }
+        Task { await store.keep(detail, row: row) }
     }
 
     /// Keeps a thread in memory, and past the limit lets go of the threads used longest ago (never the
@@ -1037,13 +1042,13 @@ final class AppModel {
 
     /// The people in your mail, fetched again now and then.
     func loadContacts() async {
-        if contacts.isEmpty { contacts = await OfflineStore.shared.contacts() }
+        if contacts.isEmpty { contacts = await store.contacts() }
         guard signedIn, Date.now.timeIntervalSince(contactsLoaded) > 600 else { return }
         contactsLoaded = .now
         guard let people = try? await api.contacts() else { return contactsLoaded = .distantPast }
         guard people != contacts else { return }
         contacts = people
-        await OfflineStore.shared.save(contacts: people)
+        await store.save(contacts: people)
     }
 
     /// Returns what went wrong, or nil once it's saved.

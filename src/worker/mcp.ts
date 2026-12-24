@@ -1,6 +1,6 @@
 import type { Mailbox } from "../shared/types";
 import type { Db } from "./db";
-import { ask, listShownLabels, listThreads, messagesIn, threadRow } from "./db";
+import { ask, listShownLabels, listThreads, messagesIn, ours, threadRow } from "./db";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { htmlToText } from "./mime";
@@ -312,7 +312,7 @@ export const TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (args, ctx) => {
       const id = Number(args.action_id);
-      const row = await ctx.db.prepare("SELECT actor FROM actions WHERE id = ?").bind(id).first<{ actor: string }>();
+      const row = await ctx.db.prepare(`SELECT actor FROM actions WHERE id = ? AND ${ours(ctx.db)}`).bind(id).first<{ actor: string }>();
       if (row?.actor !== "agent") throw new MailboxError("Agents can only undo their own actions.", 403);
       await mailbox.undoAction({ ...ctx, actor: "agent" }, id);
       return { undone: id };

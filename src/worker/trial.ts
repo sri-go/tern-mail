@@ -1,6 +1,6 @@
 import { chosenAi, describeError, PROVIDERS } from "./ai";
 import type { Db } from "./db";
-import { getSetting, rowToMessage, setSetting } from "./db";
+import { getSetting, ours, rowToMessage, setSetting } from "./db";
 import type { Env } from "./env";
 import { exclusively } from "./lease";
 import type { Lesson } from "./lessons";
@@ -56,7 +56,7 @@ export async function runTrial(env: Env, db: Db): Promise<number> {
       });
       await Promise.all(
         next.map(async (id) => {
-          const row = await db.prepare("SELECT * FROM messages WHERE id = ?").bind(id).first();
+          const row = await db.prepare(`SELECT * FROM messages WHERE id = ? AND ${ours(db)}`).bind(id).first();
           if (!row) {
             results[id] = {};
             return;
