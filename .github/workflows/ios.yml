@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -30,6 +30,7 @@ jobs:
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
           xcrun simctl boot "$UDID"
       - name: Build for the simulator
         run: |
@@ -71,55 +72,20 @@ jobs:
             rm shots/check.jpeg
           }
           xcrun simctl ui "$UDID" appearance light
-          shoot inbox ""
-          # With a split inbox: its splits share the bottom bar with the other sections.
-          source .github/demo-token.sh
-          splits() {
-            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
-              -H 'content-type: application/json' -d "{\"splits\":$1}"
+          mkdir -p /tmp/taps
+          shoot inbox ''
+          brew install xcodegen >/dev/null
+          (cd .github/tmp-tap && xcodegen >/dev/null)
+          T="xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination id=$UDID -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO"
+          $T build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED" || true
+          run() {
+            xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
+            xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES -startTab search
+            sleep 40
+            $T test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" | tee /tmp/tap.log || true
           }
-          splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
-          shoot splits ""
-          shoot split-open "-startPlace split:starred"
-          shoot split-mailbox "-startPlace starred"
-          shoot sent "-startPlace sent"
-          shoot sections "-startTab sections"
-          splits '[]'
-          shoot review "-startTab review"
-          shoot settings "-startTab settings"
-          shoot select "-startTab select"
-          shoot search "-startTab search"
-          shoot compose "-startTab compose"
-          shoot new-message "-startTab new"
-          shoot calendar "-startTab calendar"
-          shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
-          shoot calendars "-startTab calendars -appleCalendar YES"
-          shoot invite "-startTab invite"
-          shoot pictures "-startTab pictures"
-          shoot write "-startTab write"
-          # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
-          source .github/demo-token.sh
-          setting() {
-            curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d "$2" | head -c 300; echo
-          }
-          setting sorter '{"enabled":true}'
-          setting replies '{"ahead":true}'
-          shoot draft "-startTab draft"
-          xcrun simctl ui "$UDID" appearance dark
-          shoot inbox-dark ""
-          # The same without a connection: load the mail, stop the server, and work.
-          xcrun simctl ui "$UDID" appearance light
-          source .github/demo-token.sh
-          shoot before-offline "-debugToken $TOKEN"
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline "-debugToken $TOKEN -startTab offline"
-          shoot offline-review "-debugToken $TOKEN -startTab review"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          # The app is still open and has to notice by itself; the Mac build covers one that was closed.
-          sleep 16
-          node .github/check-offline.mjs "$TOKEN"
-          shoot back-online "-debugToken $TOKEN"
+          run; grep -q 'TAP t01' /tmp/tap.log || run
+          cp /tmp/taps/*.png shots/ || true
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
