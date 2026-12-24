@@ -31,19 +31,33 @@ nonisolated struct Package: Codable, Identifiable, Hashable {
     var url: String?
     /// The latest email about it.
     var thread: ThreadSummary
+    /// What each email about it said, oldest first. Nil from a server or a saved list from before it.
+    var updates: [Update]?
+
+    /// One step on its way, as an email told it.
+    struct Update: Codable, Hashable {
+        /// ordered, shipped, due (another day), out, delayed, delivered or desk (the building's front desk has it).
+        let what: String
+        let at: Double
+        /// The day it was expected from then on.
+        var due: String?
+        /// The email itself, unless it's in the trash.
+        var thread: ThreadSummary?
+    }
+
+    /// A line on its packing slip.
+    struct Step: Hashable {
+        enum Mark { case past, latest, ahead }
+
+        let title: String
+        var time: String?
+        let mark: Mark
+        var thread: ThreadSummary?
+    }
 }
 
 nonisolated extension Package {
     var trackingPage: URL? { url.flatMap(URL.init(string:)) }
-
-    var icon: String {
-        switch status {
-        case .shipped: "shippingbox"
-        case .out: "truck.box"
-        case .delayed: "clock.badge.exclamationmark"
-        case .delivered: "checkmark"
-        }
-    }
 
     /// Where it is, and when that day: "Out for delivery, 2:15 PM – 6:15 PM".
     var progress: String {
@@ -66,6 +80,55 @@ nonisolated extension Package {
     var reference: String? {
         if let tracking { return "\(carrier ?? "Tracking") …\(tracking.suffix(4))" }
         return order.map { "Order \($0)" } ?? carrier
+    }
+
+    /// Whether an email about it is this one.
+    func holds(_ threadId: String?) -> Bool {
+        thread.id == threadId || updates?.contains { $0.thread?.id == threadId } == true
+    }
+
+    /// Every step so far, then the day it's due.
+    func steps(now: Date = .now) -> [Step] {
+        let told = updates ?? []
+        var steps = told.enumerated().map { i, update in
+            Step(title: title(of: update, after: told[..<i], now: now), time: Self.time(update.at.serverDate, now: now), mark: i == told.count - 1 ? .latest : .past, thread: update.thread)
+        }
+        if steps.isEmpty { steps = [Step(title: progress, time: Self.time(thread.lastMessageAt.serverDate, now: now), mark: .latest, thread: thread)] }
+        if status != .delivered { steps.append(Step(title: dueLine(now: now), mark: .ahead)) }
+        return steps
+    }
+
+    private func title(of update: Update, after earlier: ArraySlice<Update>, now: Date) -> String {
+        switch update.what {
+        case "ordered": "Ordered"
+        case "out": "Out for delivery"
+        case "delayed": "Delayed"
+        case "delivered": "Delivered"
+        case "desk": place.flatMap { $0.isEmpty ? nil : "At the front desk, \($0)" } ?? "At the front desk"
+        // The day it is now stands at the end, so this says only that it changed.
+        case "due": earlier.contains { $0.due != nil } ? "New delivery day" : "Delivery day set"
+        default: "Shipped"
+        }
+    }
+
+    private func dueLine(now: Date) -> String {
+        guard let due, let name = day(now: now) else { return "No delivery day yet" }
+        if name.hasPrefix("Was due") { return name }
+        if Self.daysAway(due, now: now) == 0, let last = hours?.split(separator: "–").last { return "Due by \(last.trimmingCharacters(in: .whitespaces))" }
+        return "Due \(["Today", "Tomorrow"].contains(name) ? name.lowercased() : name)"
+    }
+
+    /// "Today 10:32 AM", "Mon 4:02 PM", or the date once that's a week ago.
+    private static func time(_ date: Date, now: Date) -> String {
+        let calendar = Calendar.current
+        let ago = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        let clock = date.formatted(date: .omitted, time: .shortened)
+        switch ago {
+        case ...0: return "Today \(clock)"
+        case 1: return "Yesterday \(clock)"
+        case 2 ... 6: return "\(date.formatted(.dateTime.weekday(.abbreviated))) \(clock)"
+        default: return "\(date.formatted(.dateTime.month(.abbreviated).day())), \(clock)"
+        }
     }
 
     private static func date(_ day: String) -> Date? {
@@ -96,52 +159,10 @@ extension AppModel {
     static let packagesPlace = "tern:packages"
 
     var comingPackages: [Package] { packages.filter { $0.status != .delivered } }
-    var deliveredPackages: [Package] { packages.filter { $0.status == .delivered } }
 
     /// Whether a list holds your orders, which is where Packages goes beside.
     func isOrders(name: String, labels: [String]) -> Bool {
         labels.contains { categories[$0] == .receipts } || ["orders", "receipts"].contains(name.lowercased())
-    }
-}
-
-/// What a package's row says, on the Mac and the phone.
-struct PackageRow: View {
-    let package: Package
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: package.icon)
-                .font(.body.weight(.medium))
-                .foregroundStyle(package.status == .out ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                .frame(width: 24)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(package.store)
-                        .fontWeight(.medium)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let day = package.day() {
-                        Text(day)
-                            .foregroundStyle(package.status == .delivered ? .secondary : .primary)
-                            .fixedSize()
-                    }
-                }
-                Text(package.progress)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if let reference = package.reference {
-                    Text(reference)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -163,62 +184,31 @@ struct CopyTrackingButton: View {
 }
 
 #if os(iOS)
-/// The phone's list. A tap opens the carrier's page, or the email when it gave no number to follow.
+/// Your packages on the phone, one box at a time. Swipe for the next, and tap a line on the slip for its email.
 struct PackagesView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
     let openEmail: (ThreadSummary) -> Void
+    @State private var shown: String?
 
     var body: some View {
-        List {
-            OfflineRow()
-            section("On the Way", model.comingPackages)
-            section("Delivered", model.deliveredPackages)
-        }
-        .listStyle(.plain)
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .overlay {
-            if model.packages.isEmpty {
-                ContentUnavailableView("No packages", systemImage: "shippingbox", description: Text("When a store or carrier emails you that something shipped, it shows up here."))
-                    // The empty list under it can still be pulled down.
-                    .allowsHitTesting(false)
+        ScrollView {
+            VStack(spacing: 0) {
+                OfflineNote()
+                ParcelsPage(shown: $shown, openEmail: openEmail)
             }
+            .padding(.bottom, 24)
+        }
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .background(alignment: .top) { ParcelsPage.sky }
+        .overlay {
+            // The empty page under it can still be pulled down.
+            if model.packages.isEmpty { ParcelsPage.none.allowsHitTesting(false) }
         }
         .task { await model.refreshAll(quietly: true) }
-    }
-
-    @ViewBuilder
-    private func section(_ title: String, _ packages: [Package]) -> some View {
-        if !packages.isEmpty {
-            Section(title) {
-                ForEach(packages) { package in
-                    Button {
-                        if let page = package.trackingPage { openURL(page) } else { openEmail(package.thread) }
-                    } label: {
-                        HStack(spacing: 10) {
-                            PackageRow(package: package)
-                            Image(systemName: package.trackingPage == nil ? "chevron.right" : "arrow.up.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(package.trackingPage == nil ? "Opens the email" : "Opens the \(package.carrier ?? "carrier") tracking page")
-                    .swipeActions(edge: .trailing) {
-                        Button("Email", systemImage: "envelope") { openEmail(package.thread) }
-                            .tint(.blue)
-                    }
-                    .contextMenu {
-                        if let page = package.trackingPage {
-                            Button("Track Package", systemImage: "arrow.up.right") { openURL(page) }
-                        }
-                        Button("Show Email", systemImage: "envelope") { openEmail(package.thread) }
-                        CopyTrackingButton(package: package)
-                    }
-                }
-            }
+        .task {
+            guard debugStartScreen() == "delivered" else { return }
+            while model.packages.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+            shown = model.packages.last?.id
         }
     }
 }

@@ -22,7 +22,7 @@ final class MacUI {
         all = all.filter { $0.key == Accounts.first }
     }
 
-    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (debugStartScreen() == "packages" ? AppModel.packagesPlace : "inbox")
+    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : "inbox")
     /// Whether the window is on a list of mail, rather than on Today, Review, the calendar or Packages.
     var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace].contains(sidebar) }
     /// Whether the keys act on the email that's open: in a list of mail, or beside Today.
@@ -155,7 +155,9 @@ final class MacUI {
     }
 
     func summary(_ id: String, model: AppModel) -> ThreadSummary? {
-        if sidebar == AppModel.packagesPlace { return model.packages.first { $0.thread.id == id }?.thread }
+        if sidebar == AppModel.packagesPlace {
+            return model.packages.lazy.flatMap { [$0.thread] + ($0.updates ?? []).compactMap(\.thread) }.first { $0.id == id }
+        }
         // Also one just answered, while it's still open.
         if sidebar == AppModel.todayPlace { return model.needsReply.first { $0.id == id } }
         return visible(model).first { $0.id == id }
@@ -407,6 +409,7 @@ final class MacUI {
             return
         }
         leaveWriting()
+        if sidebar == AppModel.packagesPlace { return stepPackage(delta, model: model) }
         let list = sidebar == AppModel.todayPlace ? visible(model).map(\.id) : stops(visible(model), model: model)
         guard !list.isEmpty else { return }
         // Inside an open conversation the stop is "thread#message"; no message means its newest.

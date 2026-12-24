@@ -210,7 +210,7 @@ struct MailView: View {
         .task {
             switch debugStartScreen() {
             case "review": aside = SectionBar.review
-            case "packages": aside = AppModel.packagesPlace
+            case "packages", "delivered": aside = AppModel.packagesPlace
             case "settings": showSettings = true
             case "search": searching = true
             case "cleanup", "cleaned": showCleanup = true
