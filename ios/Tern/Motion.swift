@@ -27,15 +27,15 @@ enum Motion {
     /// The phone's side menu. Under Reduce Motion it only fades.
     static var menu: Animation { reduced ? fade : .smooth(duration: 0.32) }
 
-    // Packages (Parcels.swift), where the motion is much of the point.
+    // Packages and Travel (Belt.swift), where the motion is much of the point.
 
-    /// The boxes coming in from the side, one after another.
+    /// The boxes or passes coming in from the side, one after another.
     static func arrive(_ i: Int) -> Animation? { reduced ? nil : .spring(duration: 0.55, bounce: 0.12).delay(Double(min(i, 3)) * 0.07) }
-    /// A packing slip coming out from under its box.
+    /// A slip coming out from under its box or pass.
     static var feed: Animation { reduced ? fade : .smooth(duration: 0.5).delay(0.08) }
     /// The lines of the slip, printed one by one. It moves nothing, so Reduce Motion keeps it.
     static func print(_ i: Int) -> Animation { fade.delay(0.2 + Double(min(i, 8)) * 0.07) }
-    /// The Delivered stamp coming down, fastest as it lands.
+    /// A stamp coming down, fastest as it lands.
     static var stamp: Animation { reduced ? fade : .timingCurve(0.5, 0, 0.8, 0.4, duration: 0.24) }
 
     /// How the undo bar comes and goes: up from the edge, or only fading under Reduce Motion.

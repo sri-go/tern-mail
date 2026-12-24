@@ -1,6 +1,7 @@
 import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, Split, ThreadSummary } from "../shared/types";
 import { parseAddressList, type ParsedMessage } from "./mime";
 import { type Notice, noticesIn } from "./packages";
+import { type TripNotice, tripNoticeIn } from "./trip-reader";
 import { queryWhere } from "./query";
 import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./categories";
@@ -370,7 +371,7 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
         ),
     ),
     // Deleting the messages above took their old notices along.
-    ...sorted.flatMap((m) => packageNotices(db, m, noticesIn(m))),
+    ...sorted.flatMap((m) => [...packageNotices(db, m, noticesIn(m)), ...tripNotices(db, m, tripNoticeIn(m))]),
   ];
   await db.batch(stmts);
 }
@@ -385,6 +386,16 @@ export const packageNotices = (db: Db, m: Pick<ParsedMessage, "id" | "threadId" 
       )
       .bind(m.id, seq, m.threadId, m.date, n.status, n.store, n.carrier, n.tracking, n.order, n.due, n.hours, n.place),
   );
+
+/** Stores what an email said about a trip (see trip-reader.ts). */
+export const tripNotices = (db: Db, m: Pick<ParsedMessage, "id" | "threadId" | "date">, notice: TripNotice | null): Stmt[] =>
+  notice
+    ? [
+        db
+          .prepare(`INSERT OR REPLACE INTO trip_notices (message_id, thread_id, date, notice, account_id) VALUES (?, ?, ?, ?, ${db.account})`)
+          .bind(m.id, m.threadId, m.date, JSON.stringify(notice)),
+      ]
+    : [];
 
 /**
  * Applies a label change to a thread and answers with its new row. It changes the labels that are

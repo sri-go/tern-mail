@@ -433,6 +433,62 @@ export interface PackageUpdate {
   thread: ThreadSummary | null;
 }
 
+export type BookingKind = "flight" | "train" | "stay" | "ride";
+
+/** Somewhere a booking starts or ends: an airport with its code, a station, or an address. */
+export interface TripPlace {
+  code: string | null;
+  name: string;
+}
+
+/** A flight, train, stay or ride you've booked, as the emails about it say. Days are YYYY-MM-DD and times HH:MM, both as the clock there shows them. */
+export interface Booking {
+  id: string;
+  kind: BookingKind;
+  /** The airline or hotel. */
+  company: string;
+  /** The flight or train number, such as "AA 100". */
+  number: string | null;
+  /** The confirmation code. */
+  code: string | null;
+  from: TripPlace | null;
+  to: TripPlace | null;
+  day: string;
+  time: string | null;
+  endDay: string | null;
+  endTime: string | null;
+  /** When that is anywhere, for telling how long is left. */
+  starts: number;
+  ends: number;
+  /** The time it was due to leave, when it's late. */
+  wasTime: string | null;
+  seat: string | null;
+  terminal: string | null;
+  gate: string | null;
+  /** Where a stay is. */
+  address: string | null;
+  status: "booked" | "delayed" | "canceled";
+  /** Pages made from the airline and the number, never taken from an email. */
+  statusUrl: string | null;
+  checkInUrl: string | null;
+  /** The trip it belongs to: where to, and its first and last day. */
+  trip: { name: string; start: string; end: string };
+  /** The last email about it. */
+  thread: ThreadSummary;
+  /** What each email about it said, oldest first. */
+  updates: BookingUpdate[];
+}
+
+export interface BookingUpdate {
+  what: "booked" | "changed" | "checkin" | "delayed" | "canceled";
+  at: number;
+  /** When it was to start from then on. */
+  day: string;
+  time: string | null;
+  /** The email itself, unless it's in the trash. */
+  thread: ThreadSummary | null;
+}
+
 /** Everything the apps show before an email is opened. */
 export interface Home extends Counts {
   account: AccountStatus;
@@ -444,6 +500,8 @@ export interface Home extends Counts {
   labels: Label[];
   signature: RichText;
   packages: Package[];
+  /** What you've booked and not yet finished, soonest first. */
+  bookings: Booking[];
   /** How many senders there are to clean up after, for the apps to say so. */
   cleanup: number;
 }

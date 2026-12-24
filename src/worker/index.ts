@@ -33,9 +33,11 @@ import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
 import { REPLY_TRIAL_KEY, runReplyTrial, runTrial, TRIAL_KEY } from "./trial";
 import type { SyncResult } from "./sync";
-import { PACKAGES_READ_KEY, READ_ALL, readOlderPackages } from "./package-list";
+import { READ_ALL } from "./older-mail";
+import { PACKAGES_READ_KEY, readOlderPackages } from "./package-list";
 import { zoneOf } from "./packages";
 import { ATTACHMENTS_FILLED_KEY, fillAttachments, refreshThread, syncGmail, THREADS_PER_RUN } from "./sync";
+import { findOlderTrips, readOlderTrips, TRIPS_FOUND_KEY, TRIPS_READ_KEY } from "./trip-list";
 
 type App = AppEnv;
 const app = new Hono<App>();
@@ -559,7 +561,7 @@ async function lookAhead(d: Db, now = Date.now()) {
         .bind(now),
       read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes), cleans: Boolean(r?.cleans) }),
     },
-    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY, CLEANUP_NEXT_KEY),
+    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY, TRIPS_READ_KEY, TRIPS_FOUND_KEY, CLEANUP_NEXT_KEY),
   );
   return { ...due, settings };
 }
@@ -666,7 +668,9 @@ export default {
           if (settings[REPLY_TRIAL_KEY]) await runReplyTrial(env, d);
           if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
           if (settings[PACKAGES_READ_KEY] !== READ_ALL) await readOlderPackages(d);
+          else if (settings[TRIPS_READ_KEY] !== READ_ALL) await readOlderTrips(d);
           if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) await fillAttachments(d, new GmailClient(env, d), left);
+          else if (!isDemo(env) && settings[TRIPS_FOUND_KEY] !== READ_ALL) await findOlderTrips(d, new GmailClient(env, d), left);
           else if (!isDemo(env) && cleanupDue(settings[CLEANUP_NEXT_KEY])) {
             await countSenders(d, new GmailClient(env, d), Math.min(SENDERS_PER_RUN, Math.floor(left / CALLS_PER_SENDER)));
           }

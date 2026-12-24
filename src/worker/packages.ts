@@ -77,7 +77,7 @@ function statusInBody(text: string, numbered: boolean): PackageStatus | null {
 }
 
 /** An email's words with one line for each block. The HTML comes first: some shops leave the number out of their plain text. */
-function wordsOf(m: Mail): string {
+export function wordsOf(m: Pick<Mail, "bodyText" | "bodyHtml">): string {
   return (m.bodyHtml.trim() ? htmlToText(m.bodyHtml.replace(/<!--[\s\S]*?-->/g, "")) : m.bodyText)
     .replace(/&#(\d+);/g, (_, code: string) => (Number(code) < 0x10ffff ? String.fromCodePoint(Number(code)) : " "))
     .replace(/&zwnj;|&shy;|[\u00ad\u034f\u200b-\u200f\u2060\ufeff]/g, "")
@@ -199,7 +199,7 @@ const DUE = new RegExp(
   "gi",
 );
 
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+export const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** The day a month and a day name, in the year that puts it nearest the email. */
 function dayNear(date: number, month: number, day: number, year?: string): string | null {
@@ -236,7 +236,7 @@ function dueDates(text: string, date: number): Due[] {
 // ---------- who it's from ----------
 
 /** A sender's name as you'd say it: "Oakline Goods, LLC" is Oakline Goods. */
-const shopName = (name: string) =>
+export const shopName = (name: string) =>
   name
     .replace(/["*]/g, "")
     .replace(/,? (inc|llc|ltd|co|corp)\.?$/i, "")
@@ -252,7 +252,7 @@ function storeOf(m: Mail, text: string, carrier: Carrier | null): string {
 }
 
 /** Carriers print names in capitals. Short words can be initials, so they stay. */
-const titled = (name: string) => name.replace(/[A-Z]{4,}/g, (word) => word[0] + word.slice(1).toLowerCase());
+export const titled = (name: string) => name.replace(/[A-Z]{4,}/g, (word) => word[0] + word.slice(1).toLowerCase());
 
 // ---------- an email's notices ----------
 
@@ -356,11 +356,11 @@ export function zoneOf(name: string | undefined): string {
   }
 }
 
-const dayIn = (zone: string) => {
+export const dayIn = (zone: string) => {
   const format = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
   return (time: number) => format.format(time);
 };
-const plusDays = (day: string, n: number) => isoDay(Date.parse(day) + n * DAY);
+export const plusDays = (day: string, n: number) => isoDay(Date.parse(day) + n * DAY);
 
 /** The day an email meant, where you are. */
 function dueDay(due: string, sent: string): string {

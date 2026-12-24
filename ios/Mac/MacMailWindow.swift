@@ -46,6 +46,14 @@ struct MacMailWindow: View {
                                 MacWritingRow()
                             }
                         }
+                } else if ui.sidebar == AppModel.travelPlace {
+                    MacTravelList()
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            VStack(spacing: 0) {
+                                OfflineNote().background(.background)
+                                MacWritingRow()
+                            }
+                        }
                 } else {
                     MacThreadList(threads: ui.visible(model))
                         .safeAreaInset(edge: .top, spacing: 0) {
@@ -55,6 +63,11 @@ struct MacMailWindow: View {
                                 MacWritingRow()
                                 if model.offersCleanup, ui.searchResults == nil, ui.sidebar == "inbox", model.splits.isEmpty || model.activeSplit == "other" {
                                     CleanupHint { ui.cleaning = true }
+                                        .background(.background)
+                                        .overlay(alignment: .bottom) { Divider() }
+                                }
+                                if ui.searchResults == nil, !model.comingBookings.isEmpty, model.isTravelMail(ui.sidebar == "inbox" ? "split:\(model.activeSplit)" : ui.sidebar) {
+                                    TravelHint { ui.choose(AppModel.travelPlace, model: model) }
                                         .background(.background)
                                         .overlay(alignment: .bottom) { Divider() }
                                 }
@@ -325,7 +338,7 @@ struct MacSidebar: View {
 
     var body: some View {
         List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
-            // Always all five, also when there's nothing in one, so the sidebar is the same in every view.
+            // Always all six, also when there's nothing in one, so the sidebar is the same in every view.
             Label("Today", systemImage: "sun.max")
                 .badge(ui.todayStops(model).count)
                 .tag(AppModel.todayPlace)
@@ -334,6 +347,9 @@ struct MacSidebar: View {
             Label("Packages", systemImage: "shippingbox")
                 .badge(model.comingPackages.count)
                 .tag(AppModel.packagesPlace)
+            Label("Travel", systemImage: "airplane.departure")
+                .badge(model.comingBookings.count)
+                .tag(AppModel.travelPlace)
             Label("Clean Up", systemImage: "archivebox")
                 .badge(model.cleanupCount ?? 0)
                 .tag(AppModel.cleanupPlace)
