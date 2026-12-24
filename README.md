@@ -208,6 +208,10 @@ The Worker reads events from Google as you look at them and stores none. It chan
 
 The apps read these events on the device and never send them to the Worker, so agents can't see them either. An event that's in Google Calendar too shows once, as Google's. Apple doesn't let other apps answer invitations, so those you answer in the Calendar app.
 
+## Light and dark
+
+Both apps match the device's light or dark mode. To keep Tern in one of them, pick **Light** or **Dark** under **Appearance** in Settings (on the Mac, under **Account**). Each device has its own setting, and it's for every account.
+
 ## The iPhone app
 
 `ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a row of faint dots at the bottom, lit for the lists with unread mail, that opens into an icon for each section when you slide a finger along it or tap there, with the mail turning sideways from one section to the next (the inbox and its splits, your other sections, and Review), search when you pull the list down and let go (its bar shows only while you pull), settings at the top, and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze, Category or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.

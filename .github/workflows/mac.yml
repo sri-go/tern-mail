@@ -79,13 +79,14 @@ jobs:
           shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
           # After compose, so its signature is there.
           shoot settings-writing "-startTab settings -settingsPage writing"
-          shoot settings-search "-startTab settings -settingsSearch sent -snapshotDark YES"
+          shoot settings-search "-startTab settings -settingsSearch dark -appearance dark"
           shoot popout "-startTab popout -snapshotWidth 1512"
           # After the forward, so its saved draft is there.
           shoot review "-startTab review"
           shoot scheduled "-startTab scheduled"
           shoot undo "-startTab undo"
-          shoot inbox-dark "-snapshotDark YES"
+          # Dark by its own setting, while the Mac is light.
+          shoot inbox-dark "-appearance dark"
           shoot conversation "-startTab conversation"
           shoot conversation-dark "-startTab conversation -snapshotDark YES"
           shoot invite "-startTab invite"
