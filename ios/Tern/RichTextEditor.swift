@@ -783,17 +783,19 @@ private final class WritingView: UITextView {
 /// The format buttons: beside the text on the Mac, above the keyboard on the phone.
 struct FormatBar: View {
     let control: RichTextControl
+    /// Closer together, to share a line with other buttons on the phone.
+    var tight = false
 
     var body: some View {
-        HStack(spacing: Self.spacing) {
+        HStack(spacing: tight ? 0 : Self.spacing) {
             button("Bold", "bold", keys: "⌘B", on: control.active.contains(.bold)) { control.toggle(.bold) }
             button("Italic", "italic", keys: "⌘I", on: control.active.contains(.italic)) { control.toggle(.italic) }
             button("Underline", "underline", keys: "⌘U", on: control.active.contains(.underline)) { control.toggle(.underline) }
             button("Strikethrough", "strikethrough", keys: "⇧⌘X", on: control.active.contains(.strike)) { control.toggle(.strike) }
-            Divider().frame(height: 16)
+            Divider().frame(height: 16).padding(.horizontal, tight ? 3 : 0)
             button("Bulleted list", "list.bullet", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) }
             button("Numbered list", "list.number", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) }
-            Divider().frame(height: 16)
+            Divider().frame(height: 16).padding(.horizontal, tight ? 3 : 0)
             button("Link", "link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() }
         }
         .buttonStyle(.plain)
@@ -811,7 +813,7 @@ struct FormatBar: View {
         Button(action: action) {
             Image(systemName: icon)
                 .foregroundStyle(on ? Color.accentColor : Color.secondary)
-                .frame(width: Self.size.width, height: Self.size.height)
+                .frame(width: tight ? 34 : Self.size.width, height: Self.size.height)
                 .background(on ? Color.accentColor.opacity(0.15) : Color.clear, in: .rect(cornerRadius: 6))
                 .contentShape(.rect)
         }

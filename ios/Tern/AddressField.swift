@@ -82,6 +82,8 @@ struct AddressField<Trailing: View>: View {
     let writer: DraftWriter
     /// Takes the cursor when it comes on screen.
     var startsFocused = false
+    /// On the phone: Return with nobody left to pick moves on.
+    var onNext: () -> Void = {}
     /// Goes at the end of the line, such as the button that adds Bcc.
     @ViewBuilder let trailing: Trailing
     @State private var choice = 0
@@ -128,30 +130,51 @@ struct AddressField<Trailing: View>: View {
         // Esc puts the choices away before it closes the composer.
         .onChange(of: writer.completing) { if !writer.completing, !self.matches.isEmpty { dismissed = text } }
         #else
-        HStack(spacing: 8) {
-            Text(label)
-                .foregroundStyle(.secondary)
-            TextField("", text: $text)
-                .accessibilityLabel(label)
-                .focused($focused)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onSubmit { accept(matches) }
-                .onAppear { if startsFocused { focused = true } }
-            trailing
-        }
-        ForEach(matches) { contact in
-            Button {
-                choice = matches.firstIndex(of: contact) ?? 0
-                accept(matches)
-            } label: {
-                ContactLabel(contact: contact)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Text(label)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: PhoneCompose.labels, alignment: .leading)
+                    .accessibilityHidden(true)
+                TextField("", text: $text)
+                    .accessibilityLabel(label)
+                    .focused($focused)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .onSubmit { if !accept(matches) { onNext() } }
+                    .onAppear { if startsFocused { focused = true } }
+                trailing
             }
-            .buttonStyle(.plain)
+            .frame(minHeight: PhoneCompose.line)
+            .contentShape(.rect)
+            .onTapGesture { focused = true }
+            ForEach(matches) { contact in
+                Button {
+                    choice = matches.firstIndex(of: contact) ?? 0
+                    accept(matches)
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(contact.name.isEmpty ? contact.email : contact.name)
+                        if !contact.name.isEmpty {
+                            Text(contact.email)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .lineLimit(1)
+                    .padding(.leading, PhoneCompose.labels)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(.rect)
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(PressStyle(shrinks: false))
+            }
         }
+        .padding(.horizontal, PhoneCompose.margin)
+        .padding(.bottom, matches.isEmpty ? 0 : 6)
         #endif
     }
 
@@ -210,8 +233,8 @@ struct AddressField<Trailing: View>: View {
 }
 
 extension AddressField where Trailing == EmptyView {
-    init(label: String, text: Binding<String>, writer: DraftWriter, startsFocused: Bool = false) {
-        self.init(label: label, text: text, writer: writer, startsFocused: startsFocused) { EmptyView() }
+    init(label: String, text: Binding<String>, writer: DraftWriter, startsFocused: Bool = false, onNext: @escaping () -> Void = {}) {
+        self.init(label: label, text: text, writer: writer, startsFocused: startsFocused, onNext: onNext) { EmptyView() }
     }
 }
 
@@ -233,23 +256,26 @@ struct ContactLabel: View {
     }
 }
 
-/// To, Cc, Bcc and Subject. Bcc stays out of the way until you ask for it or it has someone in it,
-/// and so does Cc on the Mac.
+/// To, Cc, Bcc and Subject. Cc and Bcc stay out of the way until you ask for them or they have
+/// someone in them.
 struct RecipientFields<Buttons: View>: View {
     @Bindable var writer: DraftWriter
     /// Whether the cursor starts in To.
     var startsInTo = false
+    /// On the phone: Return in Subject moves on to the text.
+    var onDone: () -> Void = {}
     /// More for the end of the first line, on the Mac.
     @ViewBuilder let buttons: Buttons
-    #if os(macOS)
     @State private var addingCc = false
-    #endif
     @State private var addingBcc = false
+    #if os(iOS)
+    @FocusState private var inSubject: Bool
+    #endif
 
     var body: some View {
         let bcc = addingBcc || !writer.fields.bcc.isEmpty
-        #if os(macOS)
         let cc = addingCc || !writer.fields.cc.isEmpty
+        #if os(macOS)
         VStack(alignment: .leading, spacing: 14) {
             // Each line's choices drop down over the lines after it.
             AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo) {
@@ -278,28 +304,77 @@ struct RecipientFields<Buttons: View>: View {
                 .accessibilityLabel("Subject")
         }
         .font(.system(size: 15))
-        // A line that has shown itself stays while you empty it to type someone else.
-        .onChange(of: writer.fields.cc.isEmpty, initial: true) { if !writer.fields.cc.isEmpty { addingCc = true } }
-        .onChange(of: writer.fields.bcc.isEmpty, initial: true) { if !writer.fields.bcc.isEmpty { addingBcc = true } }
+        .modifier(linesStay)
         #else
-        AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo)
-        AddressField(label: "Cc", text: $writer.fields.cc, writer: writer) {
-            if !bcc { bccButton }
+        VStack(spacing: 0) {
+            AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo, onNext: { inSubject = true }) {
+                // Lines with someone in them can't be put away: you always see who gets the email.
+                let empty = writer.fields.cc.isEmpty && writer.fields.bcc.isEmpty
+                if !(cc && bcc) || empty {
+                    Button {
+                        let show = !(cc && bcc)
+                        withAnimation(Motion.quick) { (addingCc, addingBcc) = (show, show) }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(cc && bcc ? 180 : 0))
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel(cc && bcc ? "Hide Cc and Bcc" : "Add Cc and Bcc")
+                }
+            }
+            Divider()
+            if cc {
+                AddressField(label: "Cc", text: $writer.fields.cc, writer: writer, onNext: { inSubject = true })
+                Divider()
+            }
+            if bcc {
+                AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer, onNext: { inSubject = true })
+                Divider()
+            }
+            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color(.secondaryLabel)))
+                .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
+                .focused($inSubject)
+                .submitLabel(.next)
+                .onSubmit(onDone)
+                .frame(minHeight: PhoneCompose.line)
+                .contentShape(.rect)
+                .onTapGesture { inSubject = true }
+                .padding(.horizontal, PhoneCompose.margin)
+                .accessibilityLabel("Subject")
         }
-        if bcc { AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer) }
-        TextField("Subject", text: $writer.fields.subject)
+        .modifier(linesStay)
         #endif
     }
 
+    /// A line that has shown itself stays while you empty it to type someone else.
+    private var linesStay: LinesStay { LinesStay(fields: writer.fields, cc: $addingCc, bcc: $addingBcc) }
+
+    #if os(macOS)
     private var bccButton: some View {
         Button("Bcc") { addingBcc = true }
             .buttonStyle(.borderless)
             .help("Add people the others won't see")
     }
+    #endif
+}
+
+private struct LinesStay: ViewModifier {
+    let fields: DraftWriter.Fields
+    @Binding var cc: Bool
+    @Binding var bcc: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: fields.cc.isEmpty, initial: true) { if !fields.cc.isEmpty { cc = true } }
+            .onChange(of: fields.bcc.isEmpty, initial: true) { if !fields.bcc.isEmpty { bcc = true } }
+    }
 }
 
 extension RecipientFields where Buttons == EmptyView {
-    init(writer: DraftWriter, startsInTo: Bool = false) {
-        self.init(writer: writer, startsInTo: startsInTo) { EmptyView() }
+    init(writer: DraftWriter, startsInTo: Bool = false, onDone: @escaping () -> Void = {}) {
+        self.init(writer: writer, startsInTo: startsInTo, onDone: onDone) { EmptyView() }
     }
 }

@@ -118,19 +118,10 @@ struct SendLaterMenu: View {
     var inWords = false
     let send: (Date) -> Void
     @State private var picking = false
-    @State private var date = Date.now
 
     var body: some View {
         Menu {
-            Section("Send later") {
-                ForEach(SendLater.options()) { option in
-                    Button("\(option.label), \(SendLater.time(option.date))") { send(option.date) }
-                }
-            }
-            Button("Pick a time…") {
-                date = Date.now.addingTimeInterval(3600)
-                picking = true
-            }
+            SendLaterChoices(picking: $picking, send: send)
         } label: {
             if inWords {
                 Text("Send later")
@@ -143,32 +134,63 @@ struct SendLaterMenu: View {
         .fixedSize()
         .help("Send later")
         .accessibilityLabel("Send later")
-        .sheet(isPresented: $picking) {
-            VStack(spacing: 20) {
-                Text("Send later")
-                    .font(.headline)
-                DatePicker("Send at", selection: $date, in: Date.now.addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
-                    .datePickerStyle(.graphical)
-                    .labelsHidden()
-                HStack {
-                    Button("Cancel", role: .cancel) { picking = false }
-                        .keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button("Schedule") {
-                        picking = false
-                        send(date)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(date <= .now)
-                }
+        .sendLaterPicker($picking, send: send)
+    }
+}
+
+/// What goes in a menu to send later. Whatever holds the menu needs `sendLaterPicker` too.
+struct SendLaterChoices: View {
+    @Binding var picking: Bool
+    let send: (Date) -> Void
+
+    var body: some View {
+        Section("Send later") {
+            ForEach(SendLater.options()) { option in
+                Button("\(option.label), \(SendLater.time(option.date))") { send(option.date) }
             }
-            .padding(24)
-            #if os(macOS)
-            .frame(width: 340)
-            #else
-            .presentationDetents([.medium, .large])
-            #endif
         }
+        Button("Pick a time…") { picking = true }
+    }
+}
+
+extension View {
+    /// The sheet behind "Pick a time…".
+    func sendLaterPicker(_ picking: Binding<Bool>, send: @escaping (Date) -> Void) -> some View {
+        sheet(isPresented: picking) { SendLaterPicker(send: send) }
+    }
+}
+
+private struct SendLaterPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    let send: (Date) -> Void
+    @State private var date = Date.now.addingTimeInterval(3600)
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Send later")
+                .font(.headline)
+            DatePicker("Send at", selection: $date, in: Date.now.addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+            HStack {
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Schedule") {
+                    dismiss()
+                    send(date)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(date <= .now)
+            }
+        }
+        .padding(24)
+        #if os(macOS)
+        .frame(width: 340)
+        #else
+        // Half the screen cuts the buttons off.
+        .presentationDetents([.height(580), .large])
+        #endif
     }
 }
 

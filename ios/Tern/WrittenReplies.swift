@@ -3,7 +3,8 @@ import SwiftUI
 // Replies Tern writes for you with AI, in both apps. The words land in the composer, or wait as a
 // draft. Either way nothing goes out until you press Send.
 
-/// In every composer for a reply: has Tern write it, and puts back what was there.
+#if os(macOS)
+/// In every composer for a reply on the Mac; the phone has it in the bar. Has Tern write it, and puts back what was there.
 struct WriteForMe: View {
     let writer: DraftWriter
     /// Whether ⌘J is for this email.
@@ -38,6 +39,7 @@ struct WriteForMe: View {
         }
     }
 }
+#endif
 
 /// Which AI model writes replies.
 struct ReplyModelPicker: View {

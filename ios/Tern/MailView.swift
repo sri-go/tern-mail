@@ -155,6 +155,7 @@ struct MailView: View {
             case "settings": showSettings = true
             case "search": searching = true
             case "compose": debugCompose(model) { compose = $0 }
+            case "new": compose = DraftWriter(ComposeContext(), model: model)
             case "calendar", "calendars": showCalendar = true
             case "select":
                 while model.threads.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
