@@ -67,56 +67,21 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot inbox ""
-          shoot invoice "-startTab invoice"
-          shoot forward "-startTab forward"
-          shoot compose "-startTab compose -formatBarShown YES"
-          shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
-          # After compose, so its signature is there.
-          shoot settings-writing "-startTab settings -settingsPage writing"
-          shoot settings-search "-startTab settings -settingsSearch sent -snapshotDark YES"
-          shoot popout "-startTab popout -snapshotWidth 1512"
-          # After the forward, so its saved draft is there.
-          shoot review "-startTab review"
-          shoot scheduled "-startTab scheduled"
-          shoot undo "-startTab undo"
-          shoot inbox-dark "-snapshotDark YES"
-          shoot conversation "-startTab conversation"
-          shoot conversation-dark "-startTab conversation -snapshotDark YES"
-          shoot invite "-startTab invite"
-          shoot pictures "-startTab pictures"
-          shoot write "-startTab write"
-          shoot calendar "-startTab calendar -snapshotWidth 1512"
-          shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
-          shoot calendars "-startTab calendars"
-          shoot update "-demoUpdateReady YES"
-          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
-          # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
-          source .github/demo-token.sh
-          setting() {
-            curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d "$2" | head -c 300; echo
-          }
-          setting sorter '{"enabled":true}'
-          setting replies '{"ahead":true}'
-          shoot draft "-startTab draft"
-          # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
-          offline() {
-            "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
-            PID=$!
-            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
-            sleep 1
-            kill $PID 2>/dev/null || true
-          }
-          offline before-offline ""
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          ! curl -s http://localhost:8787/auth/info
-          offline offline "-startTab offline"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          offline back-online ""
-          node .github/check-offline.mjs "$TOKEN"
-          grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
-          grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
+          swiftc .github/tmp-keys.swift -o keys
+          "$APP" -serverURL http://localhost:8787 -demoSignIn YES > app.log 2>&1 &
+          PID=$!
+          sleep 14
+          osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '$PID') to true' || true
+          sleep 1
+          ./keys type:/ wait:2 shot:k01-open type:fr wait:1 shot:k02-fr key:125 wait:1 shot:k03-down key:36 wait:2 shot:k04-return
+          ./keys type:le wait:1 shot:k05-name key:125 wait:0.5 key:36 wait:3 shot:k06-picked
+          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1.5 shot:k07-recent key:125 wait:0.5 key:36 wait:3 shot:k08-recent-picked
+          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1 type:invoice wait:0.5 shot:k09-word key:36 wait:3 shot:k10-word-run
+          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1 type:is:un wait:1 shot:k11-unread key:125 wait:0.5 key:36 wait:3 shot:k12-unread-run
+          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1.5 shot:k13-recents key:125 key:125 key:125 wait:0.3 shot:k14-third key:125 wait:0.5 shot:k15-fourth key:36 wait:2 shot:k16-cleared
+          ./keys cmd:0 key:51 wait:1.5 shot:k17-after
+          kill $PID; cat app.log | tail -20
+          grep -E "GET|rror" worker.log | grep threads | tail -40
           ls -la shots
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
