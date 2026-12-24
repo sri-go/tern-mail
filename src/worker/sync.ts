@@ -54,7 +54,7 @@ function queueWrite(db: Db, ids: string[], stored: string | undefined): Stmt[] {
 }
 
 /** Thread ids matching a Gmail search, newest first, up to `max` (500 a page, Gmail's largest). */
-async function listThreadIds(gmail: GmailClient, q: string, max: number): Promise<string[]> {
+export async function listThreadIds(gmail: GmailClient, q: string, max: number): Promise<string[]> {
   const ids: string[] = [];
   let pageToken: string | undefined;
   do {
