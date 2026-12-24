@@ -7,6 +7,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     case account = "Account"
     case otherAccounts = "More accounts"
     case removeAccount = "Remove account"
+    case appearance = "Appearance"
     case appleCalendar = "Apple Calendar"
     case server = "Server"
     case signOut = "Sign out"
@@ -28,7 +29,7 @@ private enum Setting: String, CaseIterable, Identifiable {
 
     var page: MacSettingsView.Page {
         switch self {
-        case .account, .otherAccounts, .removeAccount, .appleCalendar, .server, .signOut: .account
+        case .account, .otherAccounts, .removeAccount, .appearance, .appleCalendar, .server, .signOut: .account
         case .sorting, .sortWith, .lessons, .noise, .cleanup, .splits: .inbox
         case .signature, .draftAhead, .writeWith, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
@@ -41,6 +42,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .account: "email gmail sync refresh signed in"
         case .otherAccounts: "add another second gmail email switch multiple"
         case .removeAccount: "delete disconnect gmail email"
+        case .appearance: "dark mode light theme night system colors"
         case .appleCalendar: "calendars icloud exchange events google"
         case .server: "url address worker"
         case .signOut: "log out logout"
@@ -388,6 +390,10 @@ private struct AccountPage: View {
                 SettingsRow(.removeAccount, "Takes this account's mail and settings out of Tern. Nothing changes in Gmail.") {
                     RemoveAccountButton(title: "Remove…", problem: $problem)
                 }
+            }
+            SettingsRow(.appearance, "System matches your Mac. This is for every account, on this Mac only.") {
+                AppearancePicker()
+                    .fixedSize()
             }
             SettingsRow(.appleCalendar, "Show its events in Tern's calendar. They're read on this Mac and never sent anywhere.") {
                 Button("Choose…") { choosingCalendars = true }

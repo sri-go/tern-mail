@@ -34,6 +34,12 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    AppearancePicker()
+                } footer: {
+                    Text("System matches your iPhone. This is for every account, on this iPhone only.")
+                }
+
                 if accounts.canAdd { accountsSection }
 
                 if let sorter = model.sorter {

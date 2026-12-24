@@ -214,6 +214,7 @@ struct OpenAccount<Content: View>: View {
         content(model)
             .environment(accounts)
             .environment(model)
+            .followsAppearance()
     }
 }
 

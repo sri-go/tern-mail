@@ -89,7 +89,8 @@ jobs:
           shoot delivered "-startTab delivered"
           splits '[]'
           shoot review "-startTab review"
-          shoot settings "-startTab settings"
+          # Dark by its own setting, while the iPhone is light.
+          shoot settings "-startTab settings -appearance dark"
           shoot cleanup "-startTab cleanup"
           # Every sender it can leave, left.
           shoot cleaned "-startTab cleaned"
