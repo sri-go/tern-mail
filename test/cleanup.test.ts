@@ -149,9 +149,10 @@ describe("finding senders", () => {
 });
 
 describe("keeping their mail out of the inbox", () => {
-  it("does nothing by itself until it's turned on", async () => {
+  it("does nothing by itself once that's turned off", async () => {
     await threeUnopened();
     await countSenders(db, null, 10);
+    await setCleanupAuto(db, false);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
     expect(await sweep(db, provider)).toEqual([]);
     expect(await inInbox("new")).toBe(true);
@@ -160,7 +161,6 @@ describe("keeping their mail out of the inbox", () => {
   it("archives new mail from senders you never open, shows it in Review, and leaves it alone once undone", async () => {
     await threeUnopened();
     await countSenders(db, null, 10);
-    await setCleanupAuto(db, true);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
     const [action] = await sweep(db, provider);
     expect(await inInbox("new")).toBe(false);
@@ -199,6 +199,7 @@ describe("keeping their mail out of the inbox", () => {
   it("goes along with each sync", async () => {
     await threeUnopened();
     await countSenders(db, null, 10);
+    await setCleanupAuto(db, false);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
     await syncAndSort({ DEMO_MODE: "true" } as Env, db);
     expect(await inInbox("new")).toBe(true);
@@ -269,7 +270,7 @@ describe("in the apps", () => {
   it("lists the demo's senders, and undoes what can be undone", async () => {
     const { call } = await signedInApp();
     const before = await call<Cleanup>("/api/cleanup");
-    expect(before).toMatchObject({ auto: false, looking: false, decided: [] });
+    expect(before).toMatchObject({ auto: true, looking: false, decided: [] });
     expect(before.suggestions.map((s) => [s.name, s.received, s.unopened, s.canUnsubscribe])).toEqual([
       ["Gilded Spoon", 5, 5, true],
       ["Dune & Harbor", 4, 4, true],
@@ -287,6 +288,6 @@ describe("in the apps", () => {
     await call(`/api/actions/${skipped.actionIds[0]}/undo`, { method: "POST" });
     expect((await call<Home>("/api/home")).cleanup).toBe(3);
     await expect(decide("hello@gildedspoon.example", "delete")).rejects.toThrow("400");
-    expect((await call<Cleanup>("/api/cleanup", { body: { auto: true } })).auto).toBe(true);
+    expect((await call<Cleanup>("/api/cleanup", { body: { auto: false } })).auto).toBe(false);
   });
 });

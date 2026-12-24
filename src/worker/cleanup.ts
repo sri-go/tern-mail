@@ -15,7 +15,7 @@ import { readUnsubscribe, storeUnsubscribe, type Unsubscribe } from "./unsubscri
  * is asked, and nobody outside Google hears of it until the person unsubscribes.
  *
  * Unsubscribing can't be undone, so it's only ever the person's to do (`mailbox.decideSender`). With
- * "Clean up by itself" on, Tern does archive new mail from senders whose emails they opened none of,
+ * "Clean up by itself" on, as it is until turned off, Tern does archive new mail from senders whose emails they opened none of,
  * which they can undo in Review.
  */
 
@@ -48,7 +48,8 @@ const MATTERS = [CATEGORY_LABEL.needs_reply, CATEGORY_LABEL.travel, CATEGORY_LAB
 const matters = (db: Db, t: string) =>
   `EXISTS (SELECT 1 FROM json_each(${t}.label_ids) j JOIN labels l ON l.id = j.value AND ${ours(db, "l")} WHERE l.name IN (${MATTERS.map((n) => `'${n}'`).join(", ")}))`;
 
-export const parseCleanup = (stored: string | undefined | null): { auto: boolean } => ({ auto: Boolean(json<{ auto?: boolean }>(stored, {}).auto) });
+/** On until it's turned off. */
+export const parseCleanup = (stored: string | undefined | null): { auto: boolean } => ({ auto: json<{ auto?: boolean }>(stored, {}).auto ?? true });
 
 export const setCleanupAuto = (db: Db, auto: boolean) => setSetting(db, CLEANUP_KEY, JSON.stringify({ auto }));
 
@@ -145,8 +146,9 @@ async function storeSender(db: Db, email: string, s: typeof NOBODY, now: number)
 
 // ---------- keeping their mail out of the inbox ----------
 
-/** Whether there's anyone whose mail to keep out, which on most accounts there isn't. */
-export const cleans = (db: Db) => `EXISTS (SELECT 1 FROM senders WHERE ${ours(db)} AND decision IN ('archive', 'unsubscribed'))`;
+/** Whether there's anyone whose mail may have to be kept out, which on a new account there isn't. */
+export const cleans = (db: Db) =>
+  `EXISTS (SELECT 1 FROM senders WHERE ${ours(db)} AND (decision IN ('archive', 'unsubscribed') OR (${suggested("senders")} AND unopened = received)))`;
 
 /**
  * Archives new list mail from senders the person is done with, and, with `auto`, from those they never

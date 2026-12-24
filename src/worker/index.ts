@@ -3,7 +3,7 @@ import type { Attachment, Mailbox, CleanupResult, Mark, RichText, SenderDecision
 import { accountIds, makeAccountLink, removeAccount } from "./accounts";
 import { endSession, exchangeAppCode, finishLogin, mcpTokenAccount, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
-import { CALLS_PER_SENDER, CLEANUP_KEY, CLEANUP_NEXT_KEY, cleans, cleanupDue, countSenders, parseCleanup, readCleanup, SENDERS_PER_RUN, setCleanupAuto, sweep } from "./cleanup";
+import { CALLS_PER_SENDER, CLEANUP_NEXT_KEY, cleans, cleanupDue, countSenders, readCleanup, SENDERS_PER_RUN, setCleanupAuto, sweep } from "./cleanup";
 import type { Db, MessageMark } from "./db";
 import { ask, askOne, FIRST_ACCOUNT, forAccount, listSections, listShownLabels, listThreads, messageMarks, messagesIn, ours, settingsFor, threadRow } from "./db";
 import type { AppEnv, Env } from "./env";
@@ -554,7 +554,7 @@ async function lookAhead(d: Db, now = Date.now()) {
         .bind(now),
       read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes), cleans: Boolean(r?.cleans) }),
     },
-    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY, CLEANUP_KEY, CLEANUP_NEXT_KEY),
+    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY, CLEANUP_NEXT_KEY),
   );
   return { ...due, settings };
 }
@@ -603,7 +603,7 @@ async function syncAndSort(env: Env, d: Db, gmail?: GmailClient, share?: Share) 
   if (!ran) return { busy: true, woke: 0, sorted: 0 };
   const sorted = await sortNewMail(env, d, parseSorterSettings(settings[SORTER_KEY]), share?.sorts);
   // After sorting, which says what matters.
-  if (ahead.cleans || parseCleanup(settings[CLEANUP_KEY]).auto) {
+  if (ahead.cleans) {
     await sweep(d, providerFor(env, d)).catch((err) => console.error("cleaning up failed", err));
   }
   if (parseRepliesSettings(settings[REPLIES_KEY]).ahead) {
