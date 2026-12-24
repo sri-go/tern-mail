@@ -94,6 +94,8 @@ jobs:
           shoot calendar "-startTab calendar"
           shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
           shoot calendars "-startTab calendars -appleCalendar YES"
+          shoot new-event "-startTab newevent"
+          shoot added-event "-startTab addedevent"
           shoot invite "-startTab invite"
           shoot pictures "-startTab pictures"
           shoot write "-startTab write"

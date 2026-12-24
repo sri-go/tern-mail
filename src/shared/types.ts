@@ -122,6 +122,7 @@ export type ActionKind =
   | "schedule_send"
   | "send_failed"
   | "answer_invitation"
+  | "add_event"
   | "send";
 
 export interface ActionRecord {
@@ -314,12 +315,43 @@ export interface CalendarReply {
   /** "not_connected" until the person allows it on Google's screen; "api_off" while their Google Cloud project has the Calendar API off. */
   status: "connected" | "not_connected" | "api_off";
   events: CalendarEvent[];
-  /** Whether Google lets Tern answer invitations, which someone who connected before Tern could won't have allowed. */
+  /** Whether Google lets Tern answer invitations and add events, which someone who connected before Tern could won't have allowed. */
   canAnswer: boolean;
+  /** The calendars of yours that show, which are the ones that can take a new event. Your main one is first. */
+  calendars: OwnCalendar[];
   /** Calendars Google didn't answer for this time, by name. */
   unavailable: string[];
   /** With "api_off": the page in the Google Cloud console that turns it on. */
   setupUrl: string | null;
+}
+
+/** One of the person's own calendars. */
+export interface OwnCalendar {
+  id: string;
+  name: string;
+  /** Its color in Google Calendar, as #rrggbb. */
+  color: string;
+}
+
+/** An event to add to one of the person's calendars. It has times, or dates when it lasts all day, as in CalendarEvent. */
+export interface NewEvent {
+  /** Made up by the app, so that asking twice doesn't add it twice: 0-9 and a-v, as Google wants it. */
+  id: string;
+  calendarId: string;
+  title: string;
+  start: number | null;
+  end: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  /** The time zone it was planned in, such as America/New_York. */
+  timeZone: string;
+  location: string;
+  description: string;
+}
+
+export interface AddedEvent {
+  event: CalendarEvent;
+  actionId: number;
 }
 
 /** The event an email invites you to. */

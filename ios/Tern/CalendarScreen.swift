@@ -7,7 +7,7 @@ struct CalendarScreen: View {
     @State private var choosing = debugStartScreen() == "calendars"
 
     var body: some View {
-        let calendar = model.calendar
+        @Bindable var calendar = model.calendar
         NavigationStack {
             Group {
                 if calendar.ready { week } else { CalendarSetup() }
@@ -15,7 +15,7 @@ struct CalendarScreen: View {
             .safeAreaBar(edge: .top, spacing: 0) {
                 if calendar.ready { WeekStrip() }
             }
-            .navigationTitle(calendar.ready ? "\(calendar.monthTitle.month) \(calendar.monthTitle.year)" : "Calendar")
+            .navigationTitle(calendar.ready ? title : "Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: CalendarEvent.self) { event in
                 ScrollView { EventDetail(event: event).padding(20) }
@@ -29,6 +29,11 @@ struct CalendarScreen: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                }
+                if calendar.canAdd {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("New event", systemImage: "plus") { calendar.plan() }
+                    }
                 }
                 if calendar.hasCalendar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -45,8 +50,20 @@ struct CalendarScreen: View {
             }
             .task(id: calendar.week) { await model.followCalendar() }
         }
+        // The one behind this sheet can't be seen from here.
+        .overlay(alignment: .bottom) { ToastView(feels: false) }
+        .sheet(item: $calendar.draft) { NewEventScreen(planned: $0) }
+        .task { await debugNewEvent(model) }
         // It opens on today, wherever it was left.
         .onAppear { calendar.pick(.now) }
+    }
+
+    /// "December", and with the year, "Jan 2028", once it's another one. The buttons either side leave
+    /// no room for more.
+    private var title: String {
+        let calendar = model.calendar
+        let thisYear = calendar.days.contains { Calendar.current.isDate($0, equalTo: .now, toGranularity: .year) }
+        return thisYear ? calendar.monthTitle.month : calendar.day.formatted(.dateTime.month(.abbreviated).year())
     }
 
     private var week: some View {
@@ -76,6 +93,82 @@ struct CalendarScreen: View {
             .refreshable { await model.refreshCalendar() }
             .onAppear { scroller.scrollTo(calendar.day, anchor: .top) }
             .onChange(of: calendar.day) { scroller.scrollTo(calendar.day, anchor: .top) }
+        }
+    }
+}
+
+/// The form for a new event.
+private struct NewEventScreen: View {
+    @Environment(AppModel.self) private var model
+    /// As it was when this opened. What you change is in the store.
+    let planned: EventDraft
+    @State private var busy = false
+    @State private var problem: String?
+    @FocusState private var naming: Bool
+
+    var body: some View {
+        let calendar = model.calendar
+        let draft = calendar.editing(planned)
+        let parts: DatePickerComponents = draft.wrappedValue.allDay ? .date : [.date, .hourAndMinute]
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: draft.title)
+                        .font(.title3.weight(.semibold))
+                        .focused($naming)
+                }
+                Section {
+                    Toggle("All day", isOn: draft.allDay)
+                    DatePicker("Starts", selection: draft.start, displayedComponents: parts)
+                    DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts)
+                }
+                Section {
+                    if calendar.own.count > 1 {
+                        Picker(selection: draft.calendar) {
+                            ForEach(calendar.own) { Text($0.name).tag($0) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("Calendar")
+                                Circle().fill(draft.wrappedValue.event.tint).frame(width: 9, height: 9)
+                            }
+                        }
+                    }
+                    TextField("Location", text: draft.location)
+                    TextField("Notes", text: draft.notes, axis: .vertical)
+                        .lineLimit(3...10)
+                }
+                if !calendar.canAnswer {
+                    AllowAdding()
+                } else if let problem {
+                    Text(problem).foregroundStyle(.red)
+                }
+            }
+            .disabled(busy)
+            .navigationTitle("New Event")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { calendar.draft = nil }
+                        .disabled(busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { add(draft.wrappedValue) } label: { BusyLabel(title: "Add", busy: busy) }
+                        .disabled(busy || !calendar.canAnswer || !draft.wrappedValue.isReady)
+                }
+            }
+        }
+        // Swiping it away would lose what you've typed.
+        .interactiveDismissDisabled(busy || !draft.wrappedValue.isBlank)
+        .onAppear { naming = true }
+    }
+
+    private func add(_ draft: EventDraft) {
+        naming = false
+        busy = true
+        problem = nil
+        Task {
+            problem = await model.addEvent(draft)
+            busy = false
         }
     }
 }

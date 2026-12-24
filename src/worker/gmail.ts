@@ -137,7 +137,10 @@ export class GmailClient {
 
   /** A call to another Google API that the same sign-in covers, such as Calendar. */
   async call<T>(api: string, path: string, init: RequestInit = {}): Promise<T> {
-    return (await this.open(path, init, false, api)).json();
+    const res = await this.open(path, init, false, api);
+    // Deleting answers with nothing.
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
   }
 
   profile() {

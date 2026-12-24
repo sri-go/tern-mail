@@ -1,5 +1,5 @@
-import type { ActionKind, ActionRecord, Actor, CalendarResponse, Draft, DraftAttachment, Label, Message, SortCategory, ThreadSummary } from "../shared/types";
-import { AnswerError } from "./calendar";
+import type { ActionKind, ActionRecord, Actor, AddedEvent, CalendarResponse, Draft, DraftAttachment, Label, Message, SortCategory, ThreadSummary } from "../shared/types";
+import { CalendarError, checkNewEvent } from "./calendar";
 import { CATEGORIES, CATEGORY_LABEL } from "./categories";
 import type { Ask, Db, Stmt } from "./db";
 import {
@@ -61,7 +61,8 @@ type UndoSpec =
   | { type: "labels"; add: string[]; remove: string[]; snoozedUntil?: number | null; lesson?: Lesson | null }
   | { type: "discard_draft"; draftId: number }
   | { type: "cancel_send"; draftId: number }
-  | { type: "answer"; eventId: string; response: CalendarResponse };
+  | { type: "answer"; eventId: string; response: CalendarResponse }
+  | { type: "remove_event"; eventId: string };
 
 const PROTECTED_LABELS = new Set(["TRASH", "SPAM", "SENT", "DRAFT", "CHAT"]);
 
@@ -270,6 +271,8 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     await cancelSend(ctx, spec.draftId);
   } else if (spec.type === "answer") {
     await giveAnswer(ctx, spec.eventId, spec.response);
+  } else if (spec.type === "remove_event") {
+    await changingCalendar(ctx, "Only you can change your calendar.", () => ctx.provider.removeEvent(spec.eventId));
   } else {
     const draft = await getDraft(ctx.db, spec.draftId);
     if (draft?.status === "pending" && draft.sendAt !== null) throw new MailboxError("That draft is scheduled to send. Cancel the send first.", 409);
@@ -282,20 +285,24 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
   await undone.run();
 }
 
-// ---------- invitations ----------
+// ---------- the calendar ----------
 
 const ANSWERS: CalendarResponse[] = ["accepted", "tentative", "declined"];
 
-/** An answer goes out to the event's organizer, so like sending mail it's only ever the person's to give. */
-async function giveAnswer(ctx: Ctx, eventId: string, response: CalendarResponse): Promise<CalendarResponse> {
-  if (ctx.actor !== "human") throw new MailboxError("Only you can answer invitations.", 403);
+/** The calendar is only ever the person's to change; an agent gets `refusal`. */
+async function changingCalendar<T>(ctx: Ctx, refusal: string, change: () => Promise<T>): Promise<T> {
+  if (ctx.actor !== "human") throw new MailboxError(refusal, 403);
   try {
-    return await ctx.provider.answer(eventId, response);
+    return await change();
   } catch (err) {
-    if (err instanceof AnswerError) throw new MailboxError(err.message, 409);
+    if (err instanceof CalendarError) throw new MailboxError(err.message, 409);
     throw err;
   }
 }
+
+/** An answer goes out to the event's organizer, so like sending mail it's only ever the person's to give. */
+const giveAnswer = (ctx: Ctx, eventId: string, response: CalendarResponse): Promise<CalendarResponse> =>
+  changingCalendar(ctx, "Only you can answer invitations.", () => ctx.provider.answer(eventId, response));
 
 /** Answers an invitation, from its email (`threadId`) or from the calendar. */
 export async function answerInvitation(ctx: Ctx, eventId: string, response: string, threadId: string | null): Promise<ChangeResult> {
@@ -306,6 +313,19 @@ export async function answerInvitation(ctx: Ctx, eventId: string, response: stri
   // Agents can read this log but not the calendar, so it doesn't say which event it was.
   const actionId = await record(ctx, "answer_invitation", threadId, { response: answer }, { type: "answer", eventId, response: before });
   return { actionId, changed: true };
+}
+
+/** Adds an event to one of the person's calendars. `asked` is as the app sent it. */
+export async function addEvent(ctx: Ctx, asked: object): Promise<AddedEvent> {
+  const event = await changingCalendar(ctx, "Only you can add events.", async () => ctx.provider.addEvent(checkNewEvent(asked)));
+  const undo: UndoSpec = { type: "remove_event", eventId: event.id };
+  // Asked again because the first answer got lost: it's the same event, so it's in the log once.
+  const logged = await ctx.db
+    .prepare("SELECT id FROM actions WHERE kind = 'add_event' AND undo = ? AND undone_at IS NULL")
+    .bind(JSON.stringify(undo))
+    .first<{ id: number }>();
+  // As with answers, the log agents can read doesn't say what the event is.
+  return { event, actionId: logged?.id ?? (await record(ctx, "add_event", null, {}, undo)) };
 }
 
 // ---------- drafts ----------

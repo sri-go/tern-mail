@@ -183,7 +183,9 @@ If the API is still off, the apps say so and link to the page that turns it on. 
 
 An email that invites you to something shows the event at the top, with **Yes**, **Maybe** and **No**. The same buttons are on the event in the calendar. Your answer goes to the organizer, and Undo sends your earlier one. An event Google hasn't put on your calendar, because you don't know the sender or it was cancelled, can't be answered from Tern.
 
-The Worker reads events from Google as you look at them and stores none. Your answer is the only thing it changes, and only you can give it: agents have no calendar tool, and the server refuses an answer from one.
+To add an event, choose **+** at the top of the calendar, or press **N** on the Mac. Double-clicking a time in the Mac's week starts one there. An event has a title, times or whole days, a place and notes, and goes on any calendar of yours that shows. Undo takes it off again. Inviting guests, repeating an event, and changing or deleting one later are done in Google Calendar, which every event links to.
+
+The Worker reads events from Google as you look at them and stores none. It changes only two things, adding your events and giving your answers, and both are only yours to do: agents have no calendar tool, and the server refuses such a change from one.
 
 ### Apple Calendar
 
@@ -259,7 +261,7 @@ src/worker/   the Cloudflare Worker
   undosend.ts   the Undo Send setting
   readstatus.ts read status for sent mail: the pixel and its open counts
   gmail.ts      a small Gmail REST client that refreshes its own token
-  calendar.ts   Google Calendar, read live, and answers to invitations
+  calendar.ts   Google Calendar, read live, new events, and answers to invitations
   mime.ts       reading Gmail messages and writing outgoing mail
   richtext.ts   formatting: marks kept beside the plain text, turned into HTML when a message goes out
   signature.ts  the signature below sent mail

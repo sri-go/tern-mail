@@ -47,6 +47,8 @@ struct RootView: View {
 
 /// The undo bar: a glass capsule that floats above the bottom bar for a few seconds.
 struct ToastView: View {
+    /// Off for a second bar on a sheet, so the phone doesn't buzz twice for one change.
+    var feels = true
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -59,7 +61,8 @@ struct ToastView: View {
             }
         }
         .sensoryFeedback(trigger: model.toast?.id) { _, _ in
-            model.toast.map { $0.problem ? SensoryFeedback.error : .success }
+            guard feels else { return nil }
+            return model.toast.map { $0.problem ? SensoryFeedback.error : .success }
         }
     }
 }

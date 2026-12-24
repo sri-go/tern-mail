@@ -1,4 +1,4 @@
-import type { Attachment, CalendarEvent, CalendarGuest, CalendarResponse } from "../shared/types";
+import type { Attachment, CalendarEvent, CalendarGuest, CalendarResponse, NewEvent, OwnCalendar } from "../shared/types";
 import type { Db } from "./db";
 import { getAccount, getSetting, setSetting, upsertLabel, upsertThread } from "./db";
 import type { ParsedMessage } from "./mime";
@@ -341,6 +341,10 @@ interface DemoEvent {
   home?: boolean;
 }
 
+const WORK = { id: "demo-work", name: "Work", color: "#3f51b5" };
+const HOME = { id: "demo-home", name: "Home", color: "#0b8043" };
+export const DEMO_CALENDARS: OwnCalendar[] = [WORK, HOME];
+
 const LEO = { name: "Leo Martin", email: "leo@northpeak.example" };
 const ANA = { name: "Ana Ruiz", email: "ana@northpeak.example" };
 
@@ -387,8 +391,8 @@ export function demoCalendar(from: number, to: number, answers: Record<string, C
         answerable: Boolean(e.with),
         seriesId: null,
         repeats: false,
-        calendar: e.home ? "Home" : "Work",
-        color: e.home ? "#0b8043" : "#3f51b5",
+        calendar: (e.home ? HOME : WORK).name,
+        color: (e.home ? HOME : WORK).color,
         uid: null,
       });
     });
@@ -408,6 +412,39 @@ export async function demoAnswer(db: Db, eventId: string, response: CalendarResp
   const mine = week[Number(eventId.split("-").pop())]?.mine ?? "accepted";
   await setSetting(db, ANSWERS_KEY, JSON.stringify({ ...answers, [eventId]: response }));
   return answers[eventId] ?? mine;
+}
+
+const ADDED_KEY = "demo_events";
+
+/** The events you've added in the demo. */
+export async function demoAdded(db: Db): Promise<CalendarEvent[]> {
+  return JSON.parse((await getSetting(db, ADDED_KEY)) ?? "[]") as CalendarEvent[];
+}
+
+export async function demoAdd(db: Db, { id, calendarId, timeZone: _, ...event }: NewEvent): Promise<CalendarEvent> {
+  const calendar = DEMO_CALENDARS.find((c) => c.id === calendarId) ?? WORK;
+  const added: CalendarEvent = {
+    ...event,
+    id: `${calendar.id}/${id}`,
+    meetUrl: null,
+    url: null,
+    organizer: ME.name,
+    guests: [],
+    myResponse: null,
+    answerable: false,
+    seriesId: null,
+    repeats: false,
+    calendar: calendar.name,
+    color: calendar.color,
+    uid: null,
+  };
+  const others = (await demoAdded(db)).filter((e) => e.id !== added.id);
+  await setSetting(db, ADDED_KEY, JSON.stringify([...others, added]));
+  return added;
+}
+
+export async function demoRemove(db: Db, eventId: string): Promise<void> {
+  await setSetting(db, ADDED_KEY, JSON.stringify((await demoAdded(db)).filter((e) => e.id !== eventId)));
 }
 
 /** The event the demo's invitation is for: the next Fernhill call, at 11 AM in New York in winter. */

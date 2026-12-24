@@ -1,9 +1,10 @@
 import Foundation
 import Observation
+import SwiftUI
 
 // The calendar both apps show: the person's Google Calendar, a week at a time, and the events that
 // emails invite them to. The server reads both live from Google, and nothing is kept once the app
-// closes. The only thing to change is your own answer to an invitation. Apple Calendar can show
+// closes. You can add events (NewEvent.swift) and answer invitations. Apple Calendar can show
 // among it: that part is read on this device, and stays on it (AppleCalendar.swift).
 
 nonisolated struct CalendarReply: Codable {
@@ -12,6 +13,8 @@ nonisolated struct CalendarReply: Codable {
     var events: [CalendarEvent]
     /// Whether Google lets Tern answer invitations. Nil from an older server, which can't.
     var canAnswer: Bool?
+    /// Your own calendars that show. Nil from an older server, which can't add events.
+    var calendars: [OwnCalendar]?
     /// Calendars Google didn't answer for, by name.
     var unavailable: [String]
     /// Where to turn the Calendar API on, while it's off.
@@ -105,6 +108,14 @@ nonisolated struct CalendarEvent: Codable, Identifiable, Hashable {
     func isOn(_ day: Date) -> Bool {
         let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
         return from < next && (to > day || from >= day)
+    }
+
+    /// A day as YYYY-MM-DD, the way all-day events name theirs.
+    static func dateText(_ day: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     /// The date an all-day event names, as midnight wherever the person is now.
@@ -234,14 +245,22 @@ final class CalendarStore {
     let apple = AppleCalendar()
     /// How Google Calendar stands. Nil until the server first answers.
     private(set) var status: Status?
-    /// Whether Google lets Tern answer invitations.
+    /// Whether Google lets Tern answer invitations and add events.
     private(set) var canAnswer = false
+    /// Your own Google calendars that show, your main one first. A new event goes on one of them.
+    private(set) var own: [OwnCalendar] = []
+    /// The event you're planning, until it's added or dropped.
+    var draft: EventDraft?
+    /// Goes up each time you ask for a new event, so the form takes the keyboard back.
+    private(set) var plans = 0
     /// The event each open email invites you to, by the email's id.
     private(set) var invitations: [String: InvitationReply] = [:]
     /// Goes up when the invitations on screen should be read again.
     private(set) var invitationRound = 0
     /// The logged answers given here, so undoing one shows in the calendar too.
     @ObservationIgnored var answers: Set<Int> = []
+    /// The same for the events added here, each with its id.
+    @ObservationIgnored var added: [Int: String] = [:]
     /// Calendars missing from the week on screen, by name.
     private(set) var unavailable: [String] = []
     /// Why the last refresh failed, until one works.
@@ -289,6 +308,7 @@ final class CalendarStore {
     }
     /// Whether there's a calendar to show at all.
     var hasCalendar: Bool { status == .connected || apple.isOn }
+    var canAdd: Bool { status == .connected && !own.isEmpty }
     /// Google Calendar showed here before and doesn't now, though Apple's does.
     var lostGoogle: Bool { hadGoogle && googleIsOut }
     private var googleIsOut: Bool { status != nil && status != .connected }
@@ -301,6 +321,12 @@ final class CalendarStore {
 
     func events(on day: Date) -> [CalendarEvent] {
         (weeks[Self.week(of: day)] ?? []).filter { $0.isOn(day) }
+    }
+
+    /// The day's events with the one you're planning among them.
+    func eventsAndDraft(on day: Date) -> [CalendarEvent] {
+        let planned = draft.map(\.event).flatMap { $0.isOn(day) ? $0 : nil }
+        return events(on: day) + (planned.map { [$0] } ?? [])
     }
 
     /// Whether to mark the day in the month.
@@ -340,6 +366,49 @@ final class CalendarStore {
         day = Calendar.current.startOfDay(for: date)
         month = Self.month(of: day)
         selected = nil
+    }
+
+    /// Starts planning an event of an hour, or goes back to the one you'd started. `time` is where it
+    /// goes; otherwise it's the next full hour today, or 9 AM on another day picked.
+    func plan(at time: Date? = nil) {
+        guard canAdd, let main = own.first else { return }
+        selected = nil
+        plans += 1
+        if draft != nil {
+            guard let time else { return }
+            draft?.allDay = false
+            draft?.start = time
+            return
+        }
+        let calendar = Calendar.current
+        let nextHour = calendar.nextDate(after: .now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime)
+        let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)
+        let start = time ?? (calendar.isDateInToday(day) ? nextHour : morning) ?? day
+        draft = EventDraft(start: start, end: start.addingTimeInterval(3600), calendar: main)
+    }
+
+    /// The draft, for its form to change. The form can still be on its way out when the draft is gone,
+    /// and then shows it as it last knew it.
+    func editing(_ known: EventDraft) -> Binding<EventDraft> {
+        Binding(get: { self.draft ?? known }, set: { if self.draft != nil { self.draft = $0 } })
+    }
+
+    /// Shows an event Google has just added, in place of its draft.
+    func finish(_ planned: EventDraft, as event: CalendarEvent) {
+        if draft?.id == planned.id { draft = nil }
+        var weeks = googleWeeks
+        for (week, events) in weeks where Self.days(of: week).contains(where: event.isOn) {
+            weeks[week] = (events.filter { $0.id != event.id } + [event]).sorted { $0.from < $1.from }
+        }
+        googleWeeks = weeks
+        pick(event.from)
+        selected = event.id
+    }
+
+    /// Takes an event off the screen, once it's off the calendar.
+    func remove(_ id: String) {
+        if selected == id { selected = nil }
+        googleWeeks = googleWeeks.mapValues { $0.filter { $0.id != id } }
     }
 
     func leaf(months count: Int) {
@@ -399,6 +468,7 @@ final class CalendarStore {
             if googleWeeks != loaded { googleWeeks = loaded }
             if start == week { unavailable = reply.unavailable }
             canAnswer = reply.canAnswer ?? false
+            if own != reply.calendars ?? [] { own = reply.calendars ?? [] }
         case "api_off":
             googleWeeks = [:]
             status = .apiOff(reply.setupUrl.flatMap { URL(string: $0) })
@@ -481,7 +551,10 @@ final class CalendarStore {
         generation += 1
         invitations = [:]
         answers = []
+        added = [:]
         canAnswer = false
+        own = []
+        draft = nil
         googleWeeks = [:]
         appleWeeks = [:]
         hadGoogle = false

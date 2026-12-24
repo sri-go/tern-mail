@@ -242,6 +242,11 @@ app.post("/api/calendar/answer", async (c) => {
   return c.json(await mailbox.answerInvitation(human(c.env), String(body.event ?? ""), String(body.response ?? ""), body.threadId ?? null));
 });
 
+app.post("/api/calendar/events", async (c) => {
+  const body = await c.req.json<unknown>().catch(() => null);
+  return c.json(await mailbox.addEvent(human(c.env), body && typeof body === "object" ? body : {}));
+});
+
 // Google Calendar between two times, read live. Agents have no tool for it.
 app.get("/api/calendar", async (c) => {
   const from = Number(c.req.query("from"));

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The middle column on the calendar: a month to jump around in, and under it the event you've
-/// picked, or what's coming up.
+/// picked, the one you're planning, or what's coming up.
 struct MacCalendarSide: View {
     @Environment(AppModel.self) private var model
 
@@ -23,6 +23,10 @@ struct MacCalendarSide: View {
                                 .buttonStyle(.borderless)
                                 .help("Close (Esc)")
                         }
+                        .padding(20)
+                } else if let draft = calendar.draft {
+                    MacNewEvent(planned: draft)
+                        .id(draft.id)
                         .padding(20)
                 } else if calendar.ready {
                     comingUp
@@ -63,6 +67,115 @@ struct MacCalendarSide: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 16)
+        }
+    }
+}
+
+/// The form for a new event, beside the week that shows where it would go.
+private struct MacNewEvent: View {
+    @Environment(AppModel.self) private var model
+    /// As it was when this opened. What you change is in the store.
+    let planned: EventDraft
+    @State private var busy = false
+    @State private var problem: String?
+    @FocusState private var focus: Field?
+
+    private enum Field { case title, location, notes }
+
+    var body: some View {
+        let calendar = model.calendar
+        let draft = calendar.editing(planned)
+        VStack(alignment: .leading, spacing: 16) {
+            TextField("Title", text: draft.title, axis: .vertical)
+                .font(.title2.weight(.semibold))
+                .focused($focus, equals: .title)
+                .onSubmit { add(draft.wrappedValue) }
+                .padding(.trailing, 24)
+            details(draft)
+            Label {
+                TextField("Location", text: draft.location)
+                    .focused($focus, equals: .location)
+                    .onSubmit { add(draft.wrappedValue) }
+            } icon: {
+                Image(systemName: "mappin.and.ellipse").foregroundStyle(.secondary)
+            }
+            Label {
+                TextField("Notes", text: draft.notes, axis: .vertical)
+                    .lineLimit(1...12)
+                    .focused($focus, equals: .notes)
+            } icon: {
+                Image(systemName: "text.alignleft").foregroundStyle(.secondary)
+            }
+            if calendar.canAnswer {
+                Button { add(draft.wrappedValue) } label: { BusyLabel(title: "Add Event", busy: busy) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!draft.wrappedValue.isReady)
+                    .help("Add it to your calendar (Return)")
+            } else {
+                AllowAdding()
+            }
+            if let problem {
+                Text(problem)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+        .textFieldStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            Button("Discard", systemImage: "xmark") { calendar.draft = nil }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .help("Discard this event")
+        }
+        .disabled(busy)
+        // Esc drops one with nothing typed in it, and otherwise only leaves the field.
+        .onExitCommand { if draft.wrappedValue.isBlank { calendar.draft = nil } else { focus = nil } }
+        .onAppear { focus = .title }
+        .onChange(of: calendar.plans) { focus = .title }
+    }
+
+    private func details(_ draft: Binding<EventDraft>) -> some View {
+        let parts: DatePickerComponents = draft.wrappedValue.allDay ? .date : [.date, .hourAndMinute]
+        let own = model.calendar.own
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+            row("All day") {
+                Toggle("All day", isOn: draft.allDay)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+            row("Starts") { DatePicker("Starts", selection: draft.start, displayedComponents: parts) }
+            row("Ends") { DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts) }
+            if own.count > 1 {
+                row("Calendar") {
+                    HStack(spacing: 6) {
+                        Circle().fill(draft.wrappedValue.event.tint).frame(width: 8, height: 8)
+                        Picker("Calendar", selection: draft.calendar) {
+                            ForEach(own) { Text($0.name).tag($0) }
+                        }
+                        .fixedSize()
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
+        GridRow {
+            Text(title)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            control().labelsHidden()
+        }
+    }
+
+    private func add(_ draft: EventDraft) {
+        guard !busy, draft.isReady, model.calendar.canAnswer else { return }
+        busy = true
+        problem = nil
+        Task {
+            problem = await model.addEvent(draft)
+            busy = false
         }
     }
 }
@@ -213,6 +326,7 @@ struct MacCalendarPane: View {
             case .rightArrow: calendar.move(weeks: 1)
             case .escape: calendar.selected = nil
             case "t": calendar.pick(.now)
+            case "n" where calendar.canAdd: calendar.plan()
             case "c": ui.write(model: model)
             default: return .ignored
             }
@@ -223,6 +337,13 @@ struct MacCalendarPane: View {
             focused = true
         }
         .task(id: calendar.week) { await model.followCalendar() }
+        // Its form had the keyboard.
+        .onChange(of: calendar.draft == nil) { if calendar.draft == nil { focused = true } }
+        // Given a date in another week, it takes you there.
+        .onChange(of: calendar.draft?.start) {
+            guard let start = calendar.draft?.start, CalendarStore.week(of: start) != calendar.week else { return }
+            withAnimation(Motion.move) { calendar.pick(start) }
+        }
     }
 
     private var header: some View {
@@ -239,6 +360,11 @@ struct MacCalendarPane: View {
             .contentTransition(.opacity)
             Spacer()
             CalendarNotice()
+            if calendar.canAdd {
+                Button("New event", systemImage: "plus") { calendar.plan() }
+                    .labelStyle(.iconOnly)
+                    .help("New event (N), or double-click a time")
+            }
             Button("Calendars") { choosing.toggle() }
                 .help("Choose which calendars show")
                 .popover(isPresented: $choosing, arrowEdge: .bottom) {
@@ -316,7 +442,7 @@ struct MacCalendarPane: View {
         let calendar = model.calendar
         let days = calendar.days
         var seen: Set<String> = []
-        let events = days.flatMap { calendar.events(on: $0) }.filter { $0.isBanner && seen.insert($0.id).inserted }
+        let events = days.flatMap { calendar.eventsAndDraft(on: $0) }.filter { $0.isBanner && seen.insert($0.id).inserted }
         let placed = PlacedBanner.place(events, on: days)
         let rows = (placed.map(\.row).max() ?? -1) + 1
         return sliding {
@@ -398,7 +524,7 @@ struct MacCalendarPane: View {
 
     private func column(_ day: Date, now: Date) -> some View {
         let calendar = model.calendar
-        let events = PlacedEvent.place(calendar.events(on: day).filter { !$0.isBanner }, on: day)
+        let events = PlacedEvent.place(calendar.eventsAndDraft(on: day).filter { !$0.isBanner }, on: day)
         let today = Calendar.current.isDate(day, inSameDayAs: now)
         return GeometryReader { area in
             ForEach(events) { placed in
@@ -420,6 +546,8 @@ struct MacCalendarPane: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .contentShape(.rect)
+        .onTapGesture(count: 2) { calendar.plan(at: Self.time(on: day, at: $0.y)) }
         .background(today ? Color.accentColor.opacity(0.05) : .clear)
         .overlay(alignment: .leading) {
             Rectangle().fill(Color.primary.opacity(0.06)).frame(width: 1)
@@ -430,6 +558,12 @@ struct MacCalendarPane: View {
     private static func clock(_ date: Date) -> CGFloat {
         let clock = Calendar.current.dateComponents([.hour, .minute], from: date)
         return CGFloat(clock.hour ?? 0) + CGFloat(clock.minute ?? 0) / 60
+    }
+
+    /// The half hour that's this far down a day.
+    private static func time(on day: Date, at y: CGFloat) -> Date? {
+        let halves = min(max(Int(y / hour * 2), 0), 47)
+        return Calendar.current.date(bySettingHour: halves / 2, minute: halves % 2 * 30, second: 0, of: day)
     }
 
     private func label(_ hour: Int) -> String {
