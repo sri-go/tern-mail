@@ -84,6 +84,7 @@ jobs:
           shoot split-mailbox "-startPlace starred"
           shoot sent "-startPlace sent"
           shoot sections "-startTab sections"
+          shoot menu "-startTab menu"
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages"
           shoot delivered "-startTab delivered"
