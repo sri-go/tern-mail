@@ -231,9 +231,7 @@ struct CleanupView: View {
     private func load() async { await model.loadCleanup() }
 
     private func suggestion(_ sender: CleanupSender) -> some View {
-        HStack(spacing: 12) {
-            who(sender, sender.opened)
-            Spacer(minLength: 4)
+        row(sender, sender.opened) {
             if busy.contains(sender.id) {
                 ProgressView().controlSize(.small)
             } else {
@@ -255,9 +253,7 @@ struct CleanupView: View {
     }
 
     private func decided(_ sender: CleanupSender) -> some View {
-        HStack(spacing: 12) {
-            who(sender, sender.outcome)
-            Spacer(minLength: 4)
+        row(sender, sender.outcome) {
             Group {
                 if sender.choice == .unsubscribed {
                     // Nothing takes back what they were told, only what Tern does with their mail.
@@ -275,25 +271,62 @@ struct CleanupView: View {
         }
     }
 
-    private func who(_ sender: CleanupSender, _ detail: String) -> some View {
+    /// The Mac has room for the buttons beside everything. On the phone they'd cut the address off, so it
+    /// gets the whole width there, and more lines if it needs them.
+    private func row(_ sender: CleanupSender, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {
+        #if os(iOS)
         VStack(alignment: .leading, spacing: 2) {
-            Text(sender.title)
-                .fontWeight(.medium)
-                .lineLimit(1)
-            Text(detail)
+            name(sender)
+            address(sender)
+            HStack(spacing: 12) {
+                about(detail)
+                Spacer(minLength: 4)
+                buttons()
+            }
+            .padding(.top, 4)
+            page(sender)
+        }
+        #else
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                name(sender)
+                about(detail)
+                address(sender)
+                page(sender)
+            }
+            Spacer(minLength: 4)
+            buttons()
+        }
+        #endif
+    }
+
+    private func name(_ sender: CleanupSender) -> some View {
+        Text(sender.title)
+            .fontWeight(.medium)
+            .lineLimit(2)
+    }
+
+    private func about(_ detail: String) -> some View {
+        Text(detail)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func address(_ sender: CleanupSender) -> some View {
+        if sender.title != sender.email {
+            Text(sender.email)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            if sender.title != sender.email {
-                Text(sender.email)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
-                Link("Unsubscribe on their page", destination: page)
-                    .font(.footnote)
-            }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ sender: CleanupSender) -> some View {
+        if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
+            Link("Unsubscribe on their page", destination: page)
+                .font(.footnote)
         }
     }
 
