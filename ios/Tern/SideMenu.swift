@@ -98,6 +98,7 @@ struct SideMenu: View {
 private struct SideMenuPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(Accounts.self) private var accounts
+    @Environment(\.colorScheme) private var scheme
     let pull: SideMenuPull
     let chosen: String
     let open: (String) -> Void
@@ -137,7 +138,8 @@ private struct SideMenuPanel: View {
             row("Settings", icon: "gearshape") { show(.settings) }
                 .padding(EdgeInsets(top: 8, leading: 8, bottom: 14, trailing: 8))
         }
-        .background(Color(.systemBackground).opacity(0.82), in: Self.shape)
+        // Lighter than the page under it in the dark, as a sheet is.
+        .background(Color(scheme == .dark ? .secondarySystemBackground : .systemBackground).opacity(0.82), in: Self.shape)
         .glassEffect(.regular, in: Self.shape)
         .clipShape(Self.shape)
     }
@@ -223,38 +225,52 @@ private struct SideMenuPanel: View {
 }
 
 /// A finger coming in from the left edge of the screen. The swipes on a row start anywhere else on it.
-struct SideMenuEdge: UIGestureRecognizerRepresentable {
+/// It listens on the window, since a gesture of SwiftUI's own gets no touches that land on the list.
+struct SideMenuEdge: UIViewRepresentable {
     let pull: SideMenuPull
     let enabled: Bool
 
-    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIView(context _: Context) -> Listener { Listener(pull: pull) }
+    func updateUIView(_ view: Listener, context _: Context) { view.edge.isEnabled = enabled }
 
-    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+    final class Listener: UIView, UIGestureRecognizerDelegate {
         let edge = UIScreenEdgePanGestureRecognizer()
-        edge.edges = .left
-        edge.delegate = context.coordinator
-        edge.isEnabled = enabled
-        return edge
-    }
+        private let pull: SideMenuPull
 
-    func updateUIGestureRecognizer(_ edge: UIScreenEdgePanGestureRecognizer, context _: Context) {
-        if edge.isEnabled != enabled { edge.isEnabled = enabled }
-    }
-
-    func handleUIGestureRecognizerAction(_ edge: UIScreenEdgePanGestureRecognizer, context _: Context) {
-        switch edge.state {
-        case .began, .changed: pull.drag(edge.translation(in: edge.view).x)
-        // As far as it would carry on by itself.
-        case .ended: pull.drop(heading: edge.velocity(in: edge.view).x * 0.2)
-        case .cancelled, .failed: pull.drop(heading: 0)
-        default: break
+        init(pull: SideMenuPull) {
+            self.pull = pull
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            edge.edges = .left
+            edge.delegate = self
+            edge.addTarget(self, action: #selector(moved))
         }
-    }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        /// Anywhere else it isn't even asked, so it never holds up a swipe on a row.
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError("Not from a storyboard") }
+
+        override func willMove(toWindow window: UIWindow?) {
+            super.willMove(toWindow: window)
+            edge.view?.removeGestureRecognizer(edge)
+            window?.addGestureRecognizer(edge)
+        }
+
+        @objc private func moved() {
+            switch edge.state {
+            case .began, .changed: pull.drag(edge.translation(in: nil).x)
+            // As far as it would carry on by itself.
+            case .ended: pull.drop(heading: edge.velocity(in: nil).x * 0.2)
+            case .cancelled, .failed: pull.drop(heading: 0)
+            default: break
+            }
+        }
+
+        /// Not over a sheet, nor on the bar along the bottom, which a finger slides along. Away from the edge it
+        /// isn't even asked, so it never holds up a swipe on a row.
         func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            touch.location(in: nil).x < 24
+            guard let window, window.rootViewController?.presentedViewController == nil else { return false }
+            let place = touch.location(in: window)
+            return place.x < 24 && place.y < window.bounds.height - 90
         }
 
         func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {

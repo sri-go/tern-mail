@@ -161,7 +161,7 @@ struct MailView: View {
             }
         }
         .animation(Motion.fade, value: path.isEmpty)
-        .gesture(SideMenuEdge(pull: menu, enabled: path.isEmpty && !picking.on && !searching))
+        .background(SideMenuEdge(pull: menu, enabled: path.isEmpty && !picking.on && !searching))
         .overlay {
             SideMenu(pull: menu, chosen: page, open: { open($0, fading: true) }, show: {
                 switch $0 {
