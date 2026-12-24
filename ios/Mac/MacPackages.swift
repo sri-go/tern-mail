@@ -1,28 +1,63 @@
 import SwiftUI
 
-/// The packages on their way, in the middle column: a box at a time, with its packing slip. The latest email
-/// about it is on the right, and a line of the slip shows the email it came from there instead.
+// Packages and Travel, in the middle column: one box or pass at a time, with its slip. The latest email
+// about it is on the right, and a line of the slip shows the email it came from there instead.
+
 struct MacPackageList: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        MacBeltList(items: model.packages, first: model.packages.first) { shown, reading, openEmail in
+            ParcelsPage(shown: shown, reading: reading, openEmail: openEmail)
+        } empty: {
+            ParcelsPage.none
+        }
+        .task(id: model.packages.isEmpty) { if debugStartScreen() == "delivered", let last = model.packages.last { ui.show(last) } }
+    }
+}
+
+struct MacTravelList: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        MacBeltList(items: model.bookings, first: model.nextBooking) { shown, reading, openEmail in
+            PassesPage(shown: shown, reading: reading, openEmail: openEmail)
+        } empty: {
+            PassesPage.none
+        }
+        .task { if let id = await debugBooking(model), let booking = model.bookings.first(where: { $0.id == id }) { ui.show(booking) } }
+    }
+}
+
+private struct MacBeltList<Item: Followed & Equatable, Page: View, Empty: View>: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+    let items: [Item]
+    /// The one that opens by itself, as in a list of mail.
+    let first: Item?
+    /// Given the one in the middle, the email that's open and how to open another.
+    @ViewBuilder let page: (Binding<String?>, String?, @escaping (ThreadSummary) -> Void) -> Page
+    @ViewBuilder let empty: () -> Empty
     @FocusState private var focused: Bool
 
     var body: some View {
-        let open = ui.openPackage(model: model)
-        let shown = Binding<String?>(get: { open?.id ?? ui.selectedPackage }, set: { id in
-            guard let package = model.packages.first(where: { $0.id == id }), package.id != open?.id || ui.writing else { return }
-            ui.show(package)
+        let open = ui.openItem(in: items)
+        let shown = Binding<String?>(get: { open?.id ?? ui.selectedItem }, set: { id in
+            guard let item = items.first(where: { $0.id == id }), item.id != open?.id || ui.writing else { return }
+            ui.show(item)
         })
         ScrollView {
-            ParcelsPage(shown: shown, reading: ui.writing ? nil : ui.selectedThread) { thread in
+            page(shown, ui.writing ? nil : ui.selectedThread) { thread in
                 ui.leaveWriting()
                 ui.selectedThread = thread.id
             }
             .padding(.bottom, 20)
         }
-        .background(alignment: .top) { ParcelsPage.sky }
+        .background(alignment: .top) { PageSky() }
         .background(.background)
-        .overlay { if model.packages.isEmpty { ParcelsPage.none } }
+        .overlay { if items.isEmpty { empty() } }
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -36,43 +71,46 @@ struct MacPackageList: View {
             return ui.handleKey(press.characters, model: model)
         }
         .onAppear { keepSelection() }
-        .onChange(of: model.packages) { keepSelection() }
+        .onChange(of: items) { keepSelection() }
         .onChange(of: ui.listFocus) { focused = true }
         .task {
             try? await Task.sleep(for: .milliseconds(300))
             if !ui.writing { focused = true }
         }
-        .task {
-            guard debugStartScreen() == "delivered" else { return }
-            while model.packages.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
-            if let last = model.packages.last { ui.show(last) }
-        }
     }
 
-    /// The first one opens by itself, as in a list of mail.
     private func keepSelection() {
-        if !ui.writing, ui.openPackage(model: model) == nil, let first = model.packages.first { ui.show(first) }
+        if !ui.writing, ui.openItem(in: items) == nil, let first { ui.show(first) }
     }
 }
 
 extension MacUI {
-    /// The package that the email on the right is about. Two can share one email.
-    func openPackage(model: AppModel) -> Package? {
-        let here = model.packages.filter { $0.holds(selectedThread) }
-        return here.first { $0.id == selectedPackage } ?? here.first
+    /// What a page that isn't a list of mail goes through one at a time.
+    func followed(_ model: AppModel) -> [any Followed]? {
+        switch sidebar {
+        case AppModel.packagesPlace: model.packages
+        case AppModel.travelPlace: model.bookings
+        default: nil
+        }
     }
 
-    func show(_ package: Package) {
+    /// The package or booking that the email on the right is about. Two can share one email.
+    func openItem(in items: [any Followed]) -> (any Followed)? {
+        let here = items.filter { $0.holds(selectedThread) }
+        return here.first { $0.id == selectedItem } ?? here.first
+    }
+
+    func show(_ item: any Followed) {
         leaveWriting()
-        selectedPackage = package.id
-        if selectedThread != package.thread.id { selectedThread = package.thread.id }
+        selectedItem = item.id
+        if selectedThread != item.thread.id { selectedThread = item.thread.id }
     }
 
-    /// J, K and the arrows go from box to box.
-    func stepPackage(_ delta: Int, model: AppModel) {
-        guard !model.packages.isEmpty else { return }
-        let i = openPackage(model: model).flatMap { open in model.packages.firstIndex { $0.id == open.id } }
-        let next = model.packages[min(max((i ?? -delta) + delta, 0), model.packages.count - 1)]
+    /// J, K and the arrows go from one to the next.
+    func stepItem(_ delta: Int, in items: [any Followed]) {
+        guard !items.isEmpty else { return }
+        let i = openItem(in: items).flatMap { open in items.firstIndex { $0.id == open.id } }
+        let next = items[min(max((i ?? -delta) + delta, 0), items.count - 1)]
         withAnimation(Motion.page) { show(next) }
     }
 }

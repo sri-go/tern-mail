@@ -106,6 +106,7 @@ extension AppModel {
         agentActions = saved.agentActions
         signature = saved.signature
         packages = saved.packages ?? []
+        bookings = saved.bookings ?? []
         cleanupCount = saved.cleanup
         threads = shown(lists[listMailbox] ?? [], in: listMailbox)
         // Another build may know of more than the one that saved this, so it asks for everything once.
@@ -122,7 +123,7 @@ extension AppModel {
             guard !Task.isCancelled, signedIn else { return }
             await store.save(SavedMail(
                 server: serverURL, account: account, sections: sections, splits: splits, labels: labels, lists: SavedLists(rows: lists), drafts: drafts,
-                scheduled: scheduled, agentActions: agentActions, signature: signature, packages: packages, cleanup: cleanupCount, build: OfflineStore.build, version: homeVersion, recentVersion: recentVersion
+                scheduled: scheduled, agentActions: agentActions, signature: signature, packages: packages, bookings: bookings, cleanup: cleanupCount, build: OfflineStore.build, version: homeVersion, recentVersion: recentVersion
             ))
         }
     }

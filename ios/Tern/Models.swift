@@ -185,6 +185,8 @@ nonisolated struct Home: Decodable {
     let signature: RichText
     /// Nil from a server from before it.
     let packages: [Package]?
+    /// Nil from a server from before it.
+    let bookings: [Booking]?
     /// How many senders there are to clean up after. Nil from a server from before that.
     let cleanup: Int?
 }

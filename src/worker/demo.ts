@@ -17,8 +17,9 @@ interface DemoMsg {
   to?: string;
   cc?: string;
   ago: number;
-  body: string;
-  html?: string;
+  /** Trips say when they are, so that's worked out as the mail is stored: `day(1)` is tomorrow, such as "Sunday, February 14, 2027". */
+  body: string | ((day: (n: number) => string) => string);
+  html?: DemoMsg["body"];
   labels?: string[];
   attachments?: Attachment[];
   unsubscribe?: Unsubscribe;
@@ -163,7 +164,54 @@ const threads: DemoThread[] = [
       {
         from: { name: "Skyway Air", email: "trips@skyway.example" },
         ago: 9 * H,
-        body: "Booking code K7Q2PX\n\nJFK to LIS, Feb 14, departs 7:10 PM, arrives 7:05 AM (+1).\nLIS to JFK, Feb 21, departs 11:45 AM.\n\nCheck-in opens 24 hours before departure.",
+        body: (day) =>
+          `Booking code: K7Q2PX\n\n${day(1)}\nJFK\nNew York\n7:10 PM\nTP 210\nLIS\nLisbon\n7:05 AM\nSeat: 14C\n\n${day(8)}\nLIS\nLisbon\n11:45 AM\nTP 209\nJFK\nNew York\n2:50 PM\nSeat: 9A\n\nCheck-in opens 24 hours before departure.`,
+      },
+    ],
+  },
+  {
+    id: "demo-flight-late",
+    subject: "Your flight to Lisbon is delayed",
+    labels: ["Label_travel"],
+    messages: [
+      {
+        from: { name: "Skyway Air", email: "trips@skyway.example" },
+        ago: 1.5 * H,
+        body: (day) => `Booking code: K7Q2PX\n\nThe plane is coming in late, so you leave later. We're sorry.\n\nNew departure time: 7:55 PM\n\n${day(1)}\nJFK\nNew York\n7:55 PM\nTP 210\nTerminal: 5\nGate: 12\nLIS\nLisbon\n7:50 AM`,
+      },
+    ],
+  },
+  {
+    id: "demo-hotel",
+    subject: "Your reservation confirmation #40418821",
+    labels: ["Label_travel"],
+    messages: [
+      {
+        from: { name: "Casa do Farol", email: "stay@casadofarol.example" },
+        ago: 80 * H,
+        body: (day) => `We look forward to seeing you.\n\nConfirmation #40418821\nCasa do Farol\n27 Rua do Exemplo Square\nLisbon, Portugal\n\nCheck-in: ${day(2)}, 3:00 PM\nCheck-out: ${day(8)}, 11:00 AM`,
+      },
+    ],
+  },
+  {
+    id: "demo-ride",
+    subject: "Your ride is booked",
+    labels: ["Label_travel"],
+    messages: [
+      {
+        from: { name: "Kestrel Cars", email: "rides@kestrel.example" },
+        ago: 30 * H,
+        body: (day) => `Your reservation is confirmed. A driver meets you at arrivals.\n\n${day(2)}, 8:30 AM\nLisbon Airport to Casa do Farol`,
+        html: (day) =>
+          `<script type="application/ld+json">${JSON.stringify({
+            "@context": "http://schema.org",
+            "@type": "TaxiReservation",
+            reservationNumber: "KC-20417",
+            provider: { "@type": "Organization", name: "Kestrel Cars" },
+            pickupTime: `${new Date(day(2) + " UTC").toISOString().slice(0, 10)}T08:30:00`,
+            pickupLocation: { "@type": "Place", name: "Lisbon Airport (LIS)" },
+            dropoffLocation: { "@type": "Place", name: "Casa do Farol" },
+          })}</script><p>Your reservation is confirmed. A driver meets you at arrivals.</p><p>${day(2)}, 8:30 AM<br>Lisbon Airport to Casa do Farol</p>`,
       },
     ],
   },
@@ -473,6 +521,8 @@ async function seedMail(db: Db, threads: DemoThread[], me: typeof ME) {
   await upsertLabel(db, { id: "Label_hiring", name: "Hiring", type: "user" });
 
   const now = Date.now();
+  const day = (n: number) => new Date(now + n * 24 * H).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const written = (words: DemoMsg["body"]) => (typeof words === "string" ? words : words(day));
   for (const t of threads) {
     const parsed: ParsedMessage[] = t.messages.map((m, i) => ({
       id: `${t.id}-${i}`,
@@ -486,9 +536,9 @@ async function seedMail(db: Db, threads: DemoThread[], me: typeof ME) {
       replyTo: "",
       subject: i === 0 ? t.subject : `Re: ${t.subject.replace(/^Re:\s*/i, "")}`,
       date: now - m.ago,
-      snippet: m.body.replace(/\s+/g, " ").slice(0, 140),
-      bodyText: m.body,
-      bodyHtml: m.html ?? "",
+      snippet: written(m.body).replace(/\s+/g, " ").slice(0, 140),
+      bodyText: written(m.body),
+      bodyHtml: written(m.html ?? ""),
       messageIdHeader: `<${t.id}-${i}@demo.tern>`,
       attachments: m.attachments ?? [],
       unsubscribe: m.unsubscribe ?? null,

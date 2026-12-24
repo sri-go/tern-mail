@@ -51,6 +51,7 @@ export const HOME_PAGE = page(
 <li>write a reply for you to check, change and send</li>
 <li>show your Google Calendar, add events to it and answer invitations</li>
 <li>list the packages on their way to you, from the shipping emails you get</li>
+<li>show the flights, stays and rides you've booked, from the emails that confirm them</li>
 <li>help you leave mailing lists you never read</li>
 </ul>
 <p>Only you can send. An AI agent you connect can sort mail and draft replies, and each change it makes is listed and can be undone.</p>
@@ -75,7 +76,7 @@ export const PRIVACY_PAGE = page(
 
 <h2>What is stored, and where</h2>
 <ul>
-<li><strong>On Tern's server,</strong> which runs at Cloudflare: a copy of your recent mail and older mail you've looked up, your labels, drafts with their files, settings, a log of changes, what it works out from your mail (such as your packages, and how often you open each sender's mail), and the key Google gives Tern to reach your account. Files you receive stay in Gmail, and calendar events are read from Google each time and not stored.</li>
+<li><strong>On Tern's server,</strong> which runs at Cloudflare: a copy of your recent mail, older mail you've looked up and emails about trips you've booked, your labels, drafts with their files, settings, a log of changes, what it works out from your mail (such as your packages and trips, and how often you open each sender's mail), and the key Google gives Tern to reach your account. Files you receive stay in Gmail, and calendar events are read from Google each time and not stored.</li>
 <li><strong>On your Mac or iPhone:</strong> recent mail and its pictures, so they open without a connection, and your sign-in, in the Keychain. If you turn on Apple Calendar, its events are read on the device and never sent to the server.</li>
 <li><strong>Network addresses:</strong> the server keeps the addresses your own signed-in apps connect from for about a day, so that opening your own sent mail isn't counted as someone reading it.</li>
 </ul>

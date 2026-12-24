@@ -4,7 +4,7 @@ import SwiftUI
 // so a package is only as current as its latest email, and the carrier's page is a tap away.
 
 /// Something on its way, or just delivered.
-nonisolated struct Package: Codable, Identifiable, Hashable {
+nonisolated struct Package: Codable, Identifiable, Hashable, Followed {
     enum Status: String, Codable {
         case shipped, out, delayed, delivered
 
@@ -82,9 +82,11 @@ nonisolated extension Package {
         return order.map { "Order \($0)" } ?? carrier
     }
 
-    /// Whether an email about it is this one.
-    func holds(_ threadId: String?) -> Bool {
-        thread.id == threadId || updates?.contains { $0.thread?.id == threadId } == true
+    var emails: [ThreadSummary] { [thread] + (updates ?? []).compactMap(\.thread) }
+
+    mutating func take(_ thread: ThreadSummary) {
+        if self.thread.id == thread.id { self.thread = thread }
+        for i in (updates ?? []).indices where updates?[i].thread?.id == thread.id { updates?[i].thread = thread }
     }
 
     /// Every step so far, then the day it's due.
@@ -119,7 +121,7 @@ nonisolated extension Package {
     }
 
     /// "Today 10:32 AM", "Mon 4:02 PM", or the date once that's a week ago.
-    private static func time(_ date: Date, now: Date) -> String {
+    static func time(_ date: Date, now: Date) -> String {
         let calendar = Calendar.current
         let ago = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
         let clock = date.formatted(date: .omitted, time: .shortened)
@@ -131,7 +133,7 @@ nonisolated extension Package {
         }
     }
 
-    private static func date(_ day: String) -> Date? {
+    static func date(_ day: String) -> Date? {
         let parts = day.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
@@ -142,7 +144,7 @@ nonisolated extension Package {
     }
 
     /// Today, Tomorrow, a weekday within the week, else the date.
-    private static func name(_ day: String, now: Date) -> String? {
+    static func name(_ day: String, now: Date) -> String? {
         guard let date = date(day), let away = daysAway(day, now: now) else { return nil }
         switch away {
         case 0: return "Today"
@@ -166,16 +168,18 @@ struct CopyTrackingButton: View {
 
     var body: some View {
         if let number = package.tracking {
-            Button("Copy Tracking Number", systemImage: "doc.on.doc") {
-                #if os(macOS)
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(number, forType: .string)
-                #else
-                UIPasteboard.general.string = number
-                #endif
-            }
+            Button("Copy Tracking Number", systemImage: "doc.on.doc") { copyText(number) }
         }
     }
+}
+
+func copyText(_ text: String) {
+    #if os(macOS)
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+    #else
+    UIPasteboard.general.string = text
+    #endif
 }
 
 #if os(iOS)
@@ -194,7 +198,7 @@ struct PackagesView: View {
             .padding(.bottom, 24)
         }
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .background(alignment: .top) { ParcelsPage.sky }
+        .background(alignment: .top) { PageSky() }
         .overlay {
             // The empty page under it can still be pulled down.
             if model.packages.isEmpty { ParcelsPage.none.allowsHitTesting(false) }

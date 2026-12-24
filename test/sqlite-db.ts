@@ -14,6 +14,7 @@ import repliesMigration from "../migrations/0011_replies.sql?raw";
 import packagesMigration from "../migrations/0012_packages.sql?raw";
 import accountsMigration from "../migrations/0013_accounts.sql?raw";
 import cleanupMigration from "../migrations/0014_cleanup.sql?raw";
+import tripsMigration from "../migrations/0015_trips.sql?raw";
 
 export const MIGRATIONS = [
   migration,
@@ -30,10 +31,11 @@ export const MIGRATIONS = [
   packagesMigration,
   accountsMigration,
   cleanupMigration,
+  tripsMigration,
 ];
 
 /** Tables that hold every account's rows. */
-const SHARED = /\b(FROM|JOIN|INTO|UPDATE)\s+(threads|messages|labels|actions|drafts|lessons|replies|package_notices|senders)\b/i;
+const SHARED = /\b(FROM|JOIN|INTO|UPDATE)\s+(threads|messages|labels|actions|drafts|lessons|replies|package_notices|trip_notices|senders)\b/i;
 
 /** Refuses a query of Tern's own that would reach every account's mail. */
 function checkAccount(sql: string) {

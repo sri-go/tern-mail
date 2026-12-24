@@ -320,7 +320,7 @@ final class PageTurn {
 
     func go(from old: String, to new: String, in order: [String], fading: Bool) {
         self.fading = fading
-        // One that isn't on the bar, such as Packages, comes after the rest.
+        // One that isn't on the bar, such as Packages or Travel, comes after the rest.
         forward = (order.firstIndex(of: new) ?? order.count) >= (order.firstIndex(of: old) ?? order.count)
     }
 }

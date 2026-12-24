@@ -83,6 +83,7 @@ struct MailPlace: Identifiable, Hashable {
         case "snoozed": "clock"
         case "sent": "paperplane"
         case AppModel.packagesPlace: "shippingbox"
+        case AppModel.travelPlace: "airplane.departure"
         case AppModel.todayPlace: "sun.max"
         default: MailLabel.icon(for: name)
         }
@@ -111,7 +112,7 @@ extension AppModel {
     /// Today, once there's mail for the rest of the bar as well.
     var todayPlaces: [MailPlace] { sections.isEmpty ? [] : [MailPlace(id: Self.todayPlace, name: "Today", count: 0, unread: 0)] }
 
-    /// Everything for the bottom bar, each thing once. Sent and Packages are only in the side menu, as you
+    /// Everything for the bottom bar, each thing once. Sent, Packages and Travel are only in the side menu, as you
     /// look at them now and then. A split takes the place of the mailbox it's
     /// made from, so there aren't two called Starred. The side menu still opens that mailbox, which
     /// then stands in the split's place while it's open.

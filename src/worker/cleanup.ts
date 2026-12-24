@@ -151,7 +151,8 @@ async function storeSender(db: Db, email: string, s: typeof NOBODY, now: number)
        SELECT ${db.account}, ?1, ?2, ?3,
          EXISTS (SELECT 1 FROM threads t WHERE ${ours(db, "t")} AND t.from_email = ?1 AND (t.starred = 1 OR ${matters(db, "t")}))
          OR EXISTS (SELECT 1 FROM messages m WHERE ${ours(db, "m")} AND m.label_ids LIKE '%"SENT"%' AND instr(lower(m.to_addrs || ' ' || m.cc_addrs), ?1) > 0)
-         OR EXISTS (SELECT 1 FROM package_notices p JOIN messages m ON m.id = p.message_id WHERE ${ours(db, "p")} AND m.from_email = ?1),
+         OR EXISTS (SELECT 1 FROM package_notices p JOIN messages m ON m.id = p.message_id WHERE ${ours(db, "p")} AND m.from_email = ?1)
+         OR EXISTS (SELECT 1 FROM trip_notices n JOIN messages m ON m.id = n.message_id WHERE ${ours(db, "n")} AND m.from_email = ?1),
          ?4, ?5, ?6, ?6
        WHERE true
        ON CONFLICT (account_id, email) DO UPDATE SET name = excluded.name, is_list = excluded.is_list, worth = excluded.worth,
