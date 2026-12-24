@@ -438,7 +438,7 @@ export interface Home extends Counts {
 /** What the person decided about a sender: leave their mail as it is, have it skip the inbox, or that and unsubscribe. */
 export type SenderDecision = "keep" | "archive" | "unsubscribed";
 
-/** Someone whose list mail is hardly ever opened. */
+/** Someone whose list mail is skipped at least half the time. */
 export interface CleanupSender {
   email: string;
   name: string;

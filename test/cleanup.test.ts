@@ -146,6 +146,18 @@ describe("finding senders", () => {
     await countSenders(db, null, 10);
     expect((await readCleanup(forAccount(db, 2))).suggestions).toEqual([]);
   });
+
+  it("suggests senders skipped half the time, but not ones opened more", async () => {
+    for (const i of [1, 2]) {
+      await mail(`half-new${i}`, { from: "half@shop.example" });
+      await mail(`half-read${i}`, { from: "half@shop.example", labels: [] });
+      await mail(`most-new${i}`, { from: "most@shop.example" });
+      await mail(`most-read${i}`, { from: "most@shop.example", labels: [] });
+    }
+    await mail("most-read3", { from: "most@shop.example", labels: [] });
+    await countSenders(db, null, 10);
+    expect(await suggestions()).toEqual(["half@shop.example"]);
+  });
 });
 
 describe("keeping their mail out of the inbox", () => {
