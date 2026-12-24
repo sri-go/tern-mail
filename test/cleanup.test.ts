@@ -151,16 +151,29 @@ describe("finding senders", () => {
 describe("keeping their mail out of the inbox", () => {
   it("does nothing by itself once that's turned off", async () => {
     await threeUnopened();
-    await countSenders(db, null, 10);
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
     await setCleanupAuto(db, false);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
     expect(await sweep(db, provider)).toEqual([]);
     expect(await inInbox("new")).toBe(true);
   });
 
+  it("leaves what was already in the inbox, and what came while it was off", async () => {
+    await threeUnopened();
+    await mail("there", { labels: ["INBOX", "UNREAD"], ago: 7 * HOUR });
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
+    await setCleanupAuto(db, false);
+    await mail("meanwhile", { labels: ["INBOX", "UNREAD"] });
+    await setCleanupAuto(db, true);
+    expect(await sweep(db, provider)).toEqual([]);
+    await mail("new", { labels: ["INBOX", "UNREAD"], ago: -1000 });
+    expect(await sweep(db, provider)).toHaveLength(1);
+    expect(await Promise.all(["there", "meanwhile", "new"].map(inInbox))).toEqual([true, true, false]);
+  });
+
   it("archives new mail from senders you never open, shows it in Review, and leaves it alone once undone", async () => {
     await threeUnopened();
-    await countSenders(db, null, 10);
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
     const [action] = await sweep(db, provider);
     expect(await inInbox("new")).toBe(false);
@@ -175,7 +188,7 @@ describe("keeping their mail out of the inbox", () => {
   it("doesn't archive by itself for a sender you've opened even once", async () => {
     for (const i of [1, 2, 3, 4]) await mail(`old${i}`);
     await mail("opened", { labels: [] });
-    await countSenders(db, null, 10);
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
     expect(await suggestions()).toEqual(["deals@shop.example"]);
     await setCleanupAuto(db, true);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
@@ -185,7 +198,7 @@ describe("keeping their mail out of the inbox", () => {
   it("leaves receipts, starred mail and mail that isn't from the list, whatever was decided", async () => {
     await upsertLabel(db, { id: "Label_9", name: "Receipts", type: "user" });
     await threeUnopened();
-    await countSenders(db, null, 10);
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
     await mail("order", { labels: ["INBOX", "UNREAD", "Label_9"] });
     await mail("star", { labels: ["INBOX", "UNREAD", "STARRED"] });
     await mail("late", { labels: ["INBOX", "UNREAD"], unsubscribe: null });
@@ -198,20 +211,21 @@ describe("keeping their mail out of the inbox", () => {
 
   it("goes along with each sync", async () => {
     await threeUnopened();
-    await countSenders(db, null, 10);
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
     await setCleanupAuto(db, false);
     await mail("new", { labels: ["INBOX", "UNREAD"] });
     await syncAndSort({ DEMO_MODE: "true" } as Env, db);
     expect(await inInbox("new")).toBe(true);
     await setCleanupAuto(db, true);
+    await mail("newer", { labels: ["INBOX", "UNREAD"], ago: -1000 });
     await syncAndSort({ DEMO_MODE: "true" } as Env, db);
-    expect(await inInbox("new")).toBe(false);
+    expect(await inInbox("newer")).toBe(false);
   });
 
   it("waits for the sorter, which says what matters", async () => {
     await db.prepare("INSERT INTO settings (key, value) VALUES ('sorter', '{\"enabled\":true}')").run();
     await threeUnopened();
-    await countSenders(db, null, 10);
+    await countSenders(db, null, 10, Date.now() - 6 * HOUR);
     await setCleanupAuto(db, true);
     await mail("new", { labels: ["INBOX", "UNREAD"], ago: HOUR / 60 });
     expect(await sweep(db, provider)).toEqual([]);

@@ -420,10 +420,7 @@ app.get("/api/cleanup", async (c) => c.json(await readCleanup(db(c))));
 
 app.post("/api/cleanup", async (c) => {
   const body = await c.req.json<{ auto?: unknown }>().catch(() => ({}) as { auto?: unknown });
-  if (typeof body.auto === "boolean") {
-    await setCleanupAuto(db(c), body.auto);
-    if (body.auto) await sweep(db(c), providerFor(c.env, db(c)));
-  }
+  if (typeof body.auto === "boolean") await setCleanupAuto(db(c), body.auto);
   return c.json(await readCleanup(db(c)));
 });
 

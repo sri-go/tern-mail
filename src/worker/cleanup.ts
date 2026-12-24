@@ -48,10 +48,16 @@ const MATTERS = [CATEGORY_LABEL.needs_reply, CATEGORY_LABEL.travel, CATEGORY_LAB
 const matters = (db: Db, t: string) =>
   `EXISTS (SELECT 1 FROM json_each(${t}.label_ids) j JOIN labels l ON l.id = j.value AND ${ours(db, "l")} WHERE l.name IN (${MATTERS.map((n) => `'${n}'`).join(", ")}))`;
 
-/** On until it's turned off. */
-export const parseCleanup = (stored: string | undefined | null): { auto: boolean } => ({ auto: json<{ auto?: boolean }>(stored, {}).auto ?? true });
+/** On until it's turned off. `since` is when it was last turned on, as mail from before that isn't new. */
+export const parseCleanup = (stored: string | undefined | null): { auto: boolean; since: number } => {
+  const { auto = true, since = 0 } = json<{ auto?: boolean; since?: number }>(stored, {});
+  return { auto, since };
+};
 
-export const setCleanupAuto = (db: Db, auto: boolean) => setSetting(db, CLEANUP_KEY, JSON.stringify({ auto }));
+export async function setCleanupAuto(db: Db, auto: boolean) {
+  const now = parseCleanup((await askOne(db, settingsFor(db, CLEANUP_KEY)))[CLEANUP_KEY]);
+  if (now.auto !== auto) await setSetting(db, CLEANUP_KEY, JSON.stringify({ auto, since: Date.now() }));
+}
 
 /** Whether it's time to look for senders, by CLEANUP_NEXT_KEY. */
 export const cleanupDue = (next: string | undefined, now = Date.now()): boolean => Number(next ?? 0) <= now;
@@ -130,12 +136,12 @@ async function lookAt(db: Db, gmail: GmailClient | null, email: string): Promise
 async function storeSender(db: Db, email: string, s: typeof NOBODY, now: number) {
   await db
     .prepare(
-      `INSERT INTO senders (account_id, email, name, is_list, worth, received, unopened, counted_at)
+      `INSERT INTO senders (account_id, email, name, is_list, worth, received, unopened, counted_at, found_at)
        SELECT ${db.account}, ?1, ?2, ?3,
          EXISTS (SELECT 1 FROM threads t WHERE ${ours(db, "t")} AND t.from_email = ?1 AND (t.starred = 1 OR ${matters(db, "t")}))
          OR EXISTS (SELECT 1 FROM messages m WHERE ${ours(db, "m")} AND m.label_ids LIKE '%"SENT"%' AND instr(lower(m.to_addrs || ' ' || m.cc_addrs), ?1) > 0)
          OR EXISTS (SELECT 1 FROM package_notices p JOIN messages m ON m.id = p.message_id WHERE ${ours(db, "p")} AND m.from_email = ?1),
-         ?4, ?5, ?6
+         ?4, ?5, ?6, ?6
        WHERE true
        ON CONFLICT (account_id, email) DO UPDATE SET name = excluded.name, is_list = excluded.is_list, worth = excluded.worth,
          received = excluded.received, unopened = excluded.unopened, counted_at = excluded.counted_at`,
@@ -152,13 +158,13 @@ export const cleans = (db: Db) =>
 
 /**
  * Archives new list mail from senders the person is done with, and, with `auto`, from those they never
- * open. Not a receipt or anything else that matters, nor an email that isn't from the list: a shop you
+ * open, but then only what came after Tern first looked at the sender: what was in the inbox stays. Not a receipt or anything else that matters, nor an email that isn't from the list: a shop you
  * left still has to be able to say your order is late. `only` is a sender the person decided on just
  * now, whose mail goes at once, read or not. Returns the log's ids.
  */
 export async function sweep(db: Db, provider: MailProvider, opts: { only?: string } = {}): Promise<number[]> {
   const stored = await askOne(db, settingsFor(db, CLEANUP_KEY, SORTER_KEY));
-  const { auto } = parseCleanup(stored[CLEANUP_KEY]);
+  const { auto, since } = parseCleanup(stored[CLEANUP_KEY]);
   const sorting = parseSorterSettings(stored[SORTER_KEY]).enabled;
   const { results } = await db
     .prepare(
@@ -172,7 +178,7 @@ export async function sweep(db: Db, provider: MailProvider, opts: { only?: strin
              ? "s.email = ?2 AND s.decision IN ('archive', 'unsubscribed')"
              : // The sorter goes first, as its labels say what matters, but it isn't waited for forever.
                `t.unread = 1 ${sorting ? "AND (t.sorted_at IS NOT NULL OR t.last_message_at < ?2)" : "AND ?2 IS NOT NULL"}
-                AND (s.decision IN ('archive', 'unsubscribed')${auto ? ` OR (${suggested("s")} AND s.unopened = s.received)` : ""})`
+                AND (s.decision IN ('archive', 'unsubscribed')${auto ? ` OR (${suggested("s")} AND s.unopened = s.received AND t.last_message_at > MAX(s.found_at, ${since}))` : ""})`
          }
        ORDER BY t.last_message_at DESC LIMIT ${ARCHIVES_PER_RUN}`,
     )

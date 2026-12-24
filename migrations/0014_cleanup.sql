@@ -15,6 +15,8 @@ CREATE TABLE senders (
   received INTEGER NOT NULL DEFAULT 0,
   unopened INTEGER NOT NULL DEFAULT 0,
   counted_at INTEGER NOT NULL,
+  -- When Tern first looked at them. By itself it only archives what came after.
+  found_at INTEGER NOT NULL,
   -- What the person decided; null until they do.
   decision TEXT CHECK (decision IN ('keep', 'archive', 'unsubscribed')),
   decided_at INTEGER,

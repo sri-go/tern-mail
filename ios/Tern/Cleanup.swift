@@ -122,6 +122,8 @@ struct CleanupView: View {
     /// How the last "all" went, when some couldn't be left.
     @State private var note: String?
 
+    private static let alsoArchives = "Unsubscribe and Skip Inbox also archive what the sender already has in your inbox."
+
     var body: some View {
         Form {
             if let cleanup = model.cleanup {
@@ -170,12 +172,16 @@ struct CleanupView: View {
                             }
                         }
                     } footer: {
-                        Text(note ?? "Counted over the last six months.")
+                        Text(note ?? "Counted over the last six months.\(rarely.isEmpty ? " \(Self.alsoArchives)" : "")")
                     }
                 }
                 if !rarely.isEmpty {
-                    Section("You rarely open") {
+                    Section {
                         ForEach(rarely) { suggestion($0) }
+                    } header: {
+                        Text("You rarely open")
+                    } footer: {
+                        Text(Self.alsoArchives)
                     }
                 }
                 if !cleanup.decided.isEmpty {
