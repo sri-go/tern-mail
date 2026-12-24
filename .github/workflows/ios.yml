@@ -86,15 +86,6 @@ jobs:
           }
           run; grep -q 'TAP t01' /tmp/tap.log || run
           cp /tmp/taps/*.png shots/ || true
-          xcrun simctl ui "$UDID" appearance light
-          source .github/demo-token.sh
-          shoot before-offline "-debugToken $TOKEN"
-          sleep 15
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline-from "-debugToken $TOKEN -startTab search -searchText from:leo"
-          shoot offline-file "-debugToken $TOKEN -startTab search -searchText has:attachment"
-          shoot offline-unread "-debugToken $TOKEN -startTab search -searchText is:unread"
-          shoot offline-gmail "-debugToken $TOKEN -startTab search -searchText larger:5M"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"

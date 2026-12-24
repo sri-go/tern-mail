@@ -13,6 +13,12 @@ final class Tap: XCTestCase {
         if b.waitForExistence(timeout: 8) { print("TAP button \(label) \(b.frame) hittable=\(b.isHittable)"); b.tap() } else { print("TAP missing \(label)") }
     }
 
+    /// The one you can see, not the list behind the search.
+    func hit(_ text: String) {
+        let found = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).allElementsBoundByIndex.last { $0.isHittable }
+        print("TAP hit \(text) \(found?.label ?? "none")"); found?.tap()
+    }
+
     func testSearch() {
         continueAfterFailure = true
         app.activate()
@@ -20,24 +26,20 @@ final class Tap: XCTestCase {
         XCTAssert(field.waitForExistence(timeout: 90))
         print("TAP t01"); sleep(4)
         snap("s01-empty")
-        tap("From"); snap("s02-from")
-        app.typeText("an"); snap("s03-typing-name")
-        tap("Ana Ruiz"); sleep(2); snap("s04-person")
-        tap("Clear"); app.typeText("may"); sleep(2); snap("s05-word")
-        tap("From Maya Brooks"); sleep(2); snap("s06-from-maya")
-        app.typeText("dinner"); sleep(2); snap("s07-more-words")
-        app.typeText("\n"); sleep(1)
-        app.cells.firstMatch.tap(); sleep(3); snap("s08-opened")
-        app.navigationBars.buttons.firstMatch.tap(); sleep(2); snap("s09-back")
-        tap("Clear"); sleep(1); snap("s10-recent")
-        tap("Has attachment"); sleep(2); app.typeText("\n"); sleep(1); snap("s11-attachment")
-        tap("Clear"); sleep(1); snap("s12-two-recent")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'dinner'")).firstMatch.tap(); sleep(3); snap("s13-again")
+        if app.buttons["Continue"].firstMatch.exists { tap("Continue") }
+        app.typeText("dinner"); sleep(3); app.typeText("\n"); sleep(1); snap("r01-dinner")
+        hit("Dinner Thursday"); sleep(3); snap("r02-opened")
+        hit("Back"); sleep(2); snap("r03-back")
+        tap("Clear"); sleep(1); snap("r04-recent")
+        tap("Has attachment"); sleep(2); app.typeText("\n"); sleep(1); snap("r05-attachment")
+        tap("Clear"); sleep(1); snap("r06-two-recent")
+        app.typeText("di"); sleep(1); snap("r07-typing-recent")
+        tap("Clear"); hit("dinner"); sleep(3); snap("r08-again")
         tap("Clear"); sleep(1)
-        app.cells.firstMatch.swipeLeft(); sleep(1); snap("s14-swiped")
-        if app.buttons["Remove"].firstMatch.exists { tap("Remove") }; sleep(1); snap("s15-removed")
-        tap("Clear recent searches"); sleep(1); snap("s16-cleared")
-        app.typeText("before:"); snap("s17-before")
-        XCUIDevice.shared.appearance = .dark; tap("Clear"); app.typeText("is:un"); sleep(2); snap("s18-dark")
+        let row = app.buttons.matching(NSPredicate(format: "label == 'dinner'")).allElementsBoundByIndex.first { $0.isHittable }
+        row?.swipeLeft(); sleep(1); snap("r09-swiped")
+        if app.buttons["Remove"].firstMatch.exists { tap("Remove") }; sleep(1); snap("r10-removed")
+        tap("Clear recent searches"); sleep(1); snap("r11-cleared")
+        XCUIDevice.shared.appearance = .dark; app.typeText("before:"); sleep(1); snap("r12-before-dark")
     }
 }
