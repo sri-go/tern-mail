@@ -311,7 +311,7 @@ export async function decideSender(ctx: Ctx, email: string, decision: SenderDeci
     const way = await unsubscribeWay(ctx.db, email);
     const who = row.name || email;
     if (!way?.oneClick || !way.url) throw new MailboxError(`${who} doesn't take unsubscribes from an app.`, 409);
-    if (!(await ctx.provider.unsubscribe(way.url))) throw new MailboxError(`${who} didn't accept the unsubscribe. You can have their mail skip your inbox instead.`, 409);
+    if (!(await ctx.provider.unsubscribe(way.url))) throw new MailboxError(`${who} didn't accept the unsubscribe. You can auto-archive their mail instead.`, 409);
   }
   const undo: UndoSpec | null = leaving ? null : { type: "sender", email, decision: row.decision, decidedAt: row.decided_at };
   const [, entry] = await ctx.db.batch([

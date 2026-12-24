@@ -50,7 +50,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .sortWith: "ai model claude anthropic openai gpt sorter sorting"
         case .lessons: "teach train learn sorter sorting category wrong forget"
         case .noise: "newsletters notifications promos skip inbox"
-        case .cleanup: "unsubscribe never open senders newsletters archive automatic"
+        case .cleanup: "unsubscribe never open senders newsletters auto-archive automatic skip inbox"
         case .splits: "tabs split inbox labels"
         case .signature: "name footer sign off formatting"
         case .draftAhead: "ai write written answer automatic voice style learn"
@@ -463,7 +463,7 @@ private struct InboxPage: View {
         .disabled(model.sorter == nil)
         if model.cleanupCount != nil {
             SettingsCard {
-                SettingsRow(.cleanup, "Unsubscribe from mail you never open, or have it skip your inbox by itself.") {
+                SettingsRow(.cleanup, "Unsubscribe from mail you never open, or auto-archive it.") {
                     Button("Open…") { cleaning = true }
                         .accessibilityLabel("Open Clean Up")
                 }

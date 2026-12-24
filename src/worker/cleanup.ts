@@ -200,7 +200,7 @@ export async function sweep(db: Db, provider: MailProvider, opts: { only?: strin
   for (const t of results) {
     const who = t.name || t.email;
     const ctx: mailbox.Ctx = t.decision
-      ? { db, provider, actor: "human", reason: t.decision === "unsubscribed" ? `Cleanup: you unsubscribed from ${who}` : `Cleanup: mail from ${who} skips your inbox` }
+      ? { db, provider, actor: "human", reason: t.decision === "unsubscribed" ? `Cleanup: you unsubscribed from ${who}` : `Cleanup: you auto-archive ${who}` }
       : { db, provider, actor: "agent", sorter: true, reason: `Cleanup: you opened none of ${who}'s last ${t.received} emails` };
     const { actionId } = await mailbox.archive(ctx, t.id);
     if (actionId !== null) ids.push(actionId);
