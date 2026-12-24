@@ -20,6 +20,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Forward:** passes on an email with its formatting and files.
 - **Saved drafts:** what you write saves as you type. Close it, and it waits under **Your drafts** in Review on both apps. These drafts live in Tern, not in Gmail's Drafts.
 - **Calendar:** your Google Calendar and Apple Calendar a week at a time, in both apps, and invitations you answer inside their email. See [Calendar](#calendar).
+- **Packages:** what's on its way to you, from which store and when it's due, read from the shipping emails you get. A tap (**Track** on the Mac) opens the carrier's own page. Plain rules in your Worker find them (`src/worker/packages.ts`): no AI and no tracking service, so the list is as current as the latest email. It shows beside your orders while there's something in it.
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
 - **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.

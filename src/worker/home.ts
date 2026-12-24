@@ -5,6 +5,8 @@ import { accountRow, allLabels, ask, askOne, isHiddenLabel, sectionsFrom, settin
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { actionsToReview, draftsIn } from "./mailbox";
+import { noticesSince, packageThreads } from "./package-list";
+import { packagesFrom } from "./packages";
 import { parseSignature, SIGNATURE_KEY } from "./signature";
 import { OTHER, parseSplits, shownTabs, SPLITS_KEY, splitTabs } from "./splits";
 import { MAIL_CHANGED_KEY } from "./sync";
@@ -75,10 +77,10 @@ export async function counts(db: Db): Promise<Counts> {
   return { changes, sections, splits: shownTabs(tabs, labels) };
 }
 
-/** Everything on screen: the tabs with their lists, the sections, drafts and what agents did. `open` is the mailbox being looked at, whose list comes too. */
-export async function home(env: Env, db: Db, email: string, open: Mailbox = "inbox"): Promise<Home> {
+/** Everything on screen: the tabs with their lists, the sections, drafts and what agents did. `open` is the mailbox being looked at, whose list comes too. `zone` says which day it is for whoever asks. */
+export async function home(env: Env, db: Db, email: string, open: Mailbox = "inbox", zone = "UTC"): Promise<Home> {
   // The first trip is for what the second one's questions depend on, along with everything that depends on nothing.
-  const [changes, settings, labels, account, pending, drafts, draftFiles, scheduled, scheduledFiles, agentActions] = await ask(
+  const [changes, settings, labels, account, pending, drafts, draftFiles, scheduled, scheduledFiles, agentActions, notices, mail] = await ask(
     db,
     // First, so a change made while the rest is read is noticed the next time an app asks.
     changesNow(db),
@@ -89,6 +91,8 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
     ...draftsIn(db, "pending"),
     ...draftsIn(db, "scheduled"),
     actionsToReview(db),
+    noticesSince(db),
+    packageThreads(db),
   );
   const splits = parseSplits(settings[SPLITS_KEY]);
   // With splits the inbox shows as its tabs, and every email in it is in one of them.
@@ -110,6 +114,7 @@ export async function home(env: Env, db: Db, email: string, open: Mailbox = "inb
     agentActions,
     labels: labels.filter((l) => !isHiddenLabel(l.name)),
     signature: parseSignature(settings[SIGNATURE_KEY]),
+    packages: packagesFrom(notices, mail, zone),
   };
 }
 

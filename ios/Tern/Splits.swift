@@ -82,6 +82,7 @@ struct MailPlace: Identifiable, Hashable {
         case "inbox": "tray"
         case "snoozed": "clock"
         case "sent": "paperplane"
+        case AppModel.packagesPlace: "shippingbox"
         default: MailLabel.icon(for: name)
         }
     }
@@ -97,12 +98,13 @@ extension AppModel {
         return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count, unread: $0.unread) }
     }
 
-    /// Starred, the labels with mail in the inbox, Snoozed, and Sent. A label that empties while you're on
+    /// Packages, while there are any, then Starred, the labels with mail in the inbox, Snoozed, and Sent. A label that empties while you're on
     /// it stays until you leave, as a split does.
     var otherPlaces: [MailPlace] {
         // Without the inbox nothing has loaded yet, and Sent alone would look like all there is.
         guard !sections.isEmpty else { return [] }
-        return sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
+        return (packages.isEmpty ? [] : [MailPlace(id: Self.packagesPlace, name: "Packages", count: comingPackages.count, unread: 0)])
+            + sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
             + [MailPlace(id: "sent", name: "Sent", count: 0, unread: 0)]
     }
 
@@ -111,7 +113,7 @@ extension AppModel {
     /// then stands in the split's place while it's open.
     var barPlaces: [MailPlace] {
         var bar = inboxPlaces
-        for other in otherPlaces {
+        for other in otherPlaces where other.id != Self.packagesPlace {
             let twin = visibleSplits.first { tab in
                 !tab.isOther && (tab.name.localizedCaseInsensitiveCompare(other.name) == .orderedSame
                     || tab.labels.count == 1 && tab.labels[0] == other.label)
@@ -121,6 +123,13 @@ extension AppModel {
             } else {
                 bar.append(other)
             }
+        }
+        if let packages = otherPlaces.first(where: { $0.id == Self.packagesPlace }) {
+            // Beside your orders, or after the inbox when there's no list of those.
+            let orders = bar.lastIndex { place in
+                isOrders(name: place.name, labels: place.label.map { [$0] } ?? splits.first { "split:\($0.id)" == place.id }?.labels ?? [])
+            }
+            bar.insert(packages, at: (orders ?? bar.lastIndex { $0.id == "inbox" || $0.id.hasPrefix("split:") }).map { $0 + 1 } ?? 0)
         }
         return bar
     }
@@ -153,40 +162,59 @@ private extension MailPlace {
 /// Shows nothing when there's only one list to see.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
     @Namespace private var underline
     @State private var slide = TabSlide()
 
     var body: some View {
-        let tabs = model.visibleSplits
+        let tabs = tabs
         if model.splitsOn, tabs.count > 1 {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
                         ForEach(tabs) { tab in
-                            tabButton(tab, on: tab.id == model.activeSplit)
+                            tabButton(tab, on: tab.id == chosen)
                                 .id(tab.id)
                         }
                     }
                     .padding(.horizontal, 16)
                 }
                 .modifier(DragToSlide(slide: slide))
-                .onChange(of: model.activeSplit) {
-                    withAnimation(Motion.quick) { proxy.scrollTo(model.activeSplit, anchor: .center) }
+                .onChange(of: chosen) {
+                    withAnimation(Motion.quick) { proxy.scrollTo(chosen, anchor: .center) }
                 }
             }
             .overlay(alignment: .bottom) { Divider() }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
-            .animation(Motion.quick, value: model.activeSplit)
+            .animation(Motion.quick, value: chosen)
             .font(.callout)
             .background(.background)
         }
+    }
+
+    private var chosen: String { ui.sidebar == AppModel.packagesPlace ? AppModel.packagesPlace : model.activeSplit }
+
+    /// The splits, with Packages after your orders while there are any.
+    private var tabs: [SplitTab] {
+        var tabs = model.visibleSplits
+        guard !model.packages.isEmpty || chosen == AppModel.packagesPlace else { return tabs }
+        let orders = tabs.lastIndex { model.isOrders(name: $0.name, labels: $0.labels) }
+        let packages = SplitTab(id: AppModel.packagesPlace, name: "Packages", labels: [], count: model.comingPackages.count, unread: 0)
+        tabs.insert(packages, at: orders.map { $0 + 1 } ?? tabs.endIndex)
+        return tabs
+    }
+
+    private func open(_ tab: SplitTab) {
+        guard tab.id != AppModel.packagesPlace else { return ui.choose(tab.id, model: model) }
+        if ui.sidebar == AppModel.packagesPlace { ui.choose("inbox", model: model) }
+        Task { await model.select(split: tab.id) }
     }
 
     private func tabButton(_ tab: SplitTab, on: Bool) -> some View {
         Button {
             // Letting go after dragging the row isn't a click on the tab under the pointer.
             guard !slide.dragging else { return }
-            Task { await model.select(split: tab.id) }
+            open(tab)
         } label: {
             HStack(spacing: 4) {
                 // The semibold copy holds the width, so tabs don't shift when the bold one moves.
