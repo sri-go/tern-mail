@@ -126,8 +126,8 @@ private struct MacAccountsMenu: ToolbarContent {
                 Label("Accounts", systemImage: "person.crop.circle")
             }
             .help(unread > 0 ? "Switch account. \(unread.formatted()) unread in the others." : "Switch account")
+            .badge(unread)
         }
-        .badge(unread)
     }
 }
 
