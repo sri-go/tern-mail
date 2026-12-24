@@ -75,7 +75,7 @@ function statusInBody(text: string): PackageStatus | null {
 
 /** An email's words with one line for each block. The HTML comes first: some shops leave the number out of their plain text. */
 function wordsOf(m: Mail): string {
-  return (m.bodyHtml.trim() ? htmlToText(m.bodyHtml) : m.bodyText)
+  return (m.bodyHtml.trim() ? htmlToText(m.bodyHtml.replace(/<!--[\s\S]*?-->/g, "")) : m.bodyText)
     .replace(/&#(\d+);/g, (_, code: string) => (Number(code) < 0x10ffff ? String.fromCodePoint(Number(code)) : " "))
     .replace(/&zwnj;|&shy;|[\u00ad\u034f\u200b-\u200f\u2060\ufeff]/g, "")
     .replace(/&reg;|&trade;|[®™]/g, "")
@@ -283,7 +283,9 @@ export function noticesIn(m: Mail): Notice[] {
     const its = index === 0 ? "first" : "other";
     // What the email says is about its first package. One it adds below is at least on its way.
     const now: PackageStatus = its === "first" || status === "shipped" ? status : "shipped";
-    const own = days.find((day) => (its === "first" ? !owner(day) : owner(day) === number));
+    const all = days.filter((day) => (its === "first" ? !owner(day) : owner(day) === number));
+    // One that gives the hours too says more than the subject's "tomorrow".
+    const own = all.find((day) => day.hours) ?? all[0];
     const day = own ?? (its === "other" && status === "shipped" ? days.find((d) => !owner(d)) : undefined);
     return {
       status: now,
@@ -414,6 +416,8 @@ export function packagesFrom(notices: DatedNotice[], threads: Map<string, Thread
     parcel.order ??= n.order;
     // A package doesn't leave again once delivered. An order can, when only a part of it had come.
     if (parcel.status === "delivered" && known && parcel.tracking) continue;
+    // Nor does one that's out for delivery go back the same day, when an email about another lists it too.
+    if (parcel.status === "out" && n.status === "shipped" && day(n.date) === day(parcel.updatedAt)) continue;
     const due = n.due ? dueDay(n.due, day(n.date)) : null;
     if (due || n.status === "delayed" || n.status === "delivered") Object.assign(parcel, { due, hours: n.hours });
     Object.assign(parcel, { status: n.status, deliveredOn: n.status === "delivered" ? day(n.date) : null, threadId: n.threadId, updatedAt: n.date });

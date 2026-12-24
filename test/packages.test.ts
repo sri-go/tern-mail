@@ -132,6 +132,8 @@ describe("what a shipping email says", () => {
   });
 
   it("takes the shop from a carrier's own email", () => {
+    const later = notice({ fromEmail: "mcinfo@ups.com", subject: "UPS Update: Package Scheduled for Delivery Tomorrow", bodyText: `${UPS}\nEstimated Delivery\nTuesday 12/22/2026 between 4:30 PM - 8:30 PM` });
+    expect(later).toMatchObject({ due: "2026-12-22", hours: "4:30 PM – 8:30 PM" });
     const found = notice({ fromName: "UPS", fromEmail: "mcinfo@ups.com", subject: "UPS Update: Package Scheduled for Delivery Tomorrow", bodyText: `Hello, your package is coming.\nFrom *OAKLINE GOODS*\n${UPS}` });
     expect(found).toMatchObject({ store: "Oakline Goods", carrier: "UPS", tracking: UPS });
     expect(found.order).toBeUndefined();
@@ -165,6 +167,12 @@ describe("the list of packages", () => {
     expect(list(1, [0, shipped])).toMatchObject([{ id: UPS, store: "Oakline Goods", status: "shipped", due: "2026-12-23", url: trackingUrl("UPS", UPS), thread: { id: "t1" } }]);
     expect(list(50, [0, shipped], [45, carrier])).toMatchObject([{ store: "Oakline Goods", status: "out", due: "2026-12-23", thread: { id: "t2" } }]);
     expect(list(60, [0, shipped], [45, carrier], [50, delivered], [51, carrier])).toMatchObject([{ status: "delivered", due: null, deliveredOn: "2026-12-23", thread: { id: "t3" } }]);
+  });
+
+  it("keeps a package out for delivery when an email about another one lists it", () => {
+    const [a, b] = ["1LSABCD0000001", "1LSABCD0000002"];
+    const today = (first: string, other: string) => ({ subject: "Your order is arriving today!", bodyText: `Tracking Number\n${first}\nAdditional shipments\nArriving Wednesday, December 23\nLaserShip # ${other}` });
+    expect(list(2, [0, today(a, b)], [1, today(b, a)]).map((p) => [p.id, p.status, p.due])).toEqual([[b, "out", "2026-12-21"], [a, "out", "2026-12-21"]]);
   });
 
   it("counts days where you are", () => {
