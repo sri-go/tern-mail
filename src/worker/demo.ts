@@ -381,7 +381,7 @@ const threads: DemoThread[] = [
   },
   // Mail nobody opens, for Clean Up to find.
   ...unopened("spoon", { name: "Gilded Spoon", email: "hello@gildedspoon.example" }, ["Dinner is on us tonight", "Your $60 is about to expire", "New: 15-minute ramen", "We miss you! Here's $80", "Last call for free dessert"]),
-  ...unopened("dunes", { name: "Dune & Harbor", email: "offers@duneandharbor.example" }, ["Swim week starts now", "Extra 20% off sale", "The linen edit", "Free shipping ends tonight"]),
+  ...unopened("dunes", { name: "Dune & Harbor", email: "offers@members.newsletter.duneandharbor-stores.example" }, ["Swim week starts now", "Extra 20% off sale", "The linen edit", "Free shipping ends tonight"]),
   ...unopened("miles", { name: "Northwind Rewards", email: "rewards@northwind-rewards.example" }, ["You have 412 points", "Double points Friday", "A gift for members"], { oneClick: false }),
   ...unopened("ledger", { name: "The Morning Ledger", email: "brief@morningledger.example" }, ["Markets wobble before the holiday", "Five charts to end the year", "What the Fed said", "The week ahead", "Why eggs cost less"], { opened: 1 }),
   {

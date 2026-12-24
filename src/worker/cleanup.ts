@@ -39,9 +39,9 @@ const ARCHIVES_PER_RUN = 15;
 /** How long a sender may take to stop. The law in the US gives them ten business days. */
 const GRACE = 14 * DAY;
 
-/** Never or hardly ever opened: one in five at most. */
+/** Skipped at least half the time. Tern only suggests these; what it archives by itself is from those never opened. */
 const suggested = (s: string) =>
-  `${s}.decision IS NULL AND ${s}.is_list = 1 AND ${s}.worth = 0 AND ${s}.received >= ${MIN_RECEIVED} AND (${s}.received - ${s}.unopened) * 5 <= ${s}.received`;
+  `${s}.decision IS NULL AND ${s}.is_list = 1 AND ${s}.worth = 0 AND ${s}.received >= ${MIN_RECEIVED} AND ${s}.unopened * 2 >= ${s}.received`;
 
 /** Mail to leave alone whoever it's from, by the sorter's label on it. */
 const MATTERS = [CATEGORY_LABEL.needs_reply, CATEGORY_LABEL.travel, CATEGORY_LABEL.receipts];

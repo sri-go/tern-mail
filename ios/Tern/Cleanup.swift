@@ -1,9 +1,9 @@
 import SwiftUI
 
-// Clean Up: the senders whose mail you hardly ever open, as the server counts them in Gmail, and what to
+// Clean Up: the senders whose mail you never open or often skip, as the server counts them in Gmail, and what to
 // do about each. Shared by the Mac and the phone.
 
-/// Someone whose list mail you hardly ever open, or that you've already decided about.
+/// Someone whose list mail you skip at least half the time, or that you've already decided about.
 nonisolated struct CleanupSender: Codable, Identifiable, Hashable {
     /// What you decided. Raw, so a decision a newer server knows doesn't stop the list from loading.
     enum Decision: String { case keep, archive, unsubscribed }
@@ -128,7 +128,7 @@ struct CleanupView: View {
         Form {
             if let cleanup = model.cleanup {
                 let never = cleanup.suggestions.filter(\.neverOpened)
-                let rarely = cleanup.suggestions.filter { !$0.neverOpened }
+                let skipped = cleanup.suggestions.filter { !$0.neverOpened }
                 Section {
                     Toggle(isOn: Binding(get: { cleanup.auto }, set: { on in Task { await model.setCleanup(auto: on) } })) {
                         Text("Clean up by itself")
@@ -172,14 +172,14 @@ struct CleanupView: View {
                             }
                         }
                     } footer: {
-                        Text(note ?? "Counted over the last six months.\(rarely.isEmpty ? " \(Self.alsoArchives)" : "")")
+                        Text(note ?? "Counted over the last six months.\(skipped.isEmpty ? " \(Self.alsoArchives)" : "")")
                     }
                 }
-                if !rarely.isEmpty {
+                if !skipped.isEmpty {
                     Section {
-                        ForEach(rarely) { suggestion($0) }
+                        ForEach(skipped) { suggestion($0) }
                     } header: {
-                        Text("You rarely open")
+                        Text("You often skip")
                     } footer: {
                         Text(Self.alsoArchives)
                     }
@@ -207,9 +207,9 @@ struct CleanupView: View {
             if debugStartScreen() == "cleaned", let cleanup = model.cleanup {
                 // Unsubscribe from All, and one that's taken back.
                 await leave(cleanup.suggestions.filter(\.neverOpened))
-                if let rarely = cleanup.suggestions.first(where: { !$0.neverOpened }) {
-                    await decide(rarely, .archive)
-                    await model.undecide(rarely)
+                if let skipped = cleanup.suggestions.first(where: { !$0.neverOpened }) {
+                    await decide(skipped, .archive)
+                    await model.undecide(skipped)
                 }
             }
             #endif
@@ -231,9 +231,7 @@ struct CleanupView: View {
     private func load() async { await model.loadCleanup() }
 
     private func suggestion(_ sender: CleanupSender) -> some View {
-        HStack(spacing: 12) {
-            who(sender, sender.opened)
-            Spacer(minLength: 4)
+        row(sender, sender.opened) {
             if busy.contains(sender.id) {
                 ProgressView().controlSize(.small)
             } else {
@@ -255,9 +253,7 @@ struct CleanupView: View {
     }
 
     private func decided(_ sender: CleanupSender) -> some View {
-        HStack(spacing: 12) {
-            who(sender, sender.outcome)
-            Spacer(minLength: 4)
+        row(sender, sender.outcome) {
             Group {
                 if sender.choice == .unsubscribed {
                     // Nothing takes back what they were told, only what Tern does with their mail.
@@ -275,25 +271,62 @@ struct CleanupView: View {
         }
     }
 
-    private func who(_ sender: CleanupSender, _ detail: String) -> some View {
+    /// The Mac has room for the buttons beside everything. On the phone they'd cut the address off, so it
+    /// gets the whole width there, and more lines if it needs them.
+    private func row(_ sender: CleanupSender, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {
+        #if os(iOS)
         VStack(alignment: .leading, spacing: 2) {
-            Text(sender.title)
-                .fontWeight(.medium)
-                .lineLimit(1)
-            Text(detail)
+            name(sender)
+            address(sender)
+            HStack(spacing: 12) {
+                about(detail)
+                Spacer(minLength: 4)
+                buttons()
+            }
+            .padding(.top, 4)
+            page(sender)
+        }
+        #else
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                name(sender)
+                about(detail)
+                address(sender)
+                page(sender)
+            }
+            Spacer(minLength: 4)
+            buttons()
+        }
+        #endif
+    }
+
+    private func name(_ sender: CleanupSender) -> some View {
+        Text(sender.title)
+            .fontWeight(.medium)
+            .lineLimit(2)
+    }
+
+    private func about(_ detail: String) -> some View {
+        Text(detail)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func address(_ sender: CleanupSender) -> some View {
+        if sender.title != sender.email {
+            Text(sender.email)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            if sender.title != sender.email {
-                Text(sender.email)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
-                Link("Unsubscribe on their page", destination: page)
-                    .font(.footnote)
-            }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ sender: CleanupSender) -> some View {
+        if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
+            Link("Unsubscribe on their page", destination: page)
+                .font(.footnote)
         }
     }
 
@@ -360,7 +393,7 @@ struct CleanupHint: View {
             Image(systemName: "archivebox")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text("You hardly open mail from \(count == 1 ? "1 sender" : "\(count.formatted()) senders")")
+            Text("You often skip mail from \(count == 1 ? "1 sender" : "\(count.formatted()) senders")")
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
             Spacer(minLength: 4)
