@@ -89,6 +89,9 @@ jobs:
           splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"
+          shoot cleanup "-startTab cleanup"
+          # Every sender it can leave, left.
+          shoot cleaned "-startTab cleaned"
           shoot second-account "-secondAccount open"
           shoot second-settings "-secondAccount open -startTab settings"
           shoot select "-startTab select"

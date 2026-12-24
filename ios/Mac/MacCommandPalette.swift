@@ -294,6 +294,11 @@ struct MacCommandPalette: View {
                 ui.choose(box.id, model: model)
             })
         }
+        if model.cleanupCount != nil {
+            list.append(MacCommand(id: "cleanup", group: "Mail", title: "Clean up", icon: "archivebox", keywords: ["unsubscribe", "never open", "newsletters", "senders"]) {
+                ui.cleaning = true
+            })
+        }
         if accounts.several {
             for (i, account) in accounts.all.enumerated() where account.id != accounts.openId {
                 list.append(MacCommand(id: "account:\(account.id)", group: "Accounts", title: "Switch to \(account.email)", shortcut: "⌃\(i + 1)", icon: "person.crop.circle", keywords: ["account inbox"]) {

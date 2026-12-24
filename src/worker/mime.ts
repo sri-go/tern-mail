@@ -2,6 +2,7 @@
 
 import type { Attachment, Message } from "../shared/types";
 import { escapeHtml, richTextToHtml } from "./richtext";
+import { readUnsubscribe, type Unsubscribe } from "./unsubscribe";
 
 export interface GmailHeader {
   name: string;
@@ -44,6 +45,8 @@ export interface ParsedMessage {
   messageIdHeader: string;
   referencesHeader: string;
   attachments: Attachment[];
+  /** How to leave the list it came from; null when it's from none, and left out when that isn't known. */
+  unsubscribe?: Unsubscribe | null;
 }
 
 export interface Address {
@@ -244,6 +247,7 @@ export function parseGmailMessage(msg: GmailMessage): ParsedMessage {
     messageIdHeader: header(headers, "Message-ID") || header(headers, "Message-Id"),
     referencesHeader: header(headers, "References"),
     attachments: msg.payload ? collectAttachments(msg.payload, bodies.html.join("\n")) : [],
+    unsubscribe: readUnsubscribe(headers),
   };
 }
 

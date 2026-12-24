@@ -32,6 +32,8 @@ export function fakeGmail(state: {
   /** Gmail search results by query; without it, every thread matches. */
   search?: Record<string, string[]>;
   searchFails?: boolean;
+  /** Headers asked for on their own, by email. */
+  headers?: Record<string, { name: string; value: string }[]>;
 }) {
   const calls: string[] = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -60,6 +62,11 @@ export function fakeGmail(state: {
       const t = state.threads[decodeURIComponent(m[1]!)];
       if (!t) return json({ error: "not found" }, 404);
       return json(format === "minimal" ? { id: t.id, messages: t.messages.map(({ id, threadId, labelIds }) => ({ id, threadId, labelIds })) } : t);
+    }
+    const mail = path.match(/^\/messages\/([^/]+)$/);
+    if (mail && format === "metadata") {
+      const headers = state.headers?.[decodeURIComponent(mail[1]!)];
+      return headers ? json({ id: mail[1], payload: { headers } }) : json({ error: "not found" }, 404);
     }
     return json({ error: `unexpected ${path}` }, 500);
   }) as typeof fetch;

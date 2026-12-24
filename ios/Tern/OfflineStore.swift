@@ -20,6 +20,7 @@ nonisolated struct SavedMail: Codable, Sendable {
     var agentActions: [ActionRecord]
     var signature: RichText?
     var packages: [Package]?
+    var cleanup: Int?
     /// The build of the app that saved it.
     var build: String?
     var version: HomeVersion?

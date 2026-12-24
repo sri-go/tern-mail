@@ -14,6 +14,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     case sortWith = "Sort with"
     case lessons = "Corrections"
     case noise = "Archive the noise"
+    case cleanup = "Clean up"
     case splits = "Splits"
     case signature = "Signature"
     case draftAhead = "Draft replies ahead of time"
@@ -28,7 +29,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     var page: MacSettingsView.Page {
         switch self {
         case .account, .otherAccounts, .removeAccount, .appleCalendar, .server, .signOut: .account
-        case .sorting, .sortWith, .lessons, .noise, .splits: .inbox
+        case .sorting, .sortWith, .lessons, .noise, .cleanup, .splits: .inbox
         case .signature, .draftAhead, .writeWith, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
         }
@@ -47,6 +48,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .sortWith: "ai model claude anthropic openai gpt sorter sorting"
         case .lessons: "teach train learn sorter sorting category wrong forget"
         case .noise: "newsletters notifications promos skip inbox"
+        case .cleanup: "unsubscribe never open senders newsletters archive automatic"
         case .splits: "tabs split inbox labels"
         case .signature: "name footer sign off formatting"
         case .draftAhead: "ai write written answer automatic voice style learn"
@@ -64,6 +66,7 @@ private enum Setting: String, CaseIterable, Identifiable {
             switch $0 {
             case .otherAccounts: accounts.canAdd
             case .removeAccount: accounts.openId != Accounts.first
+            case .cleanup: accounts.current.cleanupCount != nil
             default: true
             }
         }
@@ -422,6 +425,7 @@ private struct InboxPage: View {
     @Environment(AppModel.self) private var model
     @State private var editingSplits = false
     @State private var showingLessons = false
+    @State private var cleaning = false
 
     var body: some View {
         SettingsCard {
@@ -451,6 +455,15 @@ private struct InboxPage: View {
             }
         }
         .disabled(model.sorter == nil)
+        if model.cleanupCount != nil {
+            SettingsCard {
+                SettingsRow(.cleanup, "Unsubscribe from mail you never open, or have it skip your inbox by itself.") {
+                    Button("Open…") { cleaning = true }
+                        .accessibilityLabel("Open Clean Up")
+                }
+            }
+            .sheet(isPresented: $cleaning) { MacCleanupSheet().environment(model) }
+        }
         SettingsCard {
             VStack(alignment: .leading, spacing: 0) {
                 SettingsRow(.splits, "Tabs across the top of your inbox, by label. A thread shows in the first one it matches, and the Inbox tab holds the rest.") {
