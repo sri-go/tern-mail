@@ -461,7 +461,7 @@ export async function listShownLabels(db: Db): Promise<Label[]> {
 
 export async function upsertLabel(db: Db, label: Label) {
   await db
-    .prepare("INSERT INTO labels (id, name, type) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, type = excluded.type")
+    .prepare("INSERT INTO labels (id, name, type) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name, type = excluded.type")
     .bind(label.id, label.name, label.type)
     .run();
 }
