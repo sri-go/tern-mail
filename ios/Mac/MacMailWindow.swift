@@ -43,7 +43,6 @@ struct MacMailWindow: View {
                         .safeAreaInset(edge: .top, spacing: 0) {
                             VStack(spacing: 0) {
                                 OfflineNote().background(.background)
-                                SplitTabBar()
                                 MacWritingRow()
                             }
                         }
