@@ -68,7 +68,7 @@ jobs:
           osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '$PID') to true' || true
           sleep 1
           ./keys cmd-, ; sleep 2
-          film() { screencapture -x -v -V 7 "$1.mov" & F=$!; sleep 2.5; shift; ./keys "$@"; wait $F || true; }
+          film() { screencapture -x -v -V 9 "$1.mov" & F=$!; sleep 2; shift; ./keys "$@"; wait $F || true; }
           film one cmd-f u n d o return
           film two esc a c c o u n t return
           film three esc s i g n down return

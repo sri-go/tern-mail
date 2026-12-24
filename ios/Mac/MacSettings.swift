@@ -562,7 +562,8 @@ private struct SettingsRow<Control: View>: View {
 
     var body: some View {
         HStack(spacing: 28) {
-            VStack(alignment: .leading, spacing: 3) {
+            // Room for the found setting's line between the two.
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title)
                     .font(.system(size: 14, weight: .medium))
                     .overlay(alignment: .bottom) { FoundLine(setting: setting) }
