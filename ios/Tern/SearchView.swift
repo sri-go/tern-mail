@@ -11,11 +11,7 @@ struct SearchScreen: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SearchResults(query: MailQuery.ready(query), typed: query) { again in
-                query = again
-                typing = false
-                model.remember(search: again)
-            }
+            SearchResults(query: MailQuery.ready(query), typed: query, again: again)
             .scrollDismissesKeyboard(.immediately)
             .safeAreaBar(edge: .top) { bar }
             .toolbar(.hidden, for: .navigationBar)
@@ -35,6 +31,15 @@ struct SearchScreen: View {
         .onChange(of: path) { before, now in
             if now.count > before.count { model.remember(search: query) }
         }
+    }
+
+    /// Runs an earlier search. It's whole, so the keyboard makes room for what it finds.
+    private func again(_ search: String) {
+        query = search
+        model.remember(search: search)
+        typing = false
+        // The field can keep the keyboard when its text changes in the same moment.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var bar: some View {
@@ -80,6 +85,7 @@ struct SearchScreen: View {
             }
             .padding(.horizontal, 16)
             SearchChips(query: query) { suggestion in
+                if model.recentSearches.contains(suggestion.text) { return again(suggestion.text) }
                 query = suggestion.text
                 typing = true
             }
