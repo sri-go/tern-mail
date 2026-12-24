@@ -77,8 +77,6 @@ jobs:
               -H 'content-type: application/json' -d "{\"splits\":$1}"
           }
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
-          shoot packages "-startTab packages"
-          shoot delivered "-startTab delivered"
           # TEMPORARY
           film() {
             xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
@@ -91,6 +89,8 @@ jobs:
             echo "SHOT-BEGIN $1.m4v"; base64 -i shots/$1.m4v | tr -d '\n'; echo; echo "SHOT-END"
           }
           film film-delivered "-startTab delivered"
+          shoot packages "-startTab packages"
+          shoot delivered "-startTab delivered"
           film film-packages "-startTab packages"
           xcrun simctl ui "$UDID" appearance dark
           shoot packages-dark "-startTab packages"

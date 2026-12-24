@@ -15,6 +15,8 @@ struct ParcelsPage: View {
     @State private var width: CGFloat = 0
     /// The boxes have come in from the side.
     @State private var arrived = false
+    /// There's a box for the slip to come out of.
+    @State private var fed = false
 
     private var package: Package? { model.packages.first { $0.id == shown } ?? model.packages.first }
 
@@ -56,11 +58,15 @@ struct ParcelsPage: View {
         .scrollIndicators(.hidden)
         .scrollClipDisabled()
         .onAppear { arrived = true }
+        .task {
+            if !reduceMotion { try? await Task.sleep(for: .milliseconds(380)) }
+            fed = true
+        }
     }
 
     private func slip(_ package: Package) -> some View {
         ZStack(alignment: .top) {
-            if arrived {
+            if fed {
                 PackingSlip(package: package, reading: reading, openEmail: openEmail)
                     .id(package.id)
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .top), removal: .opacity))
@@ -73,7 +79,7 @@ struct ParcelsPage: View {
         .clipped()
         .padding(.top, -PackingSlip.tucked)
         .animation(Motion.feed, value: package.id)
-        .animation(Motion.feed, value: arrived)
+        .animation(Motion.feed, value: fed)
     }
 
     private func dots(_ package: Package) -> some View {
@@ -120,7 +126,7 @@ private enum Card {
     static let front = shade(0xDCB988, 0xC39A63)
     static let flap = shade(0xC99F69, 0xA17A47)
     static let tape = shade(0xF3E3CB, 0xECD3AB)
-    static let paper = shade(0xF8F4EA, 0x262420)
+    static let paper = shade(0xF8F4EA, 0x35312B)
     static let label = shade(0xFFFDF7, 0xFFFDF7)
     static let ink = shade(0x1D1710, 0x1D1710)
     static let faded = shade(0x5D564D, 0x5D564D)
