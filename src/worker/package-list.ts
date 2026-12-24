@@ -1,4 +1,4 @@
-import type { Carrier, PackageStatus, ThreadSummary } from "../shared/types";
+import type { Carrier, ThreadSummary } from "../shared/types";
 import type { Ask, Db } from "./db";
 import { getSetting, json, MAILBOX_WHERE, ours, packageNotices, rowToThread, storing, THREAD_COLUMNS } from "./db";
 import type { DatedNotice } from "./packages";
@@ -18,7 +18,7 @@ export const noticesSince = (db: Db): Ask<DatedNotice[]> => ({
       return {
         threadId: String(r.thread_id),
         date: Number(r.date),
-        status: r.status as PackageStatus,
+        status: r.status as DatedNotice["status"],
         store: String(r.store),
         carrier: text("carrier") as Carrier | null,
         tracking: text("tracking"),
@@ -39,7 +39,7 @@ export const packageThreads = (db: Db): Ask<Map<string, ThreadSummary>> => ({
 });
 
 /** How far back stored mail has been read for packages: the date and id of the last email, or `READ_ALL`. */
-export const PACKAGES_READ_KEY = "packages_read_v1";
+export const PACKAGES_READ_KEY = "packages_read_v2";
 export const READ_ALL = "all";
 /** Looking at an email's subject is quick, and reading its HTML isn't. */
 const LOOKS_PER_RUN = 300;

@@ -1,4 +1,4 @@
-import type { Carrier, Package, PackageStatus, ThreadSummary } from "../shared/types";
+import type { Carrier, Package, PackageStatus, PackageUpdate, ThreadSummary } from "../shared/types";
 import { gmailTab } from "./categories";
 import type { ParsedMessage } from "./mime";
 import { htmlToText } from "./mime";
@@ -9,7 +9,8 @@ import { htmlToText } from "./mime";
 
 /** What one email said about one package. */
 export interface Notice {
-  status: PackageStatus;
+  /** `ordered` is an order's confirmation. It lists nothing, and only adds to the packages that order turns into. */
+  status: PackageStatus | "ordered";
   /** The shop's name, or "" when only the carrier is known. */
   store: string;
   carrier: Carrier | null;
@@ -34,6 +35,8 @@ export const mayShip = (m: Pick<Mail, "subject" | "snippet" | "bodyText">) => MA
 /** Mail that names a package or an order but isn't news of one on its way. */
 const NOT_SHIPPING =
   /confirm|^\W*ordered\b|\bgot your order\b|\bpacked\b|processing|preparing|being prepared|\breceived\b|\bthank(s| you) for|\breturn(s|ed|ing)?\b|refund|cancell?ed|label (was )?created|\blisted\b|gift ?card|holiday|\bhours\b|\bpick ?up\b|feedback|\breview\b|\brate\b|\bflight\b|newspaper/i;
+const ORDERED = /\border (is |was |has been )?(confirm|received|placed)|\bconfirm\w* (of |for )?(your )?([\w.&'’-]+ )?order\b|\bthank(s| you) for (your |the )?(order|purchase)|\bgot your order\b|^\W*ordered\b/i;
+const UNDONE = /cancel|refund|\breturn/i;
 const FRONT_DESK = /\byou have (an?|\d+|new)\b.{0,30}\b(packages?|deliver(y|ies)|parcels?)\b/i;
 
 const THING = String.raw`(?:order|package|shipment|delivery|parcel|items?|gear)`;
@@ -259,6 +262,7 @@ export function noticesIn(m: Mail): Notice[] {
   const sender = CARRIER_MAIL.find(([, mail]) => mail.test(m.fromEmail))?.[0] ?? null;
   let status = statusIn(m.subject);
   if (!sender && !status && FRONT_DESK.test(`${m.subject}\n${m.snippet}`)) return frontDesk(m);
+  if (!sender && !status && ORDERED.test(m.subject) && !UNDONE.test(m.subject)) return ordered(m);
   if (NOT_SHIPPING.test(m.subject)) return [];
 
   const tab = gmailTab(m.labelIds);
@@ -302,6 +306,13 @@ export function noticesIn(m: Mail): Notice[] {
 }
 
 const shippedVia = (text: string) => carrierNamed(/\b(?:carrier|shipped (?:via|with|by)|courier)\b:?\s*[^\n]{0,30}/i.exec(text)?.[0] ?? "");
+
+/** An order's confirmation, which is worth keeping when it gives the order's number. */
+function ordered(m: Mail): Notice[] {
+  const text = `${m.subject}\n${wordsOf(m)}`;
+  const order = ORDER.exec(text)?.[1]?.toUpperCase();
+  return order ? [{ status: "ordered", store: storeOf(m, text, null), carrier: null, tracking: null, order, due: null, hours: null, place: null }] : [];
+}
 
 /** "You have a package" from a building's front desk. It says where a package is, by the number on its label. */
 function frontDesk(m: Mail): Notice[] {
@@ -361,8 +372,15 @@ function dueDay(due: string, sent: string): string {
 
 const plain = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
-interface Parcel extends Omit<Package, "id" | "url" | "thread"> {
+interface Update extends Omit<PackageUpdate, "thread"> {
+  threadId: string;
+}
+
+interface Parcel extends Omit<Package, "id" | "url" | "thread" | "updates"> {
   key: string;
+  /** The order it came from, as `orderKey` names it. */
+  from: string | null;
+  updates: Update[];
   threadId: string;
   updatedAt: number;
 }
@@ -377,7 +395,21 @@ export function packagesFrom(notices: DatedNotice[], threads: Map<string, Thread
   for (const n of notices) if (n.order && n.tracking) byOrder.set(orderKey(n), (byOrder.get(orderKey(n)) ?? new Set()).add(n.tracking));
 
   const parcels = new Map<string, Parcel>();
+  const orders = new Map<string, Update>();
+  /** Adds what an email said to a package's steps, unless an earlier one said it. */
+  const step = (parcel: Parcel, what: PackageUpdate["what"], n: DatedNotice) => {
+    const told = parcel.updates;
+    const newDay = parcel.due !== null && parcel.due !== (told.filter((u) => u.due).at(-1)?.due ?? null);
+    // Shops write "on its way" for days. After the first, only another day is news.
+    if (what === "shipped" && told.length) what = "due";
+    if (what === "due" ? !newDay : what === "delayed" ? told.at(-1)?.what === what && !newDay : told.some((u) => u.what === what && (what !== "out" || day(u.at) === day(n.date)))) return;
+    told.push({ what, at: n.date, due: parcel.due, threadId: n.threadId });
+  };
   for (const n of notices) {
+    if (n.status === "ordered") {
+      if (!orders.has(orderKey(n))) orders.set(orderKey(n), { what: "ordered", at: n.date, due: null, threadId: n.threadId });
+      continue;
+    }
     let key = n.tracking;
     if (!key) {
       const tracked = [...(byOrder.get(orderKey(n)) ?? [])];
@@ -391,11 +423,14 @@ export function packagesFrom(notices: DatedNotice[], threads: Map<string, Thread
       if (known) {
         const deliveredOn = known.deliveredOn ?? day(n.date);
         Object.assign(known, { status: "delivered", deliveredOn, due: null, hours: null, place: n.place || known.place, updatedAt: n.date });
+        step(known, "desk", n);
       }
       continue;
     }
     const parcel: Parcel = known ?? {
       key,
+      from: null,
+      updates: [],
       store: "",
       carrier: null,
       tracking: null,
@@ -414,6 +449,7 @@ export function packagesFrom(notices: DatedNotice[], threads: Map<string, Thread
     parcel.carrier ??= n.carrier;
     parcel.tracking ??= n.tracking;
     parcel.order ??= n.order;
+    if (n.order) parcel.from ??= orderKey(n);
     // A package doesn't leave again once delivered. An order can, when only a part of it had come.
     if (parcel.status === "delivered" && known && parcel.tracking) continue;
     // Nor does one that's out for delivery go back the same day, when an email about another lists it too.
@@ -421,6 +457,7 @@ export function packagesFrom(notices: DatedNotice[], threads: Map<string, Thread
     const due = n.due ? dueDay(n.due, day(n.date)) : null;
     if (due || n.status === "delayed" || n.status === "delivered") Object.assign(parcel, { due, hours: n.hours });
     Object.assign(parcel, { status: n.status, deliveredOn: n.status === "delivered" ? day(n.date) : null, threadId: n.threadId, updatedAt: n.date });
+    step(parcel, n.status, n);
   }
 
   const current = (p: Parcel) => {
@@ -432,11 +469,12 @@ export function packagesFrom(notices: DatedNotice[], threads: Map<string, Thread
   return [...parcels.values()]
     .filter((p) => current(p) && threads.has(p.threadId))
     .sort((a, b) => rank(a) - rank(b) || (a.status === "delivered" ? 0 : (a.due ?? "9").localeCompare(b.due ?? "9")) || b.updatedAt - a.updatedAt)
-    .map(({ key, threadId, updatedAt: _, ...p }) => ({
+    .map(({ key, from, threadId, updatedAt: _, updates, ...p }) => ({
       ...p,
       id: key,
       store: p.store || (p.carrier ? `${p.carrier} package` : "Package"),
       url: trackingUrl(p.carrier, p.tracking),
       thread: threads.get(threadId)!,
+      updates: [...(from && orders.has(from) ? [orders.get(from)!] : []), ...updates].map(({ threadId: id, ...u }) => ({ ...u, thread: threads.get(id) ?? null })),
     }));
 }

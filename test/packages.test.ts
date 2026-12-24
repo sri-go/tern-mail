@@ -29,6 +29,10 @@ function notice(m: Partial<ParsedMessage>) {
 }
 
 describe("what a shipping email says", () => {
+  it.each(["Order confirmed", "We got your order! [55821]", "Thank you for your purchase", "Your Oakline order confirmation", "Ordered: Oak desk lamp"])("reads %j as an order", (subject) => {
+    expect(notice({ subject, bodyText: "Order #55821\nEstimated delivery: Wednesday" })).toEqual({ status: "ordered", store: "Oakline Goods", order: "55821" });
+  });
+
   it("reads a delivery whose sentence names the day, without a tracking number", () => {
     expect(notice({ subject: "News about your order", bodyText: "Order #55821 was delivered on Monday." })).toEqual({ status: "delivered", store: "Oakline Goods", order: "55821" });
   });
@@ -87,7 +91,7 @@ describe("what a shipping email says", () => {
     ["Package Room Holiday Hours", "Packages delivered after 5 PM. Order #12345"],
     ["Your order is delayed", "Order #55821 hasn't left yet"],
   ])("leaves %j alone", (subject, bodyText) => {
-    expect(noticesIn(mail({ subject, bodyText }))).toEqual([]);
+    expect(noticesIn(mail({ subject, bodyText })).filter((n) => n.status !== "ordered")).toEqual([]);
   });
 
   it("leaves alone what you sent, spam, and ads that only talk of shipping", () => {
@@ -180,6 +184,34 @@ describe("the list of packages", () => {
     const [a, b] = ["1LSABCD0000001", "1LSABCD0000002"];
     const today = (first: string, other: string) => ({ subject: "Your order is arriving today!", bodyText: `Tracking Number\n${first}\nAdditional shipments\nArriving Wednesday, December 23\nLaserShip # ${other}` });
     expect(list(2, [0, today(a, b)], [1, today(b, a)]).map((p) => [p.id, p.status, p.due])).toEqual([[b, "out", "2026-12-21"], [a, "out", "2026-12-21"]]);
+  });
+
+  /** What each step says, and the email it came from. */
+  const steps = (p: Package | undefined) => p?.updates.map((u) => [u.what, u.due, u.thread?.id ?? null]);
+
+  it("keeps each step an email told, and not what it says again", () => {
+    const ordered = { subject: "Thank you for your order", bodyText: "Order #55821" };
+    const due = (day: string) => ({ subject: "Your package is almost there", bodyText: `Order #55821\n${UPS}\nExpected delivery: ${day}` });
+    const out = { subject: "Your package is out for delivery", bodyText: UPS };
+    expect(steps(list(75, [-20, ordered], [0, shipped], [20, due("Wednesday")], [25, due("Thursday")])[0])).toEqual([
+      ["ordered", null, "t1"],
+      ["shipped", "2026-12-23", "t2"],
+      ["due", "2026-12-24", "t4"],
+    ]);
+    // Out twice on a day is once, and on the next day it's another try.
+    expect(steps(list(75, [0, shipped], [44, out], [45, out], [68, out])[0])).toEqual([["shipped", "2026-12-23", "t1"], ["out", "2026-12-23", "t2"], ["out", "2026-12-24", "t4"]]);
+  });
+
+  it("ends the steps where the front desk has it, and still shows one whose email is in the trash", () => {
+    const desk = { fromName: "Front Desk", fromEmail: "desk@building.example", subject: "You have a package", bodyText: `Location: BIN 28\n${UPS}` };
+    const all: [number, Partial<ParsedMessage>][] = [[0, shipped], [1, {}], [2, {}], [3, {}], [4, { subject: "Your order is on the way", bodyText: UPS }], [50, delivered], [51, desk]];
+    threads.set("t6", { id: "t6" } as ThreadSummary);
+    expect(steps(list(52, ...all)[0])).toEqual([["shipped", "2026-12-23", "t1"], ["delivered", null, "t6"], ["desk", null, null]]);
+    threads.delete("t6");
+  });
+
+  it("lists nothing for an order that hasn't shipped", () => {
+    expect(list(2, [0, { subject: "Order confirmed", bodyText: "Order #55821" }])).toEqual([]);
   });
 
   it("counts days where you are", () => {

@@ -221,6 +221,42 @@ const threads: DemoThread[] = [
     ],
   },
   {
+    id: "demo-package-almost",
+    subject: "Your package is almost there",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Fernway Outfitters", email: "shipping@fernway.example" },
+        ago: 31 * H,
+        body: "Order #FW-20418\n\nUPS tracking number: 1Z00000W0300004182\n\nNow arriving tomorrow.",
+      },
+    ],
+  },
+  {
+    id: "demo-package-shipped",
+    subject: "Your order has shipped",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Fernway Outfitters", email: "shipping@fernway.example" },
+        ago: 71 * H,
+        body: "Order #FW-20418 is on its way.\n\nUPS tracking number: 1Z00000W0300004182\n\nEstimated delivery: in 3 to 5 days",
+      },
+    ],
+  },
+  {
+    id: "demo-package-ordered",
+    subject: "Thank you for your order",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Fernway Outfitters", email: "shipping@fernway.example" },
+        ago: 90 * H,
+        body: "We're getting order #FW-20418 ready.\n\n1 x Trail shell, $128.00",
+      },
+    ],
+  },
+  {
     id: "demo-package-tomorrow",
     subject: "Your order is on the way",
     labels: [],
@@ -233,6 +269,18 @@ const threads: DemoThread[] = [
     ],
   },
   {
+    id: "demo-paper-ordered",
+    subject: "Your order is confirmed",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Paper & Pine", email: "hello@paperandpine.example" },
+        ago: 50 * H,
+        body: "Order number: 700318\n\n2 x Dot grid notebook, $24.00",
+      },
+    ],
+  },
+  {
     id: "demo-package-delivered",
     subject: "Your order has been delivered",
     labels: [],
@@ -241,6 +289,18 @@ const threads: DemoThread[] = [
         from: { name: "Little Harbor Toys", email: "orders@littleharbor.example" },
         ago: 29 * H,
         body: "Order #LH-3307 has been delivered.\n\nUSPS tracking number: 9400 1000 0000 0000 0071 26",
+      },
+    ],
+  },
+  {
+    id: "demo-package-harbor",
+    subject: "Your order has shipped",
+    labels: [],
+    messages: [
+      {
+        from: { name: "Little Harbor Toys", email: "orders@littleharbor.example" },
+        ago: 98 * H,
+        body: "Order #LH-3307 is on its way.\n\nUSPS tracking number: 9400 1000 0000 0000 0071 26",
       },
     ],
   },

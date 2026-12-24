@@ -86,6 +86,7 @@ jobs:
           shoot sections "-startTab sections"
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages"
+          shoot delivered "-startTab delivered"
           splits '[]'
           shoot review "-startTab review"
           shoot settings "-startTab settings"

@@ -825,7 +825,10 @@ final class AppModel {
             guard let i = list.firstIndex(where: { $0.id == thread.id }) else { continue }
             if Self.belongs(thread, in: box) { lists[box]?[i] = thread } else { lists[box]?.remove(at: i) }
         }
-        for i in packages.indices where packages[i].thread.id == thread.id { packages[i].thread = thread }
+        for i in packages.indices where packages[i].holds(thread.id) {
+            if packages[i].thread.id == thread.id { packages[i].thread = thread }
+            for j in (packages[i].updates ?? []).indices where packages[i].updates?[j].thread?.id == thread.id { packages[i].updates?[j].thread = thread }
+        }
         saveSoon()
     }
 

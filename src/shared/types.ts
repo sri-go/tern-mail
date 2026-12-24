@@ -418,6 +418,19 @@ export interface Package {
   url: string | null;
   /** The email that said so last. */
   thread: ThreadSummary;
+  /** What each email about it said, oldest first. */
+  updates: PackageUpdate[];
+}
+
+/** One step of a package's way, as an email told it. */
+export interface PackageUpdate {
+  /** `due` is a new day for one that was already on its way, and `desk` the building's front desk having it. */
+  what: PackageStatus | "ordered" | "due" | "desk";
+  at: number;
+  /** The day it was expected from then on. */
+  due: string | null;
+  /** The email itself, unless it's in the trash. */
+  thread: ThreadSummary | null;
 }
 
 /** Everything the apps show before an email is opened. */
