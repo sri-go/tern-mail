@@ -33,7 +33,7 @@ export const mayShip = (m: Pick<Mail, "subject" | "snippet" | "bodyText">) => MA
 
 /** Mail that names a package or an order but isn't news of one on its way. */
 const NOT_SHIPPING =
-  /confirm|\bpacked\b|processing|preparing|being prepared|\breceived\b|\bthank(s| you) for|\breturn(s|ed|ing)?\b|refund|cancell?ed|label (was )?created|\blisted\b|gift ?card|holiday|\bhours\b|\bpick ?up\b|feedback|\breview\b|\brate\b|\bflight\b|newspaper/i;
+  /confirm|^\W*ordered\b|\bgot your order\b|\bpacked\b|processing|preparing|being prepared|\breceived\b|\bthank(s| you) for|\breturn(s|ed|ing)?\b|refund|cancell?ed|label (was )?created|\blisted\b|gift ?card|holiday|\bhours\b|\bpick ?up\b|feedback|\breview\b|\brate\b|\bflight\b|newspaper/i;
 const FRONT_DESK = /\byou have (an?|\d+|new)\b.{0,30}\b(packages?|deliver(y|ies)|parcels?)\b/i;
 
 const THING = String.raw`(?:order|package|shipment|delivery|parcel|items?|gear)`;
@@ -49,11 +49,11 @@ const SHIPPED = new RegExp(
     String.raw`\bship(ping|ment)? (notification|confirmation|update)\b`,
     String.raw`\bwith (its|the|our) carrier\b`,
     String.raw`\balmost there\b`,
-    String.raw`\b(arriving|arrives|scheduled for delivery|delivered) (soon|early|tomorrow|by|on|mon|tue|wed|thu|fri|sat|sun)`,
-    String.raw`\b(scheduled|expected|estimated|early|schedule) (delivery|arrival)\b`,
   ].join("|"),
   "i",
 );
+/** An order that was only just placed can have one of these too, so it takes a tracking number to count. */
+const EXPECTED = /\b(scheduled|expected|estimated|early|schedule) (delivery|arrival)\b|\b(arriving|arrives|scheduled for delivery|delivered) (soon|early|tomorrow|by|on|mon|tue|wed|thu|fri|sat|sun)/i;
 /** "We'll email you when it has shipped" isn't news. */
 const CONDITIONAL = /\b(when|once|after|until|if|as soon as|before|will be|we['’]ll|what['’]s next)\b/i;
 
@@ -61,14 +61,14 @@ function statusIn(text: string): PackageStatus | null {
   if (DELAYED.test(text)) return "delayed";
   if (DELIVERED.test(text) && !NOT_DELIVERED.test(text)) return "delivered";
   if (OUT.test(text)) return "out";
-  return SHIPPED.test(text) ? "shipped" : null;
+  return SHIPPED.test(text) || EXPECTED.test(text) ? "shipped" : null;
 }
 
 /** The status the top of an email gives, from its first sentence that has one. */
-function statusInBody(text: string): PackageStatus | null {
+function statusInBody(text: string, numbered: boolean): PackageStatus | null {
   for (const sentence of text.slice(0, 1500).split(/\n+|(?<=[.!?])\s+/)) {
     const status = CONDITIONAL.test(sentence) ? null : statusIn(sentence.trim());
-    if (status) return status;
+    if (status && (numbered || status !== "shipped" || SHIPPED.test(sentence.trim()))) return status;
   }
   return null;
 }
@@ -266,11 +266,11 @@ export function noticesIn(m: Mail): Notice[] {
   if (!status && (tab === "promotions" || tab === "social" || tab === "forums")) return [];
   const text = `${m.subject}\n${wordsOf(m)}`;
   const top = text.slice(m.subject.length + 1);
+  const numbers = trackingNumbers(text, m.bodyHtml);
   // "Delivery update" says there's news, and the body says which.
-  if (!status || (status === "shipped" && /\bupdate\b/i.test(m.subject))) status = statusInBody(top) ?? status;
+  if (!status || (status === "shipped" && /\bupdate\b/i.test(m.subject))) status = statusInBody(top, numbers.length > 0) ?? status;
   if (!status) return [];
 
-  const numbers = trackingNumbers(text, m.bodyHtml);
   const order = sender ? null : (ORDER.exec(text)?.[1]?.toUpperCase() ?? null);
   // Without a number of some kind it's only talk of a package.
   if (!numbers.length && !order) return [];
