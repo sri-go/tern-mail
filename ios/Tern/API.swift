@@ -406,6 +406,11 @@ struct API {
 
     func setCleanup(auto: Bool) async throws -> Cleanup { try await call("/api/cleanup", method: "POST", json: ["auto": auto]) }
 
+    /// A sender's latest emails, to look through before deciding.
+    func cleanupMail(from sender: String) async throws -> CleanupMail {
+        try await call("/api/cleanup/senders/\(Self.path(sender))")
+    }
+
     /// What to do with a sender's mail from now on; nil goes back to not having decided.
     @discardableResult
     func decide(_ sender: String, _ decision: String?) async throws -> CleanupResult {
