@@ -215,6 +215,9 @@ struct MacDraftForm: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // In a narrow window both ends of the address still show, and all of it on hover.
+                    .truncationMode(.middle)
+                    .help(note)
             }
             Button { formatting.toggle() } label: {
                 Text("Aa")

@@ -9,87 +9,113 @@ struct TernMacApp: App {
     /// Set while Settings is in front, where ⌘F searches it instead.
     @FocusedValue(\.searchSettings) private var searchSettings
 
-    private var model: AppModel { accounts.current }
-    private var ui: MacUI { MacUI.of(accounts.openId) }
-
     var body: some Scene {
         WindowGroup("Tern", id: "main") {
-            MacRootView()
-                .environment(accounts)
-                .environment(model)
-                .environment(ui)
-                .environmentObject(updater)
-                .frame(minWidth: 960, minHeight: 600)
+            OpenAccount(accounts: accounts) { model in
+                MacRootView()
+                    .environment(MacUI.of(model.accountId))
+                    .environmentObject(updater)
+                    .frame(minWidth: 960, minHeight: 600)
+            }
         }
         .defaultSize(width: 1240, height: 780)
         .commands {
             // View → Show/Hide Sidebar, on ⌘B like Superhuman and most editors.
             CommandGroup(replacing: .sidebar) {
-                Button(ui.columns == .all ? "Hide Sidebar" : "Show Sidebar") {
-                    ui.toggleSidebar()
+                InOpenAccount(accounts) { model, ui in
+                    Button(ui.columns == .all ? "Hide Sidebar" : "Show Sidebar") {
+                        ui.toggleSidebar()
+                    }
+                    .keyboardShortcut("b")
+                    Button("Command Palette…") { ui.paletteOpen.toggle() }
+                        .keyboardShortcut("k")
+                        .disabled(!model.signedIn || ui.writing)
                 }
-                .keyboardShortcut("b")
-                Button("Command Palette…") { ui.paletteOpen.toggle() }
-                    .keyboardShortcut("k")
-                    .disabled(!model.signedIn || ui.writing)
             }
             CommandGroup(after: .appInfo) {
-                CheckForUpdatesButton(updater: updater, ui: ui)
+                InOpenAccount(accounts) { _, ui in
+                    CheckForUpdatesButton(updater: updater, ui: ui)
+                }
             }
             CommandGroup(replacing: .appSettings) { SettingsButton() }
             CommandGroup(replacing: .newItem) {
-                Button("New Message") { ui.write(model: model) }
-                    .keyboardShortcut("n")
-                    .disabled(!model.signedIn)
+                InOpenAccount(accounts) { model, ui in
+                    Button("New Message") { ui.write(model: model) }
+                        .keyboardShortcut("n")
+                        .disabled(!model.signedIn)
+                }
             }
             CommandMenu("Mailbox") {
-                Button("Get New Mail") { Task { await model.syncAndReload() } }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(!model.signedIn)
-                Button(searchSettings == nil ? "Search Mail" : "Search Settings") {
-                    if let searchSettings { searchSettings() } else { ui.searchFocus += 1 }
-                }
-                    .keyboardShortcut("f")
-                    .disabled(searchSettings == nil && (!model.signedIn || ui.paletteOpen))
-                Divider()
-                Button("Review") { ui.choose("review", model: model) }
-                    .keyboardShortcut("1")
-                Button("Inbox") { ui.choose("inbox", model: model) }
-                    .keyboardShortcut("2")
-                Button("Starred") { ui.choose("starred", model: model) }
-                    .keyboardShortcut("3")
-                // With the sidebar hidden, the rest of the mailboxes are here.
-                Button("Snoozed") { ui.choose("snoozed", model: model) }
-                    .keyboardShortcut("4")
-                Button("Sent") { ui.choose("sent", model: model) }
-                    .keyboardShortcut("5")
-                Button("All Mail") { ui.choose("all", model: model) }
-                    .keyboardShortcut("6")
-                Button("Calendar") { ui.choose("calendar", model: model) }
-                    .keyboardShortcut("7")
-                if accounts.several {
-                    Divider()
-                    ForEach(Array(accounts.all.enumerated()), id: \.element.id) { i, account in
-                        Toggle(account.email, isOn: Binding(get: { account.id == accounts.openId }, set: { _ in accounts.open(account.id) }))
-                            .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
+                InOpenAccount(accounts) { model, ui in
+                    Button("Get New Mail") { Task { await model.syncAndReload() } }
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+                        .disabled(!model.signedIn)
+                    Button(searchSettings == nil ? "Search Mail" : "Search Settings") {
+                        if let searchSettings { searchSettings() } else { ui.searchFocus += 1 }
                     }
+                        .keyboardShortcut("f")
+                        .disabled(searchSettings == nil && (!model.signedIn || ui.paletteOpen))
+                    Divider()
+                    Button("Review") { ui.choose("review", model: model) }
+                        .keyboardShortcut("1")
+                    Button("Inbox") { ui.choose("inbox", model: model) }
+                        .keyboardShortcut("2")
+                    Button("Starred") { ui.choose("starred", model: model) }
+                        .keyboardShortcut("3")
+                    // With the sidebar hidden, the rest of the mailboxes are here.
+                    Button("Snoozed") { ui.choose("snoozed", model: model) }
+                        .keyboardShortcut("4")
+                    Button("Sent") { ui.choose("sent", model: model) }
+                        .keyboardShortcut("5")
+                    Button("All Mail") { ui.choose("all", model: model) }
+                        .keyboardShortcut("6")
+                    Button("Calendar") { ui.choose("calendar", model: model) }
+                        .keyboardShortcut("7")
+                    AccountCommands(accounts: accounts)
                 }
             }
         }
 
         // A window of our own rather than a Settings scene, which can't go without its title bar.
         Window("Settings", id: "settings") {
-            MacSettingsView()
-                .id(model.accountId)
-                .environment(accounts)
-                .environment(model)
-                .windowMinimizeBehavior(.disabled)
+            OpenAccount(accounts: accounts) { model in
+                MacSettingsView()
+                    .id(model.accountId)
+                    .windowMinimizeBehavior(.disabled)
+            }
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.suppressed)
         .commandsRemoved()
+    }
+}
+
+/// Menu commands for the account that's open. A view of its own, so they follow you to the next one.
+private struct InOpenAccount<Commands: View>: View {
+    let accounts: Accounts
+    let commands: (AppModel, MacUI) -> Commands
+
+    init(_ accounts: Accounts, @ViewBuilder commands: @escaping (AppModel, MacUI) -> Commands) {
+        (self.accounts, self.commands) = (accounts, commands)
+    }
+
+    var body: some View { commands(accounts.current, MacUI.of(accounts.openId)) }
+}
+
+/// The accounts in the Mailbox menu, on ⌃1 to ⌃5.
+private struct AccountCommands: View {
+    let accounts: Accounts
+
+    var body: some View {
+        if accounts.several {
+            Divider()
+            ForEach(Array(accounts.all.enumerated()), id: \.element.id) { i, account in
+                Toggle(account.email, isOn: Binding(get: { account.id == accounts.openId }, set: { _ in accounts.open(account.id) }))
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
+            }
+        }
     }
 }
 

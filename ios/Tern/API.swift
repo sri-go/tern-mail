@@ -132,6 +132,8 @@ struct API {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
         req.setValue("1", forHTTPHeaderField: "x-tern")
+        // Without it, the server takes the request to be for the first account.
+        req.setValue(String(account), forHTTPHeaderField: "x-tern-account")
         // Says this app knows fonts, sizes and colors in what you write. The server hides them from ones that don't.
         req.setValue("2", forHTTPHeaderField: "x-tern-marks")
         req.setValue("application/json", forHTTPHeaderField: "content-type")

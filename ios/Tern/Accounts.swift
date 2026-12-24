@@ -203,6 +203,20 @@ nonisolated struct SavedAccounts: Codable, Sendable {
 
 // ---------- on screen ----------
 
+/// Gives what's in it the account that's open, and the next one when you switch. A view of its own, so
+/// that following the open account is up to a view's body and not to the scene around it.
+struct OpenAccount<Content: View>: View {
+    let accounts: Accounts
+    @ViewBuilder let content: (AppModel) -> Content
+
+    var body: some View {
+        let model = accounts.current
+        content(model)
+            .environment(accounts)
+            .environment(model)
+    }
+}
+
 extension MailAccount {
     /// Two accounts often start with the same letter, so each has a color as well.
     var color: Color { Self.colors[(id - 1) % Self.colors.count] }

@@ -6,9 +6,7 @@ struct TernApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(accounts)
-                .environment(accounts.current)
+            OpenAccount(accounts: accounts) { _ in RootView() }
         }
     }
 }
