@@ -1,10 +1,10 @@
-import type { CalendarResponse, Label } from "../shared/types";
-import { setAnswer } from "./calendar";
+import type { CalendarEvent, CalendarResponse, Label, NewEvent } from "../shared/types";
+import { deleteEvent, insertEvent, setAnswer } from "./calendar";
 import type { Db } from "./db";
 import { getMessages, getThreadRow, upsertLabel, upsertThread } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
-import { demoAnswer, demoFile } from "./demo";
+import { demoAdd, demoAnswer, demoFile, demoRemove } from "./demo";
 import { GmailClient } from "./gmail";
 import type { OutgoingMail, ParsedMessage } from "./mime";
 import { buildMessage, buildRawMessage, bytesToBase64, parseAddress } from "./mime";
@@ -22,6 +22,9 @@ export interface MailProvider {
   attachment(messageId: string, partId: string): Promise<Response>;
   /** Answers an invitation on the person's calendar and returns the answer it replaces. */
   answer(eventId: string, response: CalendarResponse): Promise<CalendarResponse>;
+  /** Adds an event to one of the person's calendars. Asked twice, it's still there once. */
+  addEvent(event: NewEvent): Promise<CalendarEvent>;
+  removeEvent(eventId: string): Promise<void>;
 }
 
 export function providerFor(env: Env, db: Db): MailProvider {
@@ -66,6 +69,14 @@ export class GmailProvider implements MailProvider {
   answer(eventId: string, response: CalendarResponse) {
     return setAnswer(this.gmail, eventId, response);
   }
+
+  addEvent(event: NewEvent) {
+    return insertEvent(this.gmail, event);
+  }
+
+  removeEvent(eventId: string) {
+    return deleteEvent(this.gmail, eventId);
+  }
 }
 
 export class DemoProvider implements MailProvider {
@@ -92,6 +103,14 @@ export class DemoProvider implements MailProvider {
 
   answer(eventId: string, response: CalendarResponse) {
     return demoAnswer(this.db, eventId, response);
+  }
+
+  addEvent(event: NewEvent) {
+    return demoAdd(this.db, event);
+  }
+
+  removeEvent(eventId: string) {
+    return demoRemove(this.db, eventId);
   }
 
   async send(mail: OutgoingMail, threadId: string | null) {

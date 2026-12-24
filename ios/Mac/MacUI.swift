@@ -154,6 +154,12 @@ final class MacUI {
         if showsMail { selectedThread = model.threads.first?.id }
     }
 
+    /// Starts an event in the calendar, from wherever you are.
+    func newEvent(model: AppModel) {
+        choose("calendar", model: model)
+        Task { await model.planEvent() }
+    }
+
     /// Searches all mail for what's in the search field and shows the matches in the list.
     func runSearch(model: AppModel) {
         // Nothing to look for yet after choosing "from:", which still needs a name.

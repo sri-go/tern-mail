@@ -131,8 +131,8 @@ private actor AppleCalendarReader {
             title: title.isEmpty ? "Untitled" : title,
             start: item.isAllDay ? nil : start.timeIntervalSince1970 * 1000,
             end: item.isAllDay ? nil : end.timeIntervalSince1970 * 1000,
-            startDate: item.isAllDay ? date(first) : nil,
-            endDate: item.isAllDay ? date(after) : nil,
+            startDate: item.isAllDay ? CalendarEvent.dateText(first) : nil,
+            endDate: item.isAllDay ? CalendarEvent.dateText(after) : nil,
             // An address from Maps comes over several lines.
             location: (item.location ?? "").split(whereSeparator: \.isNewline).joined(separator: ", "),
             description: item.notes ?? "",
@@ -178,13 +178,6 @@ private actor AppleCalendarReader {
         guard text.lowercased().hasPrefix("mailto:") else { return "" }
         let address = String(text.dropFirst(7))
         return address.removingPercentEncoding ?? address
-    }
-
-    private static func date(_ day: Date) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        let parts = calendar.dateComponents([.year, .month, .day], from: day)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     private static func hex(_ color: CGColor?) -> String {

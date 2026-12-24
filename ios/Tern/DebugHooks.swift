@@ -3,7 +3,7 @@ import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|settings|search|compose|new|calendar|calendars|invite|pictures|write|draft|select|sections|offline` to open on another tab.
+/// and `-startTab review|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|offline` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")
@@ -118,6 +118,23 @@ func debugFillAppleCalendar() async {
     } catch {
         print("Couldn't fill Apple Calendar: \(error)")
     }
+    #endif
+}
+
+/// `-startTab newevent` opens the form for a new event, filled in, and `-startTab addedevent` adds it too.
+func debugNewEvent(_ model: AppModel) async {
+    #if DEBUG
+    guard let screen = debugStartScreen(), screen == "newevent" || screen == "addedevent" else { return }
+    while !(model.calendar.ready && model.calendar.canAdd) {
+        if Task.isCancelled { return }
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+    model.calendar.plan(at: Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now))
+    model.calendar.draft?.title = "Lunch with Maya"
+    model.calendar.draft?.location = "Noodle place, 2nd Ave"
+    guard screen == "addedevent", let draft = model.calendar.draft else { return }
+    try? await Task.sleep(for: .seconds(2))
+    if let problem = await model.addEvent(draft) { model.showProblem(problem) }
     #endif
 }
 

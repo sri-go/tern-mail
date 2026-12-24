@@ -88,6 +88,7 @@ jobs:
           shoot write "-startTab write"
           shoot calendar "-startTab calendar -snapshotWidth 1512"
           shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
+          shoot new-event "-startTab newevent -snapshotWidth 1512"
           shoot calendars "-startTab calendars"
           shoot update "-demoUpdateReady YES"
           shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"

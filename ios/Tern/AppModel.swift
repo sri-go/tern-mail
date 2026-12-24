@@ -576,6 +576,28 @@ final class AppModel {
         await absorbOwnChange()
     }
 
+    /// Starts planning an event, once it's known which calendars could take it.
+    func planEvent() async {
+        if calendar.status == nil { await refreshCalendar() }
+        calendar.plan()
+    }
+
+    /// Adds the event you planned to Google Calendar, shows it there and offers Undo. Returns why it couldn't.
+    func addEvent(_ draft: EventDraft) async -> String? {
+        do {
+            let result = try await api.addEvent(draft)
+            calendar.added[result.actionId] = result.event.id
+            withAnimation(Motion.move) { calendar.finish(draft, as: result.event) }
+            show("Event added", actionId: result.actionId)
+        } catch {
+            if (error as? APIError)?.status == 401 { clearSession() }
+            return error.localizedDescription
+        }
+        await absorbOwnChange()
+        await refreshCalendar()
+        return nil
+    }
+
     /// Shows the answers as Google has them, wherever they're on screen.
     private func reloadAnswers() async {
         calendar.invitationsStale()
@@ -791,7 +813,7 @@ final class AppModel {
             }
         }
         guard signedIn else { return }
-        if !undone { showProblem("Couldn't undo that") }
+        if undone { actionIds.compactMap { calendar.added[$0] }.forEach(calendar.remove) } else { showProblem("Couldn't undo that") }
         guard !Connection.shared.offline else { return }
         if !calendar.answers.isDisjoint(with: actionIds) { await reloadAnswers() }
         await refreshAll(quietly: true)

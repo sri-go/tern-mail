@@ -283,6 +283,9 @@ struct MacCommandPalette: View {
                 ui.pickAll(model: model)
             })
         }
+        list.append(MacCommand(id: "newEvent", group: "Calendar", title: "New event", shortcut: ui.sidebar == "calendar" ? "N" : "", icon: "calendar.badge.plus", keywords: ["add", "create", "schedule", "meeting", "appointment"]) {
+            ui.newEvent(model: model)
+        })
         let boxes: [(id: String, name: String, icon: String)] = [("review", "Review", "text.bubble"), ("calendar", "Calendar", "calendar")] + MacUI.mailboxes
         let keys = ["review": "⌘1", "inbox": "⌘2", "starred": "⌘3", "snoozed": "⌘4", "sent": "⌘5", "all": "⌘6", "calendar": "⌘7"]
         for box in boxes {

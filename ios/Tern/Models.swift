@@ -279,6 +279,7 @@ nonisolated struct ActionRecord: Codable, Identifiable, Hashable {
         case "discard_draft": "Discarded a draft"
         case "schedule_send": "Scheduled a send"
         case "answer_invitation": "Answered an invitation"
+        case "add_event": "Added an event"
         case "send_failed": "Couldn't send"
         case "send": "Sent"
         default: kind.capitalized

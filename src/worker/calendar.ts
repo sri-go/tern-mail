@@ -1,22 +1,23 @@
-import type { CalendarEvent, CalendarReply, CalendarResponse, InvitationReply } from "../shared/types";
+import type { CalendarEvent, CalendarReply, CalendarResponse, InvitationReply, NewEvent } from "../shared/types";
 import type { Db } from "./db";
 import { getSetting, setSetting } from "./db";
-import { demoAnswers, demoCalendar, demoInvitation } from "./demo";
+import { DEMO_CALENDARS, demoAdded, demoAnswers, demoCalendar, demoInvitation } from "./demo";
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient, GmailError } from "./gmail";
 import { base64UrlToBytes } from "./mime";
 
-// The person's Google Calendar, fetched live: nothing is stored, so there is nothing to sync. The one
-// thing Tern changes in it is the person's own answer to an invitation, through `answerInvitation` in
-// mailbox.ts. It has its own Google permissions, asked for only once the person connects their calendar,
-// so a Tern used for mail alone never asks for them and its sign-in never depends on them.
+// The person's Google Calendar, fetched live: nothing is stored, so there is nothing to sync. Tern
+// changes two things in it, both for the person alone and through mailbox.ts: it adds events, and gives
+// their own answer to an invitation. It has its own Google permissions, asked for only once the person
+// connects their calendar, so a Tern used for mail alone never asks for them and its sign-in never
+// depends on them.
 
 const API = "https://www.googleapis.com/calendar/v3";
 const READ_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
-/** The narrowest permission that lets an invitation be answered: events on the person's own calendars. */
-const ANSWER_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
-export const CALENDAR_SCOPES = [READ_SCOPE, ANSWER_SCOPE];
+/** The narrowest permission that lets an invitation be answered or an event added: events on the person's own calendars. */
+const CHANGE_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
+export const CALENDAR_SCOPES = [READ_SCOPE, CHANGE_SCOPE];
 /** What Google allowed at the last sign-in. */
 const SCOPES_KEY = "google_scopes";
 
@@ -51,6 +52,7 @@ interface GoogleCalendar {
   backgroundColor?: string;
   selected?: boolean;
   primary?: boolean;
+  accessRole?: string;
 }
 
 interface GoogleTime {
@@ -80,7 +82,10 @@ export interface GoogleEvent {
 
 /** Events between two times, across the calendars ticked in Google Calendar. All-day events a day either side can come too: only the app knows which day it is where the person is. */
 export async function readCalendar(env: Env, db: Db, from: number, to: number, client = new GmailClient(env, db)): Promise<CalendarReply> {
-  if (isDemo(env)) return reply("connected", { events: demoCalendar(from, to, await demoAnswers(db)), canAnswer: true });
+  if (isDemo(env)) {
+    const events = [...demoCalendar(from, to, await demoAnswers(db)), ...(await demoAdded(db)).filter((e) => isWithin(e, from, to))];
+    return reply("connected", { events: events.sort((a, b) => startOf(a) - startOf(b)), canAnswer: true, calendars: DEMO_CALENDARS });
+  }
   const scopes = await granted(db);
   if (!scopes.includes(READ_SCOPE)) return reply("not_connected");
   try {
@@ -108,10 +113,11 @@ export async function readCalendar(env: Env, db: Db, from: number, to: number, c
       }
       for (const item of answer.value) {
         const event = toEvent(item, calendar);
-        if (event && (event.start === null || (event.start < to && (event.end ?? event.start) >= from))) events.push(event);
+        if (event && isWithin(event, from, to)) events.push(event);
       }
     });
-    return reply("connected", { events: events.sort((a, b) => startOf(a) - startOf(b)), unavailable, canAnswer: scopes.includes(ANSWER_SCOPE) });
+    const own = asked.filter((c) => c.primary || c.accessRole === "owner").map((c) => ({ id: c.id, name: nameOf(c), color: colorOf(c) }));
+    return reply("connected", { events: events.sort((a, b) => startOf(a) - startOf(b)), unavailable, canAnswer: scopes.includes(CHANGE_SCOPE), calendars: own });
   } catch (err) {
     const status = refusal(err);
     return reply(status, { setupUrl: status === "api_off" ? setupUrl(env) : null });
@@ -130,7 +136,7 @@ function refusal(err: unknown): "not_connected" | "api_off" {
 const lacksPermission = (err: GmailError) => err.status === 403 && /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(err.detail);
 
 function reply(status: CalendarReply["status"], rest: Partial<CalendarReply> = {}): CalendarReply {
-  return { status, events: [], canAnswer: false, unavailable: [], setupUrl: null, ...rest };
+  return { status, events: [], canAnswer: false, calendars: [], unavailable: [], setupUrl: null, ...rest };
 }
 
 async function pages<T>(client: GmailClient, path: string, params: Record<string, string>): Promise<T[]> {
@@ -147,6 +153,11 @@ async function pages<T>(client: GmailClient, path: string, params: Record<string
 }
 
 const nameOf = (c: GoogleCalendar) => c.summaryOverride || c.summary || c.id;
+
+const colorOf = (c: GoogleCalendar) => (/^#[0-9a-f]{6}$/i.test(c.backgroundColor ?? "") ? c.backgroundColor! : "#4285f4");
+
+/** All-day events always count: only the app knows when their days begin. */
+const isWithin = (e: CalendarEvent, from: number, to: number) => e.start === null || (e.start < to && (e.end ?? e.start) >= from);
 
 const startOf = (e: CalendarEvent) => e.start ?? Date.parse(e.startDate!);
 
@@ -198,7 +209,7 @@ export function toEvent(item: GoogleEvent, calendar: GoogleCalendar): CalendarEv
     repeats: Boolean(item.recurrence?.length),
     calendar: nameOf(calendar),
     uid: item.iCalUID ?? null,
-    color: /^#[0-9a-f]{6}$/i.test(calendar.backgroundColor ?? "") ? calendar.backgroundColor! : "#4285f4",
+    color: colorOf(calendar),
   };
 }
 
@@ -254,15 +265,15 @@ export async function readInvitation(env: Env, db: Db, file: Response, client = 
     ]);
     const item = matchInvite(items.filter((i) => i.status !== "cancelled"), invite);
     const event = item && toEvent(item, { ...calendar, primary: true });
-    return event ? answer("found", { event, canAnswer: scopes.includes(ANSWER_SCOPE) }) : answer("missing");
+    return event ? answer("found", { event, canAnswer: scopes.includes(CHANGE_SCOPE) }) : answer("missing");
   } catch (err) {
     const status = refusal(err);
     return answer(status, { setupUrl: status === "api_off" ? setupUrl(env) : null });
   }
 }
 
-/** Why an answer couldn't be given, in words for the person. */
-export class AnswerError extends Error {}
+/** Why the calendar couldn't be changed, in words for the person. */
+export class CalendarError extends Error {}
 
 /**
  * Sets the person's own answer on an event on their calendar, which tells its organizer, and returns
@@ -274,7 +285,7 @@ export async function setAnswer(client: GmailClient, eventId: string, response: 
     const event = await client.call<GoogleEvent>(API, path);
     const me = event.attendees?.find((a) => a.self);
     // On an event you organize, sending only your own entry could drop the other guests.
-    if (!me || event.organizer?.self) throw new AnswerError("That event isn't an invitation to you.");
+    if (!me || event.organizer?.self) throw new CalendarError("That event isn't an invitation to you.");
     const before = responseOf(me.responseStatus);
     if (before !== response) {
       // attendeesOmitted says the rest of the guests are left as they are.
@@ -283,8 +294,89 @@ export async function setAnswer(client: GmailClient, eventId: string, response: 
     }
     return before;
   } catch (err) {
-    if (err instanceof GmailError && lacksPermission(err)) throw new AnswerError("Google hasn't let Tern answer invitations yet. Connect your calendar again to allow it.");
-    if (err instanceof GmailError && (err.status === 404 || err.status === 410)) throw new AnswerError("That event is no longer on your calendar.");
+    if (err instanceof GmailError && lacksPermission(err)) throw new CalendarError("Google hasn't let Tern answer invitations yet. Connect your calendar again to allow it.");
+    if (err instanceof GmailError && (err.status === 404 || err.status === 410)) throw new CalendarError("That event is no longer on your calendar.");
+    throw err;
+  }
+}
+
+// ---------- adding events ----------
+
+const pathTo = (calendarId: string, eventId = "") => `/calendars/${encodeURIComponent(calendarId)}/events${eventId && `/${encodeURIComponent(eventId)}`}`;
+
+/** Whether it's a real date, written YYYY-MM-DD. */
+function isDate(text: unknown): text is string {
+  if (typeof text !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}
+
+function isTimeZone(name: unknown): name is string {
+  try {
+    return typeof name === "string" && name !== "" && Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
+  } catch {
+    return false;
+  }
+}
+
+const isTime = (ms: unknown): ms is number => typeof ms === "number" && !Number.isNaN(new Date(ms).getTime());
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+/** The event an app asked for, once it's sure to be one. */
+export function checkNewEvent(asked: Partial<Record<keyof NewEvent, unknown>>): NewEvent {
+  const { id, calendarId, start, end, startDate, endDate, timeZone } = asked;
+  if (typeof id !== "string" || !/^[0-9a-v]{5,64}$/.test(id) || typeof calendarId !== "string" || !calendarId) throw new CalendarError("Tern can't read that event. Update the app and try again.");
+  const title = text(asked.title);
+  if (!title) throw new CalendarError("Give the event a title.");
+  const rest = { id, calendarId, title, timeZone: isTimeZone(timeZone) ? timeZone : "UTC", location: text(asked.location), description: text(asked.description) };
+  if (isDate(startDate) && isDate(endDate)) {
+    if (endDate <= startDate) throw new CalendarError("The event ends before it starts.");
+    return { ...rest, start: null, end: null, startDate, endDate };
+  }
+  if (!isTime(start) || !isTime(end)) throw new CalendarError("Say when the event starts and ends.");
+  if (end <= start) throw new CalendarError("The event ends before it starts.");
+  return { ...rest, start, end, startDate: null, endDate: null };
+}
+
+/** Adds an event to one of the person's own calendars. Only `addEvent` in mailbox.ts calls this, for a person and never an agent. */
+export async function insertEvent(client: GmailClient, event: NewEvent): Promise<CalendarEvent> {
+  const at = (ms: number | null, date: string | null) => (ms === null ? { date } : { dateTime: new Date(ms).toISOString(), timeZone: event.timeZone });
+  const details = {
+    summary: event.title,
+    location: event.location,
+    description: event.description,
+    start: at(event.start, event.startDate),
+    end: at(event.end, event.endDate),
+    reminders: { useDefault: true },
+  };
+  const insert = () => client.call<GoogleEvent>(API, pathTo(event.calendarId), { method: "POST", body: JSON.stringify({ id: event.id, ...details }) });
+  // It's there from a first try whose answer got lost. The person may have changed the form since, so this one stands.
+  const replace = () => client.call<GoogleEvent>(API, pathTo(event.calendarId, event.id), { method: "PUT", body: JSON.stringify(details) });
+  try {
+    const calendar = await client.call<GoogleCalendar>(API, `/users/me/calendarList/${encodeURIComponent(event.calendarId)}`);
+    const added = await insert().catch((err) => {
+      if (err instanceof GmailError && err.status === 409) return replace();
+      throw err;
+    });
+    const shown = toEvent(added, calendar);
+    if (!shown) throw new Error("Google added an event Tern can't show");
+    return shown;
+  } catch (err) {
+    if (!(err instanceof GmailError)) throw err;
+    if (lacksPermission(err)) throw new CalendarError("Google hasn't let Tern add events yet. Connect your calendar again to allow it.");
+    if (err.status === 403 || err.status === 404) throw new CalendarError("Google won't let you add events to that calendar. Choose another one.");
+    throw err;
+  }
+}
+
+/** Takes back an event that Tern added, by the id it shows under. One that's already gone is fine. */
+export async function deleteEvent(client: GmailClient, eventId: string): Promise<void> {
+  const cut = eventId.lastIndexOf("/");
+  try {
+    // Should you have invited people since, in Google Calendar, they hear that it's off.
+    await client.call(API, `${pathTo(eventId.slice(0, cut), eventId.slice(cut + 1))}?sendUpdates=all`, { method: "DELETE" });
+  } catch (err) {
+    if (err instanceof GmailError && (err.status === 404 || err.status === 410)) return;
     throw err;
   }
 }

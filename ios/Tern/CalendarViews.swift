@@ -25,7 +25,7 @@ struct CalendarSetup: View {
             ContentUnavailableView {
                 Label("Connect your calendar", systemImage: "calendar")
             } description: {
-                Text("See your events beside your mail. With Google Calendar you can answer invitations too, and Tern changes nothing else in it.")
+                Text("See your events beside your mail. With Google Calendar you can add events and answer invitations too.")
             } actions: {
                 ConnectCalendarButton()
                 ShowAppleCalendarButton()
@@ -62,9 +62,10 @@ struct CalendarSetup: View {
 }
 
 /// Signs in to Google again, this time asking for the calendar too.
-private struct ConnectCalendarButton: View {
-    /// To someone whose calendar shows already, it's only answering that's missing.
-    var toAnswer = false
+struct ConnectCalendarButton: View {
+    /// For someone whose calendar shows already, what the button says it allows: changing it is all
+    /// that's missing.
+    var allowing: String?
     @Environment(AppModel.self) private var model
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var busy = false
@@ -75,7 +76,7 @@ private struct ConnectCalendarButton: View {
             Button {
                 Task { await connect() }
             } label: {
-                BusyLabel(title: toAnswer ? "Allow Answering" : "Connect Google Calendar", busy: busy)
+                BusyLabel(title: allowing ?? "Connect Google Calendar", busy: busy)
             }
             .buttonStyle(.borderedProminent)
             .disabled(busy)
@@ -104,8 +105,8 @@ private struct ConnectCalendarButton: View {
         await model.refreshCalendar()
         if model.calendar.status == .notConnected {
             error = "Google didn't share your calendar. Connect again and tick the Calendar boxes on its screen."
-        } else if toAnswer, !model.calendar.canAnswer {
-            error = "Google didn't let Tern answer. Try again and tick every Calendar box on its screen."
+        } else if allowing != nil, !model.calendar.canAnswer {
+            error = "Google didn't let Tern do that. Try again and tick every Calendar box on its screen."
         }
         model.calendar.invitationsStale()
     }
@@ -330,7 +331,7 @@ private struct AnswerButtons: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Google hasn't let Tern answer invitations yet.")
                     .foregroundStyle(.secondary)
-                ConnectCalendarButton(toAnswer: true)
+                ConnectCalendarButton(allowing: "Allow Answering")
             }
         }
     }

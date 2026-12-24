@@ -277,6 +277,11 @@ struct API {
         return try await call("/api/calendar/answer", method: "POST", json: json)
     }
 
+    /// Adds an event to one of your calendars. Asked twice with the same draft, it's still there once.
+    func addEvent(_ draft: EventDraft) async throws -> AddedEvent {
+        try await call("/api/calendar/events", method: "POST", json: draft.json)
+    }
+
     // ---------- review ----------
 
     func undo(_ actionId: Int) async throws { let _: Empty = try await call("/api/actions/\(actionId)/undo", method: "POST") }

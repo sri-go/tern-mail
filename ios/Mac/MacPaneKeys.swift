@@ -76,6 +76,8 @@ struct MacPaneKeys: NSViewRepresentable {
             calendar.move(weeks: 1)
         } else if characters == "t" {
             calendar.pick(.now)
+        } else if characters == "n", calendar.canAdd {
+            calendar.plan()
         } else if characters == "\u{1B}" {
             calendar.selected = nil
         } else {

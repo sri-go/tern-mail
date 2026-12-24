@@ -53,6 +53,7 @@ private func splitView(in view: NSView?) -> NSSplitView? {
 /// `-startTab draft` opens the email that Tern drafts a reply to ahead of time, `-startTab compose` a new message
 /// with some of everything in it, `-startTab popout` the same popped out into the corner,
 /// `-startTab settings -settingsPage writing` a page of Settings (`-settingsSearch undo` finds one there), `-startTab calendar` the calendar, and `-startTab event` the calendar with an event picked. `-startTab calendars` also opens the choice of calendars.
+/// `-startTab newevent` starts a new event in it, and `-startTab addedevent` adds one.
 func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
     #if DEBUG
     guard let screen = debugStartScreen() else { return }
@@ -69,6 +70,10 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
         }
     }
     if screen == "calendars" { ui.sidebar = "calendar" }
+    if screen == "newevent" || screen == "addedevent" {
+        ui.sidebar = "calendar"
+        Task { await debugNewEvent(model) }
+    }
     if screen == "event" {
         ui.sidebar = "calendar"
         Task {

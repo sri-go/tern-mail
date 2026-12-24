@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ActionRecord, CalendarReply, InvitationReply } from "../src/shared/types";
+import type { ActionRecord, AddedEvent, CalendarReply, InvitationReply } from "../src/shared/types";
 import { CALENDAR_SCOPES, matchInvite, parseInvite, readCalendar, readInvitation, saveGrantedScopes } from "../src/worker/calendar";
 import type { Db } from "../src/worker/db";
 import type { Env } from "../src/worker/env";
@@ -36,6 +36,7 @@ const lists = {
     { id: "team@group.calendar.google.com", summary: "Team", backgroundColor: "#0b8043", selected: true },
     { id: "you@example.com", summary: "you@example.com", summaryOverride: "Me", backgroundColor: "#3f51b5", primary: true },
     { id: "holidays", summary: "Holidays" },
+    { id: "family", summary: "Family", backgroundColor: "#d50000", selected: true, accessRole: "owner" },
   ],
 };
 
@@ -43,6 +44,7 @@ describe("reading Google Calendar", () => {
   it("merges the calendars you have ticked, in order, and leaves the rest alone", async () => {
     const c = await connected((url) => {
       if (url.pathname.endsWith("/calendarList")) return json(lists);
+      if (url.pathname.includes("family")) return json({ items: [] });
       if (url.pathname.includes("team%40")) return json({ items: [{ id: "b", summary: "Launch", start: { dateTime: "2026-12-22T15:00:00-05:00" }, end: { dateTime: "2026-12-22T16:00:00-05:00" } }] });
       if (url.searchParams.get("pageToken")) return json({ items: [{ id: "trip", summary: "Trip", start: { date: "2026-12-24" }, end: { date: "2026-12-27" } }] });
       return json({
@@ -72,6 +74,8 @@ describe("reading Google Calendar", () => {
     expect(review.guests.map((g) => g.email)).toEqual(["you@example.com", "leo@example.org"]);
     expect(reply.events[2]).toMatchObject({ start: null, startDate: "2026-12-24", endDate: "2026-12-27", myResponse: null });
     expect(c.asked.some((u) => u.pathname.includes("holidays"))).toBe(false);
+    // A new event can go on the ones that are yours.
+    expect(reply.calendars).toEqual([{ id: "you@example.com", name: "Me", color: "#3f51b5" }, { id: "family", name: "Family", color: "#d50000" }]);
   });
 
   it("names a calendar Google wouldn't read and still shows the others", async () => {
@@ -261,5 +265,120 @@ describe("answering an invitation", () => {
     await call(`/api/actions/${actionId}/undo`, { method: "POST" });
     expect((await read()).event!.myResponse).toBe("needsAction");
     await expect(call("/api/messages/demo-dinner-0/invitation")).rejects.toThrow("404");
+  });
+});
+
+describe("adding an event", () => {
+  const lunch = {
+    id: "0a1b2c3d4e",
+    calendarId: "you@example.com",
+    title: " Lunch with Maya ",
+    start: Date.parse("2026-12-24T17:00:00Z"),
+    end: Date.parse("2026-12-24T18:00:00Z"),
+    timeZone: "America/New_York",
+    location: "Noodle place",
+    description: "",
+  };
+  const trip = { ...lunch, title: "Trip", start: null, end: null, startDate: "2026-12-24", endDate: "2026-12-27" };
+
+  /** A Google that keeps the events it's given, and what it was asked to do. */
+  async function google(refuse?: () => Response) {
+    const kept = new Map<string, object>();
+    const sent: { method: string; url: URL; body: Record<string, unknown> }[] = [];
+    const c = await connected((url, init) => {
+      if (url.pathname.includes("/calendarList/")) return json({ id: "you@example.com", summary: "Me", backgroundColor: "#3f51b5", primary: true });
+      const method = init?.method ?? "GET";
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      sent.push({ method, url, body });
+      if (refuse) return refuse();
+      const id = method === "POST" ? body.id : url.pathname.split("/").pop()!;
+      if (method === "DELETE") return kept.delete(id) ? new Response(null, { status: 204 }) : json({ error: "gone" }, 410);
+      if (method === "POST" && kept.has(id)) return json({ error: "duplicate" }, 409);
+      const event = { ...body, id, status: "confirmed", organizer: { email: "you@example.com", self: true } };
+      kept.set(id, event);
+      return json(event);
+    });
+    const ctx = (actor: "human" | "agent"): mailbox.Ctx => ({ db: c.db, provider: new GmailProvider(c.client, c.db), actor });
+    return { ...c, kept, sent, ctx };
+  }
+
+  it("puts it on the calendar in the person's time zone, and undo takes it off", async () => {
+    const g = await google();
+    const { event, actionId } = await mailbox.addEvent(g.ctx("human"), lunch);
+    expect(event).toMatchObject({ id: "you@example.com/0a1b2c3d4e", title: "Lunch with Maya", start: lunch.start, end: lunch.end, calendar: "Me", color: "#3f51b5" });
+    expect(g.sent[0]!.url.pathname).toMatch(/\/calendars\/you%40example.com\/events$/);
+    expect(g.sent[0]!.body).toMatchObject({ id: "0a1b2c3d4e", summary: "Lunch with Maya", location: "Noodle place", start: { dateTime: "2026-12-24T17:00:00.000Z", timeZone: "America/New_York" } });
+    // Agents can read the log, so the event isn't named in it.
+    const log = await mailbox.listActions(g.db, {});
+    expect(log[0]).toMatchObject({ kind: "add_event", actor: "human", canUndo: true });
+    expect(JSON.stringify(log)).not.toMatch(/Lunch|Noodle/);
+    await mailbox.undoAction(g.ctx("human"), actionId);
+    expect(g.sent.at(-1)).toMatchObject({ method: "DELETE" });
+    expect(g.kept.size).toBe(0);
+  });
+
+  it("takes whole days", async () => {
+    const g = await google();
+    expect((await mailbox.addEvent(g.ctx("human"), trip)).event).toMatchObject({ start: null, startDate: "2026-12-24", endDate: "2026-12-27" });
+    expect(g.sent[0]!.body).toMatchObject({ start: { date: "2026-12-24" }, end: { date: "2026-12-27" } });
+  });
+
+  it("adds it once when asked twice, as last asked", async () => {
+    const g = await google();
+    const first = await mailbox.addEvent(g.ctx("human"), lunch);
+    const again = await mailbox.addEvent(g.ctx("human"), { ...lunch, title: "Late lunch" });
+    expect(again.actionId).toBe(first.actionId);
+    expect(again.event.title).toBe("Late lunch");
+    expect(g.sent.map((s) => s.method)).toEqual(["POST", "POST", "PUT"]);
+    expect(g.kept.size).toBe(1);
+  });
+
+  it("can be undone after it was deleted in Google Calendar", async () => {
+    const g = await google();
+    const { actionId } = await mailbox.addEvent(g.ctx("human"), lunch);
+    g.kept.clear();
+    await mailbox.undoAction(g.ctx("human"), actionId);
+    expect((await mailbox.listActions(g.db, {}))[0]!.undoneAt).not.toBeNull();
+  });
+
+  it("is never an agent's to do or undo", async () => {
+    const g = await google();
+    await expect(mailbox.addEvent(g.ctx("agent"), lunch)).rejects.toThrow("Only you");
+    expect(g.sent).toEqual([]);
+    const { actionId } = await mailbox.addEvent(g.ctx("human"), lunch);
+    await expect(mailbox.undoAction(g.ctx("agent"), actionId)).rejects.toThrow("Only you");
+    expect(g.kept.size).toBe(1);
+  });
+
+  it("refuses what isn't an event, before asking Google", async () => {
+    const g = await google();
+    const add = (change: object) => mailbox.addEvent(g.ctx("human"), { ...lunch, ...change });
+    await expect(add({ title: "  " })).rejects.toThrow("title");
+    await expect(add({ end: lunch.start })).rejects.toThrow("ends before");
+    await expect(add({ start: "soon" })).rejects.toThrow("starts and ends");
+    await expect(add({ start: 9e15, end: 9e15 + 1 })).rejects.toThrow("starts and ends");
+    await expect(add({ id: "Not an id" })).rejects.toThrow("can't read");
+    await expect(mailbox.addEvent(g.ctx("human"), { ...trip, endDate: trip.startDate })).rejects.toThrow("ends before");
+    await expect(mailbox.addEvent(g.ctx("human"), { ...trip, endDate: "2026-02-31" })).rejects.toThrow("starts and ends");
+    expect(g.asked).toEqual([]);
+  });
+
+  it("says in words when Google won't allow it", async () => {
+    const lacking = await google(() => json({ error: { code: 403, errors: [{ reason: "insufficientPermissions" }] } }, 403));
+    await expect(mailbox.addEvent(lacking.ctx("human"), lunch)).rejects.toThrow("Connect your calendar again");
+    const notYours = await google(() => json({ error: { code: 403, errors: [{ reason: "requiredAccessLevel" }] } }, 403));
+    await expect(mailbox.addEvent(notYours.ctx("human"), lunch)).rejects.toThrow("Choose another");
+  });
+
+  it("works in the demo, over the API", async () => {
+    const { call } = await signedInApp();
+    const titles = async () => (await call<CalendarReply>(`/api/calendar?from=${FROM}&to=${TO}`)).events.map((e) => e.title);
+    const { calendars } = await call<CalendarReply>(`/api/calendar?from=${FROM}&to=${TO}`);
+    const { event, actionId } = await call<AddedEvent>("/api/calendar/events", { body: { ...lunch, calendarId: calendars[1]!.id } });
+    expect(event).toMatchObject({ title: "Lunch with Maya", calendar: "Home" });
+    expect(await titles()).toContain("Lunch with Maya");
+    await call(`/api/actions/${actionId}/undo`, { method: "POST" });
+    expect(await titles()).not.toContain("Lunch with Maya");
+    await expect(call("/api/calendar/events", { body: { ...lunch, title: "" } })).rejects.toThrow("409");
   });
 });
