@@ -25,12 +25,7 @@ struct MacMailWindow: View {
                 if ui.sidebar == "review" {
                     // An email being written is already among your drafts here.
                     MacReviewList()
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            VStack(spacing: 0) {
-                                OfflineNote().background(.background)
-                                SplitTabBar()
-                            }
-                        }
+                        .safeAreaInset(edge: .top, spacing: 0) { OfflineNote().background(.background) }
                 } else if ui.sidebar == "calendar" {
                     MacCalendarSide()
                         .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
@@ -329,34 +324,26 @@ struct MacSidebar: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        // Review is one of the inbox's tabs, so Inbox is the row for it.
-        let inReview = ui.sidebar == "review"
-        List(selection: Binding<String?>(get: { inReview ? "inbox" : ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
+        List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
+            // Always all five, also when there's nothing in one, so the sidebar is the same in every view.
             Label("Today", systemImage: "sun.max")
                 .badge(ui.todayStops(model).count)
                 .tag(AppModel.todayPlace)
             Label("Calendar", systemImage: "calendar")
                 .tag("calendar")
-            // Only while there are any, or while you're there. ⌘K always goes to it.
-            if ui.sidebar == AppModel.packagesPlace || !model.packages.isEmpty {
-                Label("Packages", systemImage: "shippingbox")
-                    .badge(model.comingPackages.count)
-                    .tag(AppModel.packagesPlace)
-            }
-
-            // As with Packages.
-            if let count = model.cleanupCount, count > 0 {
-                Label("Clean Up", systemImage: "archivebox")
-                    .badge(count)
-                    .tag(AppModel.cleanupPlace)
-            }
+            Label("Packages", systemImage: "shippingbox")
+                .badge(model.comingPackages.count)
+                .tag(AppModel.packagesPlace)
+            Label("Clean Up", systemImage: "archivebox")
+                .badge(model.cleanupCount ?? 0)
+                .tag(AppModel.cleanupPlace)
+            Label("Review", systemImage: "text.bubble")
+                .badge(model.pendingCount)
+                .tag("review")
 
             Section("Mail") {
                 ForEach(MacUI.mailboxes, id: \.id) { box in
                     Label(box.name, systemImage: box.icon)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        // The list ignores a click on the row that's already selected.
-                        .modifier(StackClick(on: inReview && box.id == "inbox") { ui.choose(box.id, model: model) })
                         .badge(count(box.id))
                         .tag(box.id)
                 }
@@ -590,8 +577,8 @@ struct MacWritingRow: View {
     }
 }
 
-/// Clicks on a stack's row, and on Inbox in the sidebar during Review. No other row has this: a tap
-/// gesture on a row takes clicks on its text away from the list, so there they'd select nothing.
+/// Clicks on a stack's row. Only stacks have this: a tap gesture on a row takes clicks on its text
+/// away from the list, so on any other row they'd select nothing.
 private struct StackClick: ViewModifier {
     let on: Bool
     let action: () -> Void

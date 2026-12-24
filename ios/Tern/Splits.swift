@@ -156,7 +156,6 @@ private extension MailPlace {
 
 #if os(macOS)
 /// The Mac's row of tabs above the inbox list (the phone has them on its bottom bar, `SectionBar`): plain words, the chosen one with a line under it.
-/// Review comes after Inbox, and only here, so the sidebar is the same in every view.
 /// Shows nothing when there's only one list to see.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
@@ -166,7 +165,7 @@ struct SplitTabBar: View {
 
     var body: some View {
         let tabs = tabs
-        if model.mailbox == "inbox", model.visibleSplits.count > 1 || offersReview {
+        if model.splitsOn, model.visibleSplits.count > 1 {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
@@ -190,33 +189,16 @@ struct SplitTabBar: View {
         }
     }
 
-    private var chosen: String { places.contains(ui.sidebar) ? ui.sidebar : model.activeSplit }
-    /// The tabs that aren't a list of mail.
-    private let places = [AppModel.todayPlace, "review"]
+    private var chosen: String { ui.sidebar == AppModel.todayPlace ? ui.sidebar : model.activeSplit }
 
-    /// Only with something in it, or while you're there. ⌘1 and ⌘K always go to it.
-    private var offersReview: Bool {
-        ui.sidebar == "review" || model.offersReview(open: [ui.compose?.newDraftId, ui.inlineReply?.newDraftId])
-    }
-
-    /// Today, the inbox, then Review before the other splits: at the end, a narrow window would hide it.
+    /// Today, then the splits.
     private var tabs: [SplitTab] {
-        var tabs = model.visibleSplits
-        if model.splits.isEmpty {
-            let count = model.sections.first { $0.id == "inbox" }?.count ?? 0
-            tabs = [SplitTab(id: "other", name: "Inbox", labels: [], count: count, unread: 0)]
-        }
-        if offersReview {
-            let review = SplitTab(id: "review", name: "Review", labels: [], count: model.pendingCount, unread: 0)
-            tabs.insert(review, at: (tabs.firstIndex(where: \.isOther) ?? -1) + 1)
-        }
-        return [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + tabs
+        [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
     }
 
     private func open(_ tab: SplitTab) {
-        guard !places.contains(tab.id) else { return ui.choose(tab.id, model: model) }
-        if places.contains(ui.sidebar) { ui.choose("inbox", model: model) }
-        guard model.splitsOn else { return }
+        guard tab.id != AppModel.todayPlace else { return ui.choose(tab.id, model: model) }
+        if ui.sidebar == AppModel.todayPlace { ui.choose("inbox", model: model) }
         Task { await model.select(split: tab.id) }
     }
 

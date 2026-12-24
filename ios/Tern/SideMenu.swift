@@ -111,7 +111,7 @@ private struct SideMenuPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     places(model.todayPlaces)
-                    if chosen == SectionBar.review || model.offersReview() {
+                    if chosen == SectionBar.review || model.offersReview {
                         row("Review", icon: "text.bubble", count: model.pendingCount, on: chosen == SectionBar.review) { open(SectionBar.review) }
                     }
                     row("Calendar", icon: "calendar") { show(.calendar) }
