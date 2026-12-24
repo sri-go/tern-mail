@@ -101,9 +101,13 @@ jobs:
           setting replies '{"ahead":true}'
           shoot draft "-startTab draft"
           # Packages is a tab beside the split that holds your orders.
-          curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' \
-            -d '{"splits":[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]}'
+          splits() {
+            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
+              -H 'content-type: application/json' -d "{\"splits\":$1}"
+          }
+          splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages -snapshotWidth 1512"
+          splits '[]'
           # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
           offline() {
             "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
