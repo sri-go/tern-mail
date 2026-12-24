@@ -72,6 +72,17 @@ jobs:
           }
           xcrun simctl ui "$UDID" appearance light
           shoot inbox ""
+          # TEMPORARY: switching while Settings is open.
+          echo system > /tmp/appearance
+          xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
+          xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES -startTab settings -appearanceFile /tmp/appearance
+          sleep 20
+          pick() { [ -n "$2" ] && xcrun simctl ui "$UDID" appearance "$2"; echo "$3" > /tmp/appearance; sleep 6; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
+          pick live-1-system-on-light light system
+          pick live-2-dark-on-light "" dark
+          pick live-3-light-on-dark dark light
+          pick live-4-system-on-dark "" system
+          pick live-5-system-on-light light system
           # With a split inbox: its splits share the bottom bar with the other sections.
           source .github/demo-token.sh
           splits() {

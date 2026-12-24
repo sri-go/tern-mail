@@ -24,7 +24,18 @@ struct AppearancePicker: View {
 extension View {
     /// Keeps the app in the appearance picked in Settings. It's set on the app or its window rather than
     /// with `preferredColorScheme`, which leaves an open sheet as it was when you go back to System.
-    func followsAppearance() -> some View { modifier(AppearanceFollower()) }
+    func followsAppearance() -> some View {
+        modifier(AppearanceFollower()).task {
+            #if DEBUG
+            guard let path = UserDefaults.standard.string(forKey: "appearanceFile") else { return }
+            while !Task.isCancelled {
+                if let wanted = try? String(contentsOfFile: path, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+                   wanted != UserDefaults.standard.string(forKey: Appearance.key) { UserDefaults.standard.set(wanted, forKey: Appearance.key) }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            #endif
+        }
+    }
 }
 
 private struct AppearanceFollower: ViewModifier {

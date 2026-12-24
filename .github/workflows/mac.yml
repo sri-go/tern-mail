@@ -72,6 +72,22 @@ jobs:
             kill $PID 2>/dev/null || true
           }
           shoot inbox ""
+          # TEMPORARY: switching while Settings is open, on a dark Mac.
+          defaults write -g AppleInterfaceStyle Dark
+          echo system > /tmp/appearance
+          security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+          "$APP" -serverURL http://localhost:8787 -demoSignIn YES -startTab settings -settingsPage account -appearanceFile /tmp/appearance &
+          LIVE=$!
+          sleep 14
+          pick() { echo "$2" > /tmp/appearance; sleep 3; screencapture -x "shots/live-$1.png" || true; }
+          pick 1-system system
+          pick 2-light light
+          pick 3-dark dark
+          pick 4-light light
+          pick 5-system system
+          kill $LIVE || true
+          defaults delete -g AppleInterfaceStyle
+          defaults delete dev.tern.mail appearance || true
           shoot invoice "-startTab invoice"
           shoot cleanup "-startTab cleanup"
           shoot forward "-startTab forward"
