@@ -523,9 +523,14 @@ private struct CleanupMailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                     if stays {
-                        Label("Would stay in your inbox", systemImage: "tray")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
+                        // Not a Label, which a form sets apart like a row's icon.
+                        HStack(spacing: 4) {
+                            Image(systemName: "tray")
+                                .accessibilityHidden(true)
+                            Text("Would stay in your inbox")
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
                     }
                 }
             }
