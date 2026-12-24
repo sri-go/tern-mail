@@ -5,6 +5,7 @@ import { queryWhere } from "./query";
 import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./categories";
 import { getSplits, splitWhere } from "./splits";
+import { storeUnsubscribe } from "./unsubscribe";
 
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
 export interface Db {
@@ -39,7 +40,7 @@ export const forAccount = (db: Omit<Db, "account">, account: number): Db => ({
 
 /**
  * The condition that keeps a query to this account's rows. Every query on threads, messages, labels,
- * actions, drafts, lessons and replies needs it, and the tests' database refuses one without it.
+ * actions, drafts, lessons, replies and senders needs it, and the tests' database refuses one without it.
  */
 export function ours(db: Db, table?: string): string {
   if (!Number.isSafeInteger(db.account)) throw new Error("Not an account");
@@ -344,8 +345,8 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
     ...sorted.map((m) =>
       db
         .prepare(
-          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments, bcc_addrs, account_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${db.account})`,
+          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments, bcc_addrs, unsubscribe, account_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${db.account})`,
         )
         .bind(
           m.id,
@@ -365,6 +366,7 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
           JSON.stringify(m.labelIds),
           JSON.stringify(m.attachments),
           m.bcc,
+          m.unsubscribe === undefined ? null : storeUnsubscribe(m.unsubscribe),
         ),
     ),
     // Deleting the messages above took their old notices along.

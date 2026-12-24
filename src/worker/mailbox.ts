@@ -1,6 +1,7 @@
-import type { ActionKind, ActionRecord, Actor, AddedEvent, CalendarResponse, Draft, DraftAttachment, Label, Message, SortCategory, ThreadSummary } from "../shared/types";
+import type { ActionKind, ActionRecord, Actor, AddedEvent, CalendarResponse, Draft, DraftAttachment, Label, Message, SenderDecision, SortCategory, ThreadSummary } from "../shared/types";
 import { CalendarError, checkNewEvent } from "./calendar";
 import { CATEGORIES, CATEGORY_LABEL } from "./categories";
+import { unsubscribeWay } from "./cleanup";
 import type { Ask, Db, Stmt } from "./db";
 import {
   accountRow,
@@ -63,7 +64,8 @@ type UndoSpec =
   | { type: "discard_draft"; draftId: number }
   | { type: "cancel_send"; draftId: number }
   | { type: "answer"; eventId: string; response: CalendarResponse }
-  | { type: "remove_event"; eventId: string };
+  | { type: "remove_event"; eventId: string }
+  | { type: "sender"; email: string; decision: SenderDecision | null; decidedAt: number | null };
 
 const PROTECTED_LABELS = new Set(["TRASH", "SPAM", "SENT", "DRAFT", "CHAT"]);
 
@@ -271,6 +273,8 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     await cancelSend(ctx, spec.draftId);
   } else if (spec.type === "answer") {
     await giveAnswer(ctx, spec.eventId, spec.response);
+  } else if (spec.type === "sender") {
+    await decided(ctx.db, spec.email, spec.decision, spec.decidedAt).run();
   } else if (spec.type === "remove_event") {
     await changingCalendar(ctx, "Only you can change your calendar.", () => ctx.provider.removeEvent(spec.eventId));
   } else {
@@ -283,6 +287,38 @@ export async function undoAction(ctx: Ctx, actionId: number): Promise<void> {
     if (res.meta.changes) await dropAttachments(ctx.db, spec.draftId);
   }
   await undone.run();
+}
+
+// ---------- senders ----------
+
+const decided = (db: Db, email: string, decision: SenderDecision | null, at: number | null): Stmt =>
+  db.prepare(`UPDATE senders SET decision = ?, decided_at = ? WHERE email = ? AND ${ours(db)}`).bind(decision, at, email);
+
+/**
+ * What to do with a sender's mail from now on; null goes back to not having decided. Unsubscribing tells
+ * the sender, so like sending mail it's only ever the person's to do, and nothing here can take it back.
+ */
+export async function decideSender(ctx: Ctx, email: string, decision: SenderDecision | null): Promise<ChangeResult> {
+  if (ctx.actor !== "human") throw new MailboxError("Only you can decide about a sender.", 403);
+  const row = await ctx.db
+    .prepare(`SELECT name, decision, decided_at FROM senders WHERE email = ? AND ${ours(ctx.db)}`)
+    .bind(email)
+    .first<{ name: string; decision: SenderDecision | null; decided_at: number | null }>();
+  if (!row) throw new MailboxError("Tern doesn't know that sender.", 404);
+  if (row.decision === decision) return { actionId: null, changed: false };
+  const leaving = decision === "unsubscribed";
+  if (leaving) {
+    const way = await unsubscribeWay(ctx.db, email);
+    const who = row.name || email;
+    if (!way?.oneClick || !way.url) throw new MailboxError(`${who} doesn't take unsubscribes from an app.`, 409);
+    if (!(await ctx.provider.unsubscribe(way.url))) throw new MailboxError(`${who} didn't accept the unsubscribe. You can have their mail skip your inbox instead.`, 409);
+  }
+  const undo: UndoSpec | null = leaving ? null : { type: "sender", email, decision: row.decision, decidedAt: row.decided_at };
+  const [, entry] = await ctx.db.batch([
+    decided(ctx.db, email, decision, decision && Date.now()),
+    logEntry(ctx, leaving ? "unsubscribe" : "sender", null, { email, name: row.name, decision }, undo),
+  ]);
+  return { actionId: Number(entry!.meta.last_row_id ?? 0), changed: true };
 }
 
 // ---------- the calendar ----------

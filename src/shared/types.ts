@@ -123,6 +123,8 @@ export type ActionKind =
   | "send_failed"
   | "answer_invitation"
   | "add_event"
+  | "unsubscribe"
+  | "sender"
   | "send";
 
 export interface ActionRecord {
@@ -429,6 +431,46 @@ export interface Home extends Counts {
   labels: Label[];
   signature: RichText;
   packages: Package[];
+  /** How many senders there are to clean up after, for the apps to say so. */
+  cleanup: number;
+}
+
+/** What the person decided about a sender: leave their mail as it is, have it skip the inbox, or that and unsubscribe. */
+export type SenderDecision = "keep" | "archive" | "unsubscribed";
+
+/** Someone whose list mail is hardly ever opened. */
+export interface CleanupSender {
+  email: string;
+  name: string;
+  /** Their emails in the last six months, and how many of those were never opened. */
+  received: number;
+  unopened: number;
+  /** Tern can ask them to stop. Otherwise their mail can only skip the inbox. */
+  canUnsubscribe: boolean;
+  /** Where to unsubscribe by hand, when Tern can't do it. Always https. */
+  page: string | null;
+  decision: SenderDecision | null;
+  /** How many of their emails cleanup has archived. */
+  archived: number;
+  /** They were asked to stop more than two weeks before their last email. */
+  stillSending: boolean;
+}
+
+export interface Cleanup {
+  /** New mail from senders whose emails are never opened skips the inbox without asking. */
+  auto: boolean;
+  /** Not every sender has been looked at yet. */
+  looking: boolean;
+  suggestions: CleanupSender[];
+  /** Those the person has decided about, the latest first. */
+  decided: CleanupSender[];
+}
+
+/** What deciding about senders answers. */
+export interface CleanupResult {
+  /** What Undo takes back; empty after unsubscribing, which can't be. */
+  actionIds: number[];
+  cleanup: Cleanup;
 }
 
 /** The mail an app keeps on its device. */

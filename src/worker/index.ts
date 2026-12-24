@@ -1,8 +1,9 @@
 import { type Context, Hono } from "hono";
-import type { Attachment, Mailbox, Mark, RichText, SendResult, ThreadDetail, ThreadSummary } from "../shared/types";
+import type { Attachment, Mailbox, CleanupResult, Mark, RichText, SenderDecision, SendResult, ThreadDetail, ThreadSummary } from "../shared/types";
 import { accountIds, makeAccountLink, removeAccount } from "./accounts";
 import { endSession, exchangeAppCode, finishLogin, mcpTokenAccount, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
+import { CALLS_PER_SENDER, CLEANUP_KEY, CLEANUP_NEXT_KEY, cleans, cleanupDue, countSenders, parseCleanup, readCleanup, SENDERS_PER_RUN, setCleanupAuto, sweep } from "./cleanup";
 import type { Db, MessageMark } from "./db";
 import { ask, askOne, FIRST_ACCOUNT, forAccount, listSections, listShownLabels, listThreads, messageMarks, messagesIn, ours, settingsFor, threadRow } from "./db";
 import type { AppEnv, Env } from "./env";
@@ -415,6 +416,34 @@ app.delete("/api/sorter/lessons/:thread", async (c) => {
   return c.json(await sorterStatus(c.env, db(c)));
 });
 
+app.get("/api/cleanup", async (c) => c.json(await readCleanup(db(c))));
+
+app.post("/api/cleanup", async (c) => {
+  const body = await c.req.json<{ auto?: unknown }>().catch(() => ({}) as { auto?: unknown });
+  if (typeof body.auto === "boolean") {
+    await setCleanupAuto(db(c), body.auto);
+    if (body.auto) await sweep(db(c), providerFor(c.env, db(c)));
+  }
+  return c.json(await readCleanup(db(c)));
+});
+
+const DECISIONS: unknown[] = ["keep", "archive", "unsubscribed", null] satisfies (SenderDecision | null)[];
+
+// One sender at a time, since each can take a request to them and one to Gmail for each email in the inbox.
+app.post("/api/cleanup/senders", async (c) => {
+  const body = await c.req.json<{ email?: unknown; decision?: unknown }>().catch(() => ({}) as { email?: unknown; decision?: unknown });
+  if (typeof body.email !== "string" || !DECISIONS.includes(body.decision)) return c.json({ error: "Tern doesn't know what to do with that sender." }, 400);
+  const ctx = human(c);
+  const decision = body.decision as SenderDecision | null;
+  const { actionId, changed } = await mailbox.decideSender(ctx, body.email, decision);
+  const archived = changed && decision && decision !== "keep" ? await sweep(ctx.db, ctx.provider, { only: body.email }) : [];
+  const result: CleanupResult = {
+    actionIds: decision === "unsubscribed" || actionId === null ? [] : [actionId, ...archived],
+    cleanup: await readCleanup(ctx.db),
+  };
+  return c.json(result);
+});
+
 app.get("/api/replies", async (c) => c.json(await repliesStatus(c.env, db(c))));
 
 app.post("/api/replies", async (c) => {
@@ -519,12 +548,13 @@ async function lookAhead(d: Db, now = Date.now()) {
         .prepare(
           `SELECT EXISTS (SELECT 1 FROM drafts WHERE ${ours(d)} AND send_at IS NOT NULL
              AND ((status = 'pending' AND send_at <= ?1) OR (status = 'sent' AND sent_message_id IS NULL))) AS sends,
-           EXISTS (SELECT 1 FROM threads WHERE ${ours(d)} AND snoozed_until IS NOT NULL AND snoozed_until <= ?1) AS wakes`,
+           EXISTS (SELECT 1 FROM threads WHERE ${ours(d)} AND snoozed_until IS NOT NULL AND snoozed_until <= ?1) AS wakes,
+           ${cleans(d)} AS cleans`,
         )
         .bind(now),
-      read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes) }),
+      read: ([r]) => ({ sends: Boolean(r?.sends), wakes: Boolean(r?.wakes), cleans: Boolean(r?.cleans) }),
     },
-    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY),
+    settingsFor(d, SORTER_KEY, REPLIES_KEY, TRIAL_KEY, REPLY_TRIAL_KEY, WATCH_KEY, ATTACHMENTS_FILLED_KEY, PACKAGES_READ_KEY, CLEANUP_KEY, CLEANUP_NEXT_KEY),
   );
   return { ...due, settings };
 }
@@ -572,6 +602,10 @@ async function syncAndSort(env: Env, d: Db, gmail?: GmailClient, share?: Share) 
   });
   if (!ran) return { busy: true, woke: 0, sorted: 0 };
   const sorted = await sortNewMail(env, d, parseSorterSettings(settings[SORTER_KEY]), share?.sorts);
+  // After sorting, which says what matters.
+  if (ahead.cleans || parseCleanup(settings[CLEANUP_KEY]).auto) {
+    await sweep(d, providerFor(env, d)).catch((err) => console.error("cleaning up failed", err));
+  }
   if (parseRepliesSettings(settings[REPLIES_KEY]).ahead) {
     await settleReplies(d, providerFor(env, d)).catch((err) => console.error("settling replies failed", err));
   }
@@ -628,6 +662,9 @@ export default {
           if (watchEndsSoon(settings[WATCH_KEY])) await ensureWatch(env, d);
           if (settings[PACKAGES_READ_KEY] !== READ_ALL) await readOlderPackages(d);
           if (!isDemo(env) && !settings[ATTACHMENTS_FILLED_KEY]) await fillAttachments(d, new GmailClient(env, d), left);
+          else if (!isDemo(env) && cleanupDue(settings[CLEANUP_NEXT_KEY])) {
+            await countSenders(d, new GmailClient(env, d), Math.min(SENDERS_PER_RUN, Math.floor(left / CALLS_PER_SENDER)));
+          }
         });
       })().catch((err) => console.error("scheduled sync failed", err)),
     );

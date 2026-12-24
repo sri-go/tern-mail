@@ -91,7 +91,7 @@ export async function removeAccount(db: Db, fetchImpl: typeof fetch = (input, in
            (SELECT a.id FROM draft_attachments a JOIN drafts d ON d.id = a.draft_id WHERE ${ours(db, "d")})`,
       ),
       db.prepare(`DELETE FROM draft_attachments WHERE draft_id IN (SELECT id FROM drafts WHERE ${ours(db)})`),
-      ...["drafts", "actions", "lessons", "replies", "labels"].map((table) => db.prepare(`DELETE FROM ${table} WHERE ${ours(db)}`)),
+      ...["drafts", "actions", "lessons", "replies", "labels", "senders"].map((table) => db.prepare(`DELETE FROM ${table} WHERE ${ours(db)}`)),
       db.prepare(`DELETE FROM opens WHERE message_id IN (SELECT id FROM messages WHERE ${ours(db)})`),
     ]);
     for (;;) {
