@@ -71,74 +71,30 @@ jobs:
             rm shots/check.jpeg
           }
           xcrun simctl ui "$UDID" appearance light
-          shoot inbox ""
-          # With a split inbox: its splits share the bottom bar with the other sections.
           source .github/demo-token.sh
           splits() {
             curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
               -H 'content-type: application/json' -d "{\"splits\":$1}"
           }
-          splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
-          shoot splits ""
-          shoot split-open "-startPlace split:starred"
-          shoot split-mailbox "-startPlace starred"
-          shoot sent "-startPlace sent"
-          shoot sections "-startTab sections"
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages"
           shoot delivered "-startTab delivered"
-          splits '[]'
-          shoot review "-startTab review"
-          shoot settings "-startTab settings"
-          shoot cleanup "-startTab cleanup"
-          # Every sender it can leave, left.
-          shoot cleaned "-startTab cleaned"
-          shoot second-account "-secondAccount open"
-          shoot second-settings "-secondAccount open -startTab settings"
-          shoot select "-startTab select"
-          shoot search "-startTab search"
-          shoot compose "-startTab compose"
-          shoot new-message "-startTab new"
-          shoot calendar "-startTab calendar"
-          shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
-          shoot calendars "-startTab calendars -appleCalendar YES"
-          shoot new-event "-startTab newevent"
-          shoot added-event "-startTab addedevent"
-          shoot invite "-startTab invite"
-          shoot pictures "-startTab pictures"
-          shoot write "-startTab write"
-          # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
-          source .github/demo-token.sh
-          setting() {
-            curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d "$2" | head -c 300; echo
+          # TEMPORARY
+          film() {
+            xcrun simctl terminate "$UDID" dev.tern.mail.ios || true
+            xcrun simctl spawn "$UDID" defaults delete dev.tern.mail.ios stampedParcels || true
+            xcrun simctl io "$UDID" recordVideo --codec h264 --force "shots/$1.mov" & R=$!
+            sleep 3
+            xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES $2
+            sleep 14; kill -INT $R; wait $R || true
+            avconvert -s shots/$1.mov -o shots/$1.m4v -p Preset640x480 --replace >/dev/null || cp shots/$1.mov shots/$1.m4v
+            echo "SHOT-BEGIN $1.m4v"; base64 -i shots/$1.m4v | tr -d '\n'; echo; echo "SHOT-END"
           }
-          setting sorter '{"enabled":true}'
-          setting replies '{"ahead":true}'
-          shoot draft "-startTab draft"
-          shoot today "-startTab today -clock 9:05"
-          shoot today-reply "-startTab todayreply -clock 9:05"
-          shoot today-type "-startTab todaytype -clock 9:05"
-          shoot today-undo "-startTab todayundo -clock 9:05"
-          shoot today-sent "-startTab todaysent -clock 9:05"
-          setting undo-send '{"seconds":10}'
+          film film-delivered "-startTab delivered"
+          film film-packages "-startTab packages"
           xcrun simctl ui "$UDID" appearance dark
-          shoot today-dark "-startTab today -clock 13:00"
-          xcrun simctl ui "$UDID" appearance light
-          xcrun simctl ui "$UDID" appearance dark
-          shoot inbox-dark ""
-          # The same without a connection: load the mail, stop the server, and work.
-          xcrun simctl ui "$UDID" appearance light
-          source .github/demo-token.sh
-          shoot before-offline "-openAccount 1 -debugToken $TOKEN"
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline "-openAccount 1 -debugToken $TOKEN -startTab offline"
-          shoot offline-review "-openAccount 1 -debugToken $TOKEN -startTab review"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          # The app is still open and has to notice by itself; the Mac build covers one that was closed.
-          sleep 16
-          node .github/check-offline.mjs "$TOKEN"
-          shoot back-online "-openAccount 1 -debugToken $TOKEN"
+          shoot packages-dark "-startTab packages"
+          shoot delivered-dark "-startTab delivered"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
