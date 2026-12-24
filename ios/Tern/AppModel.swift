@@ -190,10 +190,10 @@ final class AppModel {
     var pendingCount: Int { agentDrafts.count }
     var nothingToReview: Bool { waitingEmails.isEmpty && drafts.isEmpty && scheduled.isEmpty && agentActions.isEmpty }
 
-    /// Whether to offer Review at all. Not for a message that's only held for Undo, nor for the drafts
-    /// in `open`, which you've just started and are still writing: it would come and go with every email you send.
-    func offersReview(open: [Int?] = []) -> Bool {
-        !waitingEmails.isEmpty || !agentActions.isEmpty || drafts.contains { !open.contains($0.id) } || scheduled.contains { !$0.heldForUndo }
+    /// Whether the iPhone offers Review at all; the Mac always does. Not for a message that's only held
+    /// for Undo: it would come and go with every email you send.
+    var offersReview: Bool {
+        !waitingEmails.isEmpty || !agentActions.isEmpty || !drafts.isEmpty || scheduled.contains { !$0.heldForUndo }
     }
 
     /// The name of the list on screen: the chosen tab inside the inbox, else the mailbox.
