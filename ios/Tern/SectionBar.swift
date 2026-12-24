@@ -66,7 +66,7 @@ struct SectionBar: View {
     }
 
     /// While you're on it Review stays, even if you've just cleared it.
-    private var wantsReview: Bool { chosen == Self.review || model.offersReview() || showsReview && out }
+    private var wantsReview: Bool { chosen == Self.review || model.offersReview || showsReview && out }
 
     var body: some View {
         let items = items

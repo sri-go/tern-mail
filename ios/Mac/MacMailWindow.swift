@@ -325,30 +325,21 @@ struct MacSidebar: View {
 
     var body: some View {
         List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
+            // Always all five, also when there's nothing in one, so the sidebar is the same in every view.
             Label("Today", systemImage: "sun.max")
                 .badge(ui.todayStops(model).count)
                 .tag(AppModel.todayPlace)
-            // Only with something in it, or while you're there. ⌘1 and ⌘K always go to it.
-            if ui.sidebar == "review" || model.offersReview(open: [ui.compose?.draftId, ui.inlineReply?.draftId]) {
-                Label("Review", systemImage: "text.bubble")
-                    .badge(model.pendingCount)
-                    .tag("review")
-            }
             Label("Calendar", systemImage: "calendar")
                 .tag("calendar")
-            // Only while there are any, or while you're there. ⌘K always goes to it.
-            if ui.sidebar == AppModel.packagesPlace || !model.packages.isEmpty {
-                Label("Packages", systemImage: "shippingbox")
-                    .badge(model.comingPackages.count)
-                    .tag(AppModel.packagesPlace)
-            }
-
-            // As with Packages.
-            if let count = model.cleanupCount, count > 0 {
-                Label("Clean Up", systemImage: "archivebox")
-                    .badge(count)
-                    .tag(AppModel.cleanupPlace)
-            }
+            Label("Packages", systemImage: "shippingbox")
+                .badge(model.comingPackages.count)
+                .tag(AppModel.packagesPlace)
+            Label("Clean Up", systemImage: "archivebox")
+                .badge(model.cleanupCount ?? 0)
+                .tag(AppModel.cleanupPlace)
+            Label("Review", systemImage: "text.bubble")
+                .badge(model.pendingCount)
+                .tag("review")
 
             Section("Mail") {
                 ForEach(MacUI.mailboxes, id: \.id) { box in
