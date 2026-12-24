@@ -197,6 +197,16 @@ struct CleanupView: View {
         #endif
         .task {
             await load()
+            #if DEBUG
+            if debugStartScreen() == "cleaned", let cleanup = model.cleanup {
+                // Unsubscribe from All, and one that's taken back.
+                await leave(cleanup.suggestions.filter(\.neverOpened))
+                if let rarely = cleanup.suggestions.first(where: { !$0.neverOpened }) {
+                    await decide(rarely, .archive)
+                    await model.undecide(rarely)
+                }
+            }
+            #endif
             // The first look takes the server a few rounds.
             while !Task.isCancelled, model.cleanup?.looking == true {
                 try? await Task.sleep(for: .seconds(15))

@@ -181,7 +181,7 @@ struct MailView: View {
             case "packages": aside = AppModel.packagesPlace
             case "settings": showSettings = true
             case "search": searching = true
-            case "cleanup": showCleanup = true
+            case "cleanup", "cleaned": showCleanup = true
             case "compose": debugCompose(model) { compose = $0 }
             case "new": compose = DraftWriter(ComposeContext(), model: model)
             case "calendar", "calendars", "newevent", "addedevent": showCalendar = true
