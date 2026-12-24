@@ -24,6 +24,10 @@ jobs:
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
+      - name: Check that searching offline finds what the server's search does
+        run: |
+          swiftc -parse-as-library ios/Tern/MailQuery.swift .github/check-search.swift -o check-search
+          TZ=UTC ./check-search
       - name: Build the app (Debug, for screenshots)
         run: |
           set -o pipefail

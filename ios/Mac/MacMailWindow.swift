@@ -39,7 +39,9 @@ struct MacMailWindow: View {
             MacDetail()
         }
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
+        .searchSuggestions { MacSearchSuggestions() }
         .searchFocused($searchFocused)
+        .task(id: searchFocused) { if searchFocused { await model.loadSearchHelp() } }
         .onChange(of: ui.searchFocus) { searchFocused = true }
         .onSubmit(of: .search) { ui.runSearch(model: model) }
         .onChange(of: ui.query) {
@@ -87,6 +89,42 @@ struct MacMailWindow: View {
             if ui.paletteOpen { MacCommandPalette() }
         }
         .onChange(of: model.labels, initial: true) { ui.labels = model.labels }
+    }
+}
+
+/// Under the search field: your last searches and the common filters, or what the word you're typing
+/// could be the start of. The arrows and Return choose one.
+private struct MacSearchSuggestions: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        let recent = SearchSuggestion.recent(model.recentSearches, for: ui.query, limit: ui.query.isEmpty ? 5 : 3)
+        let filters = ui.query.isEmpty || ui.query.last == " "
+            ? SearchSuggestion.filters(for: ui.query)
+            : SearchSuggestion.matches(ui.query, people: model.contacts, labels: model.labels, limit: 6)
+        if !recent.isEmpty {
+            Section("Recent") {
+                rows(recent)
+                if ui.query.isEmpty {
+                    Button("Clear Recent Searches") { model.forget() }
+                }
+            }
+        }
+        if !filters.isEmpty {
+            Section("Search by") { rows(filters) }
+        }
+    }
+
+    private func rows(_ suggestions: [SearchSuggestion]) -> some View {
+        ForEach(suggestions) { suggestion in
+            Label {
+                Text(suggestion.title) + Text(suggestion.detail.isEmpty ? "" : "  \(suggestion.detail)").foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: suggestion.icon)
+            }
+            .searchCompletion(suggestion.text)
+        }
     }
 }
 

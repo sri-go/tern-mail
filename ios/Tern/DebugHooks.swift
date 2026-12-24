@@ -21,6 +21,15 @@ func debugStartPlace() -> String? {
     #endif
 }
 
+/// `-searchText` is already typed when search opens.
+func debugSearchText() -> String {
+    #if DEBUG
+    return UserDefaults.standard.string(forKey: "searchText") ?? ""
+    #else
+    return ""
+    #endif
+}
+
 /// `-debugToken` starts signed in, so a relaunch without a connection needs no saved sign-in.
 func debugToken() -> String? {
     #if DEBUG

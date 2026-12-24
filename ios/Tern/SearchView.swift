@@ -1,102 +1,178 @@
 import SwiftUI
 
-/// Search, over the list it was pulled down from: a field with the keyboard up, and what it finds.
+/// Search, over the list it was pulled down from: a field with the keyboard up, filters to tap under it,
+/// your last searches, and what it finds.
 struct SearchScreen: View {
+    @Environment(AppModel.self) private var model
     let close: () -> Void
-    @State private var query = ""
+    @State private var query = debugSearchText()
     @State private var path: [ThreadSummary] = []
     @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
-            SearchResults(query: query)
-                .scrollDismissesKeyboard(.immediately)
-                .safeAreaBar(edge: .top) { bar }
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: ThreadSummary.self) { ThreadDetailView(thread: $0) }
-                .task {
-                    // Back from an email, what was found matters more than the keyboard.
-                    guard query.isEmpty else { return }
-                    // iOS can turn the field down while the screen is still coming in, so ask until it takes.
-                    for _ in 0..<20 where !typing {
-                        typing = true
-                        try? await Task.sleep(for: .milliseconds(50))
-                    }
+            SearchResults(query: MailQuery.ready(query), typed: query) { again in
+                query = again
+                typing = false
+                model.remember(search: again)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .safeAreaBar(edge: .top) { bar }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: ThreadSummary.self) { ThreadDetailView(thread: $0) }
+            .task {
+                // Back from an email, what was found matters more than the keyboard.
+                guard query.isEmpty else { return }
+                // iOS can turn the field down while the screen is still coming in, so ask until it takes.
+                for _ in 0..<20 where !typing {
+                    typing = true
+                    try? await Task.sleep(for: .milliseconds(50))
                 }
+            }
+        }
+        .task { await model.loadSearchHelp() }
+        // Results show while you type, so a search counts once you've used one of them.
+        .onChange(of: path) { before, now in
+            if now.count > before.count { model.remember(search: query) }
         }
     }
 
     private var bar: some View {
-        HStack(spacing: 8) {
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                TextField("Search mail", text: $query)
-                    .focused($typing)
-                    // Or iOS brings the keyboard back with the results, over what was found.
-                    .disabled(!path.isEmpty)
-                    .submitLabel(.search)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityAddTraits(.isSearchField)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                        typing = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 32, height: 44)
-                            .contentShape(.rect)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                    TextField("Search mail", text: $query)
+                        .focused($typing)
+                        // Or iOS brings the keyboard back with the results, over what was found.
+                        .disabled(!path.isEmpty)
+                        .submitLabel(.search)
+                        .onSubmit { model.remember(search: query) }
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityAddTraits(.isSearchField)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            typing = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 32, height: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear")
                 }
+                .padding(.leading, 14)
+                .padding(.trailing, 6)
+                .frame(minHeight: 44)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .frame(width: 44, height: 44)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Close")
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .frame(minHeight: 44)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
+            .padding(.horizontal, 16)
+            SearchChips(query: query) { suggestion in
+                query = suggestion.text
+                typing = true
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel("Close")
         }
-        .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
 }
 
-/// What the search field finds.
-private struct SearchResults: View {
+/// What could come next in the search, in one row to slide along: whatever the word being typed is the
+/// start of, then the common filters.
+private struct SearchChips: View {
     @Environment(AppModel.self) private var model
     let query: String
+    let choose: (SearchSuggestion) -> Void
+
+    var body: some View {
+        let suggestions = suggestions
+        ScrollViewReader { scroller in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(suggestions) { suggestion in
+                        Button { choose(suggestion) } label: {
+                            Label(suggestion.title, systemImage: suggestion.icon)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 36)
+                                .background(.fill.tertiary, in: .capsule)
+                                // Taller than it looks, for the finger.
+                                .padding(.vertical, 4)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityHint(suggestion.ready ? "Adds it to the search" : "Then type what to look for")
+                    }
+                }
+            }
+            .contentMargins(.horizontal, 16)
+            .scrollIndicators(.hidden)
+            // Kept when there's nothing to offer, so what's below stays put.
+            .frame(minHeight: 44)
+            // The best ones are at the start.
+            .onChange(of: suggestions.first?.id) { _, first in
+                if let first { scroller.scrollTo(first, anchor: .leading) }
+            }
+        }
+    }
+
+    private var suggestions: [SearchSuggestion] {
+        let matches = SearchSuggestion.matches(query, people: model.contacts, labels: model.labels, limit: 6)
+            + SearchSuggestion.recent(model.recentSearches, for: query, limit: query.isEmpty ? 0 : 2)
+        var seen: Set<String> = []
+        return (matches + SearchSuggestion.filters(for: query)).filter { seen.insert($0.id).inserted }
+    }
+}
+
+/// What the search field finds, or your last searches before you type.
+private struct SearchResults: View {
+    @Environment(AppModel.self) private var model
+    /// What can be searched for, without a filter that's still being typed.
+    let query: String
+    let typed: String
+    let again: (String) -> Void
     @State private var results: [ThreadSummary] = []
     @State private var searched = false
     @State private var problem: String?
 
     var body: some View {
-        List(results) { thread in
-            NavigationLink(value: thread) {
-                ThreadRow(thread: thread)
+        List {
+            if query.isEmpty {
+                if typed.isEmpty, !model.recentSearches.isEmpty { recent }
+            } else {
+                ForEach(results) { thread in
+                    NavigationLink(value: thread) {
+                        ThreadRow(thread: thread)
+                    }
+                }
             }
         }
         .listStyle(.plain)
         .overlay {
-            if let problem, results.isEmpty {
+            if query.isEmpty {
+                if typed.isEmpty, model.recentSearches.isEmpty {
+                    ContentUnavailableView("Search your mail", systemImage: "magnifyingglass", description: Text("Find a sender, a subject or words in a message."))
+                }
+            } else if let problem, results.isEmpty {
                 ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(problem))
             } else if searched && results.isEmpty {
                 ContentUnavailableView.search(text: query)
-            } else if !searched {
-                ContentUnavailableView("Search your mail", systemImage: "magnifyingglass", description: Text("Find a sender, a subject or words in a message."))
             }
         }
         .task(id: query) {
-            let q = query.trimmingCharacters(in: .whitespaces)
-            guard !q.isEmpty else {
+            guard !query.isEmpty else {
                 results = []
                 searched = false
                 problem = nil
@@ -104,14 +180,14 @@ private struct SearchResults: View {
             }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            if let quick = await model.quickSearch(q), !Task.isCancelled, !quick.isEmpty {
+            if let quick = await model.quickSearch(query), !Task.isCancelled, !quick.isEmpty {
                 results = quick
                 searched = true
             }
             // Gmail is asked once the typing stops: each such search can copy mail in.
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
-            let full = await model.search(q)
+            let full = await model.search(query)
             guard !Task.isCancelled else { return }
             switch full {
             case .success(let found):
@@ -122,6 +198,38 @@ private struct SearchResults: View {
                 problem = error.message
             }
             searched = true
+        }
+    }
+
+    private var recent: some View {
+        Section {
+            ForEach(model.recentSearches.prefix(10), id: \.self) { search in
+                Button { again(search) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock")
+                            .foregroundStyle(.secondary)
+                        Text(search)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 28)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .swipeActions {
+                    Button("Remove", role: .destructive) { model.forget(search: search) }
+                }
+            }
+        } header: {
+            HStack {
+                Text("Recent")
+                Spacer()
+                Button("Clear") { model.forget() }
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                    .accessibilityLabel("Clear recent searches")
+            }
         }
     }
 }

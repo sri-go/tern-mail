@@ -5,6 +5,7 @@ import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { htmlToText } from "./mime";
 import type { MailProvider } from "./provider";
+import { parseQuery } from "./query";
 
 /**
  * Tern's MCP server: a stateless Streamable HTTP endpoint that answers each JSON-RPC
@@ -74,16 +75,19 @@ export const TOOLS: ToolDef[] = [
       type: "object",
       properties: {
         mailbox: { type: "string", enum: ["inbox", "starred", "snoozed", "sent", "all"], default: "inbox" },
-        query: { type: "string", description: "Words that must all appear." },
+        query: { type: "string", description: "Words that must all appear, and Gmail's filters: from:, to:, subject:, filename:, label:, has:attachment, is:unread, before:2026/12/01, newer_than:7d. A minus in front leaves mail out." },
         unread_only: { type: "boolean", default: false },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (args, { db }) => {
+      const query = typeof args.query === "string" ? args.query : undefined;
+      const { unsupported } = parseQuery(query ?? "");
+      if (unsupported.length) throw new MailboxError(`Tern can't search by ${unsupported.join(", ")}`);
       const threads = await listThreads(db, {
         mailbox: (args.mailbox as Mailbox) ?? "inbox",
-        query: typeof args.query === "string" ? args.query : undefined,
+        query,
         unreadOnly: bool(args, "unread_only", false),
         limit: typeof args.limit === "number" ? Math.min(args.limit, 100) : 25,
       });

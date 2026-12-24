@@ -1,5 +1,6 @@
 import type { ActionRecord, Attachment, BaseMailbox, Draft, DraftAttachment, Label, Mailbox, Message, Section, Split, ThreadSummary } from "../shared/types";
 import { parseAddressList, type ParsedMessage } from "./mime";
+import { queryWhere } from "./query";
 import { cleanMarks } from "./richtext";
 import { CATEGORY_LABEL } from "./categories";
 import { getSplits, splitWhere } from "./splits";
@@ -190,14 +191,9 @@ export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<Threa
     binds.push(opts.since);
   }
   if (opts.query?.trim()) {
-    // Each word must appear in the subject, sender, snippet or a message body.
-    for (const word of opts.query.trim().split(/\s+/).slice(0, 8)) {
-      const like = `%${word.replace(/[%_]/g, "")}%`;
-      where.push(
-        "(subject LIKE ? OR from_name LIKE ? OR from_email LIKE ? OR snippet LIKE ? OR id IN (SELECT thread_id FROM messages WHERE body_text LIKE ? OR to_addrs LIKE ?))",
-      );
-      binds.push(like, like, like, like, like, like);
-    }
+    const found = queryWhere(opts.query);
+    where.push(found.sql);
+    binds.push(...found.binds);
   }
   const order = opts.mailbox === "snoozed" ? "snoozed_until ASC" : "last_message_at DESC";
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 1000);

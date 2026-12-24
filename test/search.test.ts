@@ -28,7 +28,7 @@ describe("searchMail", () => {
     const client = new GmailClient(env, db, fakeGmail(state).impl);
     await refreshThread(client, db, "recent");
 
-    // Gmail operators mean nothing to Tern's own search, so only Gmail finds these.
+    // Tern's copy has no such sender, so only Gmail finds these.
     const found = await searchMail(env, db, "from:airline", 50, client);
     expect(found.map((t) => t.id)).toEqual(["recent", "old"]);
     expect((await getThreadRow(db, "old"))!.subject).toBe("Flight receipt from 2019");
@@ -54,6 +54,11 @@ describe("searchMail", () => {
     await refreshThread(client, db, "a");
     state.searchFails = true;
     expect((await searchMail(env, db, "dinner", 50, client)).map((t) => t.id)).toEqual(["a"]);
+  });
+
+  it("says so when Gmail fails and only Gmail could have answered", async () => {
+    const client = new GmailClient(env, db, fakeGmail({ threads: {}, search: {}, searchFails: true }).impl);
+    await expect(searchMail(env, db, "larger:10M", 50, client)).rejects.toThrow(/only Gmail can search by larger:/);
   });
 
   it("searches only locally without a Gmail account", async () => {
