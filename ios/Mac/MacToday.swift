@@ -115,14 +115,9 @@ struct MacTodayList: View {
     private func day(_ page: TodayPage, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(page.stops.enumerated()), id: \.element.id) { i, stop in
-                self.stop(stop, page: page, now: now, last: i == page.stops.count - 1 && page.packages.isEmpty, first: i == 0)
+                self.stop(stop, page: page, now: now, last: i == page.stops.count - 1, first: i == 0)
                     .id(stop.id)
                     .transition(.opacity)
-            }
-            ForEach(page.packages) { package in
-                RouteStop(mark: .stop, last: package.id == page.packages.last?.id, top: 10, bottom: 12) {
-                    TodayPackageRow(package: package) { ui.choose(AppModel.packagesPlace, model: model) }
-                }
             }
             TodayFoot(page: page, settled: settled, openCalendar: { ui.showInCalendar($0, model: model) },
                       openSettings: { openWindow(id: "settings") }, openInbox: { ui.choose("inbox", model: model) })
@@ -163,6 +158,12 @@ struct MacTodayList: View {
                 Button("\(count.formatted()) more need a reply") { ui.showNeedsReply(model: model) }
                     .buttonStyle(PressStyle())
                     .foregroundStyle(Color.accentColor)
+            }
+        case .package(let id):
+            if let package = page.packages[id] {
+                RouteStop(mark: .stop, last: last, top: 10, bottom: 12) {
+                    TodayPackageRow(package: package) { ui.choose(AppModel.packagesPlace, model: model) }
+                }
             }
         }
     }

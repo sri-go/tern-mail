@@ -39,6 +39,16 @@ struct CheckToday {
               DayRoute(events: [], mail: many, keeping: "9", now: at(9)).stops.suffix(2).map(\.id), ["mail 9", "more"])
         check("Nothing at all", DayRoute(events: [], mail: [], now: at(9)).stops, [.free(from: at(9), until: nil)])
 
+        check("A package comes before what starts after it, and a late one or one without a time comes last",
+              DayRoute(events: [review, call], mail: ["a"],
+                       packages: [.init(id: "any", by: nil), .init(id: "late", by: at(9)), .init(id: "evening", by: at(18)), .init(id: "noon", by: at(12))], now: at(10, 35)).stops,
+              [.free(from: at(10, 35), until: at(11)), .mail("a"), .event("call", now: false), .package("noon"), .event("review", now: false),
+               .package("evening"), .package("any"), .package("late")])
+        check("The end of its hours", DayRoute.end(of: "2:15 PM – 6:15 PM", now: at(9)), at(18, 15))
+        check("Only an end", DayRoute.end(of: "9 PM", now: at(9)), at(21))
+        check("Noon", DayRoute.end(of: "12 PM", now: at(9)), at(12))
+        check("Not a time", DayRoute.end(of: "evening", now: at(9)), nil)
+
         check("Minutes", DayRoute.length(from: at(10, 35), to: at(11)), "25 min")
         check("Hours", DayRoute.length(from: at(9), to: at(11)), "2 hr")
         check("Both", DayRoute.length(from: at(11, 30), to: at(14)), "2 hr 30 min")

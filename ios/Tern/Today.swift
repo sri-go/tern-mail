@@ -110,7 +110,8 @@ struct TodayPage {
     let allDay: [CalendarEvent]
     /// The next event that isn't over, if it's near enough to join.
     let joinable: String?
-    let packages: [Package]
+    /// The ones that come today.
+    let packages: [String: Package]
     /// Tomorrow's, once today has no more.
     let tomorrow: [CalendarEvent]
     /// The day's events are here, so the gaps between them are free time.
@@ -129,9 +130,12 @@ struct TodayPage {
         mail = Dictionary(waiting.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         allDay = onDay.filter(\.isBanner)
         knowsDay = model.calendar.knowsToday
-        stops = DayRoute(events: events.values.map { .init(id: $0.id, start: $0.from, end: $0.to) }, mail: waiting.map(\.id), keeping: kept?.id, now: now).stops
+        let coming = model.comingPackages.filter { $0.status == .out || $0.day(now: now) == "Today" }
+        packages = Dictionary(coming.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        stops = DayRoute(events: events.values.map { .init(id: $0.id, start: $0.from, end: $0.to) }, mail: waiting.map(\.id),
+                         packages: coming.map { package in .init(id: package.id, by: package.hours.flatMap { DayRoute.end(of: $0, now: now) }) },
+                         keeping: kept?.id, now: now).stops
         joinable = timed.min { $0.from < $1.from }.flatMap { $0.from.timeIntervalSince(now) <= 3600 ? $0.id : nil }
-        packages = model.comingPackages.filter { $0.status == .out || $0.day(now: now) == "Today" }
         tomorrow = timed.isEmpty ? model.calendar.events(on: next).filter { !$0.declined && !$0.isBanner && $0.from >= next } : []
     }
 }

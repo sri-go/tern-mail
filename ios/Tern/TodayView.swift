@@ -113,14 +113,9 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(page.stops.enumerated()), id: \.element.id) { i, stop in
                 let after = i + 1 < page.stops.count ? page.stops[i + 1] : nil
-                self.stop(stop, before: after, page: page, now: now, last: i == page.stops.count - 1 && page.packages.isEmpty, first: i == 0, scroller: scroller)
+                self.stop(stop, before: after, page: page, now: now, last: i == page.stops.count - 1, first: i == 0, scroller: scroller)
                     .id(stop.id)
                     .transition(.opacity)
-            }
-            ForEach(page.packages) { package in
-                RouteStop(mark: .stop, last: package.id == page.packages.last?.id, top: 12, bottom: 14) {
-                    TodayPackageRow(package: package) { openPlace(AppModel.packagesPlace) }
-                }
             }
             TodayFoot(page: page, settled: settled, openCalendar: { if let tomorrow = $0 { event = tomorrow } else { openCalendar() } },
                       openSettings: openSettings, openInbox: { openPlace("inbox") })
@@ -166,6 +161,12 @@ struct TodayView: View {
                     .font(.callout)
                     .buttonStyle(PressStyle())
                     .foregroundStyle(Color.accentColor)
+            }
+        case .package(let id):
+            if let package = page.packages[id] {
+                RouteStop(mark: .stop, last: last, top: 12, bottom: 14) {
+                    TodayPackageRow(package: package) { openPlace(AppModel.packagesPlace) }
+                }
             }
         }
     }
