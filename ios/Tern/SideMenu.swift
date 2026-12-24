@@ -119,6 +119,9 @@ private struct SideMenuPanel: View {
                     if chosen == AppModel.packagesPlace || !model.packages.isEmpty {
                         row("Packages", icon: "shippingbox", count: model.comingPackages.count, on: chosen == AppModel.packagesPlace) { open(AppModel.packagesPlace) }
                     }
+                    if chosen == AppModel.travelPlace || !model.bookings.isEmpty {
+                        row("Travel", icon: "airplane.departure", count: model.comingBookings.count, on: chosen == AppModel.travelPlace) { open(AppModel.travelPlace) }
+                    }
                     if let count = model.cleanupCount, count > 0 {
                         row("Clean Up", icon: "archivebox", count: count) { show(.cleanup) }
                     }

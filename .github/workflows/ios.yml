@@ -88,6 +88,13 @@ jobs:
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages"
           shoot delivered "-startTab delivered"
+          # The next flight, the same one once it has landed, the hotel and the cab.
+          shoot travel "-startTab travel"
+          shoot travel-flown "-startTab flown"
+          shoot travel-hotel "-startTab hotel"
+          shoot travel-cab "-startTab cab"
+          splits '[{"id":"travel","name":"Travel","labels":["IMPORTANT"]}]'
+          shoot travel-mail "-startPlace split:travel"
           splits '[]'
           shoot review "-startTab review"
           # Dark by its own setting, while the iPhone is light.

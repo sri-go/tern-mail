@@ -3,7 +3,7 @@ import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|packages|delivered|cleanup|cleaned|sender-mail|sender-email|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|menu|offline|today|todayreply|todaytype|todaysent|todayundo` to open on another tab.
+/// and `-startTab review|packages|delivered|travel|flown|landed|hotel|cab|cleanup|cleaned|sender-mail|sender-email|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|menu|offline|today|todayreply|todaytype|todaysent|todayundo` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")
@@ -16,6 +16,31 @@ func debugStartScreen() -> String? {
 func debugStartPlace() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startPlace")
+    #else
+    return nil
+    #endif
+}
+
+/// What `-startTab` calls Travel: on the next booking, or with the clock moved past the first flight's landing (`flown`
+/// stays on it, `landed` opens on what comes next), or on the hotel or the cab.
+let debugTravelScreens = ["travel", "flown", "landed", "hotel", "cab"]
+
+func debugTravelClock(_ now: Date, _ bookings: [Booking]) -> Date {
+    #if DEBUG
+    guard ["flown", "landed"].contains(debugStartScreen()), let first = bookings.first else { return now }
+    return max(now, first.ends.serverDate.addingTimeInterval(60))
+    #else
+    return now
+    #endif
+}
+
+/// The booking such a screen asks for, once they've loaded.
+func debugBooking(_ model: AppModel) async -> String? {
+    #if DEBUG
+    let screen = debugStartScreen()
+    guard let screen, ["flown", "hotel", "cab"].contains(screen) else { return nil }
+    while model.bookings.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+    return model.bookings.first { screen == "flown" || $0.kind == (screen == "hotel" ? .stay : .ride) }?.id
     #else
     return nil
     #endif

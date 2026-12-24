@@ -6,7 +6,7 @@ import SwiftUI
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
-    /// The page that isn't a list of mail, when one is open: Today, Review or Packages.
+    /// The page that isn't a list of mail, when one is open: Today, Review, Packages or Travel.
     @State private var aside: String?
     /// An answer is being typed on Today.
     @State private var typing = false
@@ -27,13 +27,14 @@ struct MailView: View {
 
     init(today: Bool) { _aside = State(initialValue: today ? AppModel.todayPlace : nil) }
 
-    /// The page on screen: a place in the mail, Today, Review or Packages.
+    /// The page on screen: a place in the mail, Today, Review, Packages or Travel.
     private var page: String { aside ?? model.place }
     private var title: String {
         switch aside {
         case nil: model.mailboxTitle
         case AppModel.todayPlace: "Today"
         case SectionBar.review: "Review"
+        case AppModel.travelPlace: "Travel"
         default: "Packages"
         }
     }
@@ -54,10 +55,13 @@ struct MailView: View {
                                   openSettings: { showSettings = true }, openReply: { compose = $0 })
                     } else if aside == SectionBar.review {
                         ReviewView()
+                    } else if aside == AppModel.travelPlace {
+                        TravelView { path = [$0] }
                     } else if aside != nil {
                         PackagesView { path = [$0] }
                     } else {
-                        ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking, cleanUp: page == "inbox" ? { showCleanup = true } : nil)
+                        ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking, cleanUp: page == "inbox" ? { showCleanup = true } : nil,
+                                   showTrips: model.isTravelMail(page) ? { open(AppModel.travelPlace, fading: true) } : nil)
                     }
                 }
                 .pullToSearch(pull, enabled: !picking.on && !searching) {
@@ -203,6 +207,7 @@ struct MailView: View {
             switch debugStartScreen() {
             case "review": aside = SectionBar.review
             case "packages", "delivered": aside = AppModel.packagesPlace
+            case let screen? where debugTravelScreens.contains(screen): aside = AppModel.travelPlace
             case "settings": showSettings = true
             case "search": searching = true
             case "menu":
@@ -233,7 +238,7 @@ struct MailView: View {
         guard id != page else { return }
         turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review], fading: fading)
         typing = false
-        aside = [AppModel.todayPlace, SectionBar.review, AppModel.packagesPlace].contains(id) ? id : nil
+        aside = [AppModel.todayPlace, SectionBar.review, AppModel.packagesPlace, AppModel.travelPlace].contains(id) ? id : nil
         // At once, so the page and its mail change together.
         if aside == nil { Task.immediate { await model.open(place: id, skimming: skimming) } }
     }
@@ -248,6 +253,8 @@ struct ThreadList: View {
     let picking: Picking
     /// Opens Clean Up, on the list that offers it.
     var cleanUp: (() -> Void)?
+    /// Opens Travel, on the list of mail about it.
+    var showTrips: (() -> Void)?
     @State private var snoozing: ThreadSummary?
 
     var body: some View {
@@ -256,6 +263,11 @@ struct ThreadList: View {
                 .selectionDisabled()
             if let cleanUp, !picking.on, model.offersCleanup {
                 CleanupHint(open: cleanUp)
+                    .listRowInsets(EdgeInsets())
+                    .selectionDisabled()
+            }
+            if let showTrips, !picking.on, !model.comingBookings.isEmpty {
+                TravelHint(open: showTrips)
                     .listRowInsets(EdgeInsets())
                     .selectionDisabled()
             }

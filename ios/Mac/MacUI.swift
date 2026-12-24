@@ -22,13 +22,13 @@ final class MacUI {
         all = all.filter { $0.key == Accounts.first }
     }
 
-    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : "inbox")
-    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar or Packages.
-    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace].contains(sidebar) }
+    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : debugTravelScreens.contains(debugStartScreen() ?? "") ? AppModel.travelPlace : "inbox")
+    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar, Packages or Travel.
+    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace, AppModel.travelPlace].contains(sidebar) }
     /// Whether the keys act on the email that's open: in a list of mail, or beside Today.
     var takesMailKeys: Bool { showsMail || sidebar == AppModel.todayPlace }
-    /// The package chosen in the list. See MacPackages.swift.
-    var selectedPackage: String?
+    /// The package or booking chosen. See MacPackages.swift.
+    var selectedItem: String?
     var selectedThread: String? {
         didSet {
             if inlineReply?.threadId != selectedThread { closeReply() }
@@ -144,6 +144,7 @@ final class MacUI {
         if sidebar == "calendar" { return "Calendar" }
         if sidebar == AppModel.todayPlace { return "Today" }
         if sidebar == AppModel.packagesPlace { return "Packages" }
+        if sidebar == AppModel.travelPlace { return "Travel" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
         return userLabels.first { "label:\($0.id)" == sidebar }?.name ?? "Mail"
@@ -155,8 +156,9 @@ final class MacUI {
     }
 
     func summary(_ id: String, model: AppModel) -> ThreadSummary? {
-        if sidebar == AppModel.packagesPlace {
-            return model.packages.lazy.flatMap { [$0.thread] + ($0.updates ?? []).compactMap(\.thread) }.first { $0.id == id }
+        if let items = followed(model) {
+            for item in items { if let thread = item.emails.first(where: { $0.id == id }) { return thread } }
+            return nil
         }
         // Also one just answered, while it's still open.
         if sidebar == AppModel.todayPlace { return model.needsReply.first { $0.id == id } }
@@ -181,7 +183,7 @@ final class MacUI {
         Task.immediate {
             if id == "review" {
                 await model.refreshAll(quietly: true)
-            } else if id == AppModel.packagesPlace || id == AppModel.todayPlace {
+            } else if [AppModel.packagesPlace, AppModel.travelPlace, AppModel.todayPlace].contains(id) {
                 // The tabs above the list are the inbox's.
                 await model.select(mailbox: "inbox")
             } else if showsMail {
@@ -189,7 +191,8 @@ final class MacUI {
             }
         }
         if showsMail { selectedThread = model.threads.first?.id }
-        if id == AppModel.packagesPlace { selectedThread = model.packages.first?.thread.id }
+        if id == AppModel.packagesPlace, let first = model.packages.first { show(first) }
+        if id == AppModel.travelPlace, let next = model.nextBooking() { show(next) }
     }
 
     /// Starts an event in the calendar, from wherever you are.
@@ -241,7 +244,7 @@ final class MacUI {
     func act(_ action: ThreadAction, on t: ThreadSummary, model: AppModel) {
         let list = visible(model)
         // Today moves on by itself once the email has left the day.
-        if searchResults != nil || sidebar == AppModel.packagesPlace || sidebar == AppModel.todayPlace {
+        if searchResults != nil || followed(model) != nil || sidebar == AppModel.todayPlace {
             picked = []
         } else if !model.stays(AppModel.predicted(t, action), after: action, in: model.listMailbox) {
             picked.remove(t.id)
@@ -409,7 +412,7 @@ final class MacUI {
             return
         }
         leaveWriting()
-        if sidebar == AppModel.packagesPlace { return stepPackage(delta, model: model) }
+        if let items = followed(model) { return stepItem(delta, in: items) }
         let list = sidebar == AppModel.todayPlace ? visible(model).map(\.id) : stops(visible(model), model: model)
         guard !list.isEmpty else { return }
         // Inside an open conversation the stop is "thread#message"; no message means its newest.

@@ -124,6 +124,7 @@ final class AppModel {
     var agentActions: [ActionRecord] = [] { didSet { homeVersion = nil } }
     /// What's on its way to you, soonest first, then what just came.
     var packages: [Package] = [] { didSet { homeVersion = nil } }
+    var bookings: [Booking] = [] { didSet { homeVersion = nil } }
     /// How many senders there are to clean up after. Nil from a server that can't tell. See Cleanup.swift.
     var cleanupCount: Int? {
         didSet {
@@ -247,6 +248,7 @@ final class AppModel {
         reopened = nil
         agentActions = []
         packages = []
+        bookings = []
         answered = [:]
         cleanupCount = nil
         cleanup = nil
@@ -341,6 +343,8 @@ final class AppModel {
         if agentActions != home.agentActions { withAnimation(agentActions.isEmpty ? nil : Motion.move) { agentActions = home.agentActions } }
         let packages = home.packages ?? []
         if self.packages != packages { withAnimation(self.packages.isEmpty ? nil : Motion.move) { self.packages = packages } }
+        let bookings = home.bookings ?? []
+        if self.bookings != bookings { withAnimation(self.bookings.isEmpty ? nil : Motion.move) { self.bookings = bookings } }
         if cleanupCount != home.cleanup { withAnimation(cleanupCount == nil ? nil : Motion.move) { cleanupCount = home.cleanup } }
         if labels != home.labels { labels = home.labels }
         if signature != home.signature { signature = home.signature }
@@ -825,10 +829,8 @@ final class AppModel {
             guard let i = list.firstIndex(where: { $0.id == thread.id }) else { continue }
             if Self.belongs(thread, in: box) { lists[box]?[i] = thread } else { lists[box]?.remove(at: i) }
         }
-        for i in packages.indices where packages[i].holds(thread.id) {
-            if packages[i].thread.id == thread.id { packages[i].thread = thread }
-            for j in (packages[i].updates ?? []).indices where packages[i].updates?[j].thread?.id == thread.id { packages[i].updates?[j].thread = thread }
-        }
+        for i in packages.indices where packages[i].holds(thread.id) { packages[i].take(thread) }
+        for i in bookings.indices where bookings[i].holds(thread.id) { bookings[i].take(thread) }
         saveSoon()
     }
 
