@@ -24,6 +24,9 @@ enum Motion {
     /// The undo bar: a little slower than the rest, as it comes from off the edge.
     static var bar: Animation { reduced ? fade : .smooth(duration: 0.3) }
 
+    /// The phone's side menu. Under Reduce Motion it only fades.
+    static var menu: Animation { reduced ? fade : .smooth(duration: 0.32) }
+
     // Packages (Parcels.swift), where the motion is much of the point.
 
     /// The boxes coming in from the side, one after another.

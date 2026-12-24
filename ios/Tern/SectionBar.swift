@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The bar along the bottom: a faint dot for each list, and for Review when it has something in it, until
+/// The bar along the bottom: a faint dot for each list you keep up with, and for Review when it has something in it, until
 /// you touch there. The dot of a list in the inbox lights up while it has unread mail. Slide a finger along
 /// the bottom and the dots open into icons under it, while the mail turns page by page; or tap for the
 /// icons, and again to choose one. It folds back into dots by itself.
@@ -316,9 +316,11 @@ private struct Row {
 /// out learns the direction as well as the one coming in.
 final class PageTurn {
     private(set) var forward = true
+    private(set) var fading = false
 
-    func go(from old: String, to new: String, in order: [String]) {
-        // One that isn't on the bar, from the title's menu, comes after the rest.
+    func go(from old: String, to new: String, in order: [String], fading: Bool) {
+        self.fading = fading
+        // One that isn't on the bar, such as Packages, comes after the rest.
         forward = (order.firstIndex(of: new) ?? order.count) >= (order.firstIndex(of: old) ?? order.count)
     }
 }
@@ -329,7 +331,9 @@ struct SlidePage: Transition {
     let width: CGFloat
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.offset(x: side(phase) * width)
+        content
+            .offset(x: turn.fading ? 0 : side(phase) * width)
+            .opacity(turn.fading && !phase.isIdentity ? 0 : 1)
     }
 
     private func side(_ phase: TransitionPhase) -> CGFloat {

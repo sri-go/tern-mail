@@ -65,7 +65,7 @@ extension MailLabel {
 // ---------- the tabs ----------
 
 #if os(iOS)
-/// Somewhere the phone's bottom bar and title menu go: a tab of the split inbox ("split:<id>"), or a
+/// Somewhere the phone's bottom bar and side menu go: a tab of the split inbox ("split:<id>"), or a
 /// mailbox by its id. The inbox is always "inbox", with splits or without.
 struct MailPlace: Identifiable, Hashable {
     let id: String
@@ -99,25 +99,25 @@ extension AppModel {
         return visibleSplits.map { MailPlace(id: $0.isOther ? "inbox" : "split:\($0.id)", name: $0.name, count: $0.count, unread: $0.unread) }
     }
 
-    /// Packages, while there are any, then Starred, the labels with mail in the inbox, Snoozed, and Sent. A label that empties while you're on
-    /// it stays until you leave, as a split does.
+    /// Starred, the labels with mail in the inbox, Snoozed, and Sent. A label that empties while you're on it
+    /// stays until you leave, as a split does.
     var otherPlaces: [MailPlace] {
         // Without the inbox nothing has loaded yet, and Sent alone would look like all there is.
         guard !sections.isEmpty else { return [] }
-        return (packages.isEmpty ? [] : [MailPlace(id: Self.packagesPlace, name: "Packages", count: comingPackages.count, unread: 0)])
-            + sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
+        return sections.filter { $0.id != "inbox" && ($0.count > 0 || !$0.id.hasPrefix("label:") || $0.id == mailbox) }.map(MailPlace.init)
             + [MailPlace(id: "sent", name: "Sent", count: 0, unread: 0)]
     }
 
     /// Today, once there's mail for the rest of the bar as well.
     var todayPlaces: [MailPlace] { sections.isEmpty ? [] : [MailPlace(id: Self.todayPlace, name: "Today", count: 0, unread: 0)] }
 
-    /// Everything for the bottom bar, each thing once. A split takes the place of the mailbox it's
-    /// made from, so there aren't two called Starred. The title menu still opens that mailbox, which
+    /// Everything for the bottom bar, each thing once. Sent and Packages are only in the side menu, as you
+    /// look at them now and then. A split takes the place of the mailbox it's
+    /// made from, so there aren't two called Starred. The side menu still opens that mailbox, which
     /// then stands in the split's place while it's open.
     var barPlaces: [MailPlace] {
         var bar = inboxPlaces
-        for other in otherPlaces where other.id != Self.packagesPlace {
+        for other in otherPlaces where other.id != "sent" {
             let twin = visibleSplits.first { tab in
                 !tab.isOther && (tab.name.localizedCaseInsensitiveCompare(other.name) == .orderedSame
                     || tab.labels.count == 1 && tab.labels[0] == other.label)
@@ -127,13 +127,6 @@ extension AppModel {
             } else {
                 bar.append(other)
             }
-        }
-        if let packages = otherPlaces.first(where: { $0.id == Self.packagesPlace }) {
-            // Beside your orders, or after the inbox when there's no list of those.
-            let orders = bar.lastIndex { place in
-                isOrders(name: place.name, labels: place.label.map { [$0] } ?? splits.first { "split:\($0.id)" == place.id }?.labels ?? [])
-            }
-            bar.insert(packages, at: (orders ?? bar.lastIndex { $0.id == "inbox" || $0.id.hasPrefix("split:") }).map { $0 + 1 } ?? 0)
         }
         return todayPlaces + bar
     }

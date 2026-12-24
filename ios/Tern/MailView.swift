@@ -1,11 +1,10 @@
 import SwiftUI
 
 /// The one screen of the app. The bar along the bottom turns between the inbox and its splits, your
-/// other sections, and Review, side by side like pages. Search has no bar of its own: pull the list
-/// down for it. Settings sits at the top, out of the way.
+/// other sections, and Review, side by side like pages. The side menu goes everywhere, and holds what you
+/// only look at now and then. Search has no bar of its own: pull the list down for it.
 struct MailView: View {
     @Environment(AppModel.self) private var model
-    @Environment(Accounts.self) private var accounts
     @State private var compose: DraftWriter?
     /// The page that isn't a list of mail, when one is open: Today, Review or Packages.
     @State private var aside: String?
@@ -22,6 +21,7 @@ struct MailView: View {
     @State private var path: [ThreadSummary] = []
     @State private var picking = Picking()
     @State private var turn = PageTurn()
+    @State private var menu = SideMenuPull()
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -73,24 +73,6 @@ struct MailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle(picking.on ? picking.title : title)
             .navigationSubtitle(subtitle)
-            .toolbarTitleMenu {
-                if picking.on {
-                    // Nothing: another list would let go of what's selected.
-                } else if model.splits.isEmpty {
-                    placeButtons(model.todayPlaces + model.inboxPlaces + model.otherPlaces)
-                } else {
-                    placeButtons(model.todayPlaces)
-                    // Apart, since a split and a mailbox can share a name.
-                    Section("Inbox") { placeButtons(model.inboxPlaces) }
-                    Section("More") { placeButtons(model.otherPlaces) }
-                }
-                if let count = model.cleanupCount, count > 0, !picking.on {
-                    Section { Button("Clean Up  \(count.formatted())") { showCleanup = true } }
-                }
-                if accounts.several, !picking.on {
-                    Section("Accounts") { AccountChoices() }
-                }
-            }
             .navigationDestination(for: ThreadSummary.self) { thread in
                 ThreadDetailView(thread: thread)
             }
@@ -100,11 +82,11 @@ struct MailView: View {
                 } else {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
-                            showSettings = true
+                            menu.open()
                         } label: {
-                            Image(systemName: "gearshape")
+                            Image(systemName: "line.3.horizontal")
                         }
-                        .accessibilityLabel("Settings")
+                        .accessibilityLabel("Menu")
                     }
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -179,6 +161,16 @@ struct MailView: View {
             }
         }
         .animation(Motion.fade, value: path.isEmpty)
+        .gesture(SideMenuEdge(pull: menu, enabled: path.isEmpty && !picking.on && !searching))
+        .overlay {
+            SideMenu(pull: menu, chosen: page, open: { open($0, fading: true) }, show: {
+                switch $0 {
+                case .calendar: showCalendar = true
+                case .cleanup: showCleanup = true
+                case .settings: showSettings = true
+                }
+            })
+        }
         .opacity(searching ? 0 : 1)
         .accessibilityHidden(searching)
         .overlay {
@@ -213,6 +205,9 @@ struct MailView: View {
             case "packages", "delivered": aside = AppModel.packagesPlace
             case "settings": showSettings = true
             case "search": searching = true
+            case "menu":
+                while model.packages.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+                menu.open()
             case "cleanup", "cleaned": showCleanup = true
             case "compose": debugCompose(model) { compose = $0 }
             case "new": compose = DraftWriter(ComposeContext(), model: model)
@@ -233,25 +228,14 @@ struct MailView: View {
         }
     }
 
-    private func open(_ id: String) { open(id, skimming: false) }
-
-    private func open(_ id: String, skimming: Bool) {
+    /// From the bar the mail turns sideways. From the side menu, which moves itself, it only fades.
+    private func open(_ id: String, skimming: Bool = false, fading: Bool = false) {
         guard id != page else { return }
-        turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review])
+        turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review], fading: fading)
         typing = false
         aside = [AppModel.todayPlace, SectionBar.review, AppModel.packagesPlace].contains(id) ? id : nil
         // At once, so the page and its mail change together.
         if aside == nil { Task.immediate { await model.open(place: id, skimming: skimming) } }
-    }
-
-    private func placeButtons(_ places: [MailPlace]) -> some View {
-        ForEach(places) { place in
-            Button {
-                open(place.id)
-            } label: {
-                Text(place.count > 0 ? "\(place.name)  \(place.count.formatted())" : place.name)
-            }
-        }
     }
 }
 
