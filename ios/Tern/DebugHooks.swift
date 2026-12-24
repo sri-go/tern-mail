@@ -3,7 +3,7 @@ import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|packages|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|offline` to open on another tab.
+/// and `-startTab review|packages|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|offline|today|todayreply|todaysent` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")
@@ -18,6 +18,49 @@ func debugStartPlace() -> String? {
     return UserDefaults.standard.string(forKey: "startPlace")
     #else
     return nil
+    #endif
+}
+
+/// Tern opens to Today, but launches by the build machine open to the inbox unless they ask for it with `-startTab today`,
+/// `todayreply` (an email open, with an answer typed) or `todaysent` (the answer sent). Nil when you launched it.
+func debugOpensToToday() -> Bool? {
+    #if DEBUG
+    if debugStartScreen()?.hasPrefix("today") == true { return true }
+    let defaults = UserDefaults.standard
+    return defaults.bool(forKey: "demoSignIn") || debugToken() != nil || debugStartScreen() != nil || debugStartPlace() != nil ? false : nil
+    #else
+    return nil
+    #endif
+}
+
+/// `-clock 9:00` has Today show the day as it is at that time.
+func debugClock(_ now: Date) -> Date {
+    #if DEBUG
+    let parts = (UserDefaults.standard.string(forKey: "clock") ?? "").split(separator: ":").compactMap { Int($0) }
+    guard parts.count == 2 else { return now }
+    return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: now) ?? now
+    #else
+    return now
+    #endif
+}
+
+/// `-startTab todayreply` answers the first email on Today, and `-startTab todaysent` sends that. `open` opens it and gives its writer.
+func debugAnswerToday(_ model: AppModel, open: (ThreadSummary) -> DraftWriter?, send: (DraftWriter) -> Void) async {
+    #if DEBUG
+    guard let screen = debugStartScreen(), screen == "todayreply" || screen == "todaysent" else { return }
+    while model.todayMail.isEmpty {
+        if Task.isCancelled { return }
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+    try? await Task.sleep(for: .seconds(1))
+    guard let writer = open(model.todayMail[0]) else { return }
+    try? await Task.sleep(for: .seconds(2))
+    writer.fields.body = "Yes! See you there at 7:30."
+    guard screen == "todaysent" else { return }
+    // Held for longer, so the picture has it.
+    await model.setUndoSend(20)
+    try? await Task.sleep(for: .milliseconds(500))
+    send(writer)
     #endif
 }
 

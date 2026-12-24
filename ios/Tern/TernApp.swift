@@ -19,7 +19,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.signedIn {
-                MailView()
+                MailView(today: AppModel.opensToToday(model.accountId))
                     .overlay(alignment: .bottom) { ToastView() }
                     .task {
                         await model.refreshAll()
@@ -33,7 +33,7 @@ struct RootView: View {
                     }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
                     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in model.freeMemory() }
-                    // Another account starts afresh, on its inbox and with nothing of the last one's open.
+                    // Another account starts afresh, on its own first page and with nothing of the last one's open.
                     .id(model.accountId)
             } else {
                 SignInView()

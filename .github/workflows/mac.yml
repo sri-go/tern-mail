@@ -28,6 +28,10 @@ jobs:
         run: |
           swiftc -parse-as-library ios/Tern/MailQuery.swift .github/check-search.swift -o check-search
           TZ=UTC ./check-search
+      - name: Check that Today puts events, free time and mail in order
+        run: |
+          swiftc -parse-as-library ios/Tern/DayRoute.swift ios/Tern/PlainText.swift .github/check-today.swift -o check-today
+          TZ=UTC ./check-today
       - name: Build the app (Debug, for screenshots)
         run: |
           set -o pipefail
@@ -103,6 +107,10 @@ jobs:
           setting sorter '{"enabled":true}'
           setting replies '{"ahead":true}'
           shoot draft "-startTab draft"
+          shoot today "-startTab today -clock 9:05 -snapshotWidth 1512"
+          shoot today-dark "-startTab today -clock 13:00 -snapshotDark YES -sidebarShown YES -snapshotWidth 1512"
+          shoot today-sent "-startTab todaysent -clock 9:05 -snapshotWidth 1512"
+          setting undo-send '{"seconds":10}'
           # Packages is a tab beside the split that holds your orders.
           splits() {
             curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
