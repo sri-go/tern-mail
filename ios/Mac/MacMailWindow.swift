@@ -202,7 +202,7 @@ struct MacCleanupSheet: View {
                     }
                 }
         }
-        .frame(width: 560, height: 540)
+        .frame(width: 640, height: 540)
     }
 }
 

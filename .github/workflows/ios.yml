@@ -93,6 +93,8 @@ jobs:
           # Dark by its own setting, while the iPhone is light.
           shoot settings "-startTab settings -appearance dark"
           shoot cleanup "-startTab cleanup"
+          shoot sender-mail "-startTab sender-mail"
+          shoot sender-email "-startTab sender-email"
           # Every sender it can leave, left.
           shoot cleaned "-startTab cleaned"
           shoot second-account "-secondAccount open"
