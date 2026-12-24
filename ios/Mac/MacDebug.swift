@@ -69,6 +69,7 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
             ui.dock()
         }
     }
+    if screen == "cleanup" { ui.cleaning = true }
     if screen == "calendars" { ui.sidebar = "calendar" }
     if screen == "newevent" || screen == "addedevent" {
         ui.sidebar = "calendar"

@@ -400,6 +400,18 @@ struct API {
         return try await call("/api/replies", method: "POST", json: body)
     }
 
+    // ---------- cleaning up ----------
+
+    func cleanup() async throws -> Cleanup { try await call("/api/cleanup") }
+
+    func setCleanup(auto: Bool) async throws -> Cleanup { try await call("/api/cleanup", method: "POST", json: ["auto": auto]) }
+
+    /// What to do with a sender's mail from now on; nil goes back to not having decided.
+    @discardableResult
+    func decide(_ sender: String, _ decision: String?) async throws -> CleanupResult {
+        try await call("/api/cleanup/senders", method: "POST", json: ["email": sender, "decision": decision ?? NSNull()])
+    }
+
     // ---------- settings ----------
 
     func sorter() async throws -> SorterStatus { try await call("/api/sorter") }

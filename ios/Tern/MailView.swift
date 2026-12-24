@@ -13,6 +13,7 @@ struct MailView: View {
     @State private var pull = SearchPull()
     @State private var showSettings = false
     @State private var showCalendar = false
+    @State private var showCleanup = false
     @State private var path: [ThreadSummary] = []
     @State private var picking = Picking()
     @State private var turn = PageTurn()
@@ -35,7 +36,7 @@ struct MailView: View {
                     } else if aside != nil {
                         PackagesView { path = [$0] }
                     } else {
-                        ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking)
+                        ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking, cleanUp: page == "inbox" ? { showCleanup = true } : nil)
                     }
                 }
                 .pullToSearch(pull, enabled: !picking.on && !searching) {
@@ -60,6 +61,9 @@ struct MailView: View {
                     // Apart, since a split and a mailbox can share a name.
                     Section("Inbox") { placeButtons(model.inboxPlaces) }
                     Section("More") { placeButtons(model.otherPlaces) }
+                }
+                if let count = model.cleanupCount, count > 0, !picking.on {
+                    Section { Button("Clean Up  \(count.formatted())") { showCleanup = true } }
                 }
                 if accounts.several, !picking.on {
                     Section("Accounts") { AccountChoices() }
@@ -132,6 +136,16 @@ struct MailView: View {
             .sheet(isPresented: $showCalendar) {
                 CalendarScreen()
             }
+            .sheet(isPresented: $showCleanup) {
+                NavigationStack {
+                    CleanupView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showCleanup = false }
+                            }
+                        }
+                }
+            }
         }
         .overlay(alignment: .top) { PulledBar(pull: pull) }
         .overlay(alignment: .bottom) {
@@ -167,6 +181,7 @@ struct MailView: View {
             case "packages": aside = AppModel.packagesPlace
             case "settings": showSettings = true
             case "search": searching = true
+            case "cleanup": showCleanup = true
             case "compose": debugCompose(model) { compose = $0 }
             case "new": compose = DraftWriter(ComposeContext(), model: model)
             case "calendar", "calendars", "newevent", "addedevent": showCalendar = true
@@ -214,12 +229,19 @@ struct ThreadList: View {
     let title: String
     var swipeable: Bool
     let picking: Picking
+    /// Opens Clean Up, on the list that offers it.
+    var cleanUp: (() -> Void)?
     @State private var snoozing: ThreadSummary?
 
     var body: some View {
         List(selection: picking.selection) {
             OfflineRow()
                 .selectionDisabled()
+            if let cleanUp, !picking.on, model.offersCleanup {
+                CleanupHint(open: cleanUp)
+                    .listRowInsets(EdgeInsets())
+                    .selectionDisabled()
+            }
             ForEach(threads) { thread in
                 NavigationLink(value: thread) {
                     ThreadRow(thread: thread)
