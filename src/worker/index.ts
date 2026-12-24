@@ -17,6 +17,7 @@ import { listContacts } from "./contacts";
 import * as mailbox from "./mailbox";
 import { MailboxError } from "./mailbox";
 import { proxyImage } from "./images";
+import { HOME_PAGE, PAGE_HEADERS, PRIVACY_PAGE } from "./pages";
 import { isNewStyle } from "./richtext";
 import { draftAhead, parseRepliesSettings, REPLIES_KEY, repliesStatus, settleReplies, updateRepliesSettings, writeReply } from "./replies";
 import { searchMail } from "./search";
@@ -51,6 +52,11 @@ app.onError((err, c) => {
   console.error(err);
   return c.json({ error: "Something went wrong on the server." }, 500);
 });
+
+// ---------- public pages ----------
+
+app.get("/", (c) => c.html(HOME_PAGE, 200, PAGE_HEADERS));
+app.get("/privacy", (c) => c.html(PRIVACY_PAGE, 200, PAGE_HEADERS));
 
 // ---------- sign-in ----------
 

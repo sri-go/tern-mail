@@ -53,6 +53,8 @@ Each person who runs Tern brings their own Google OAuth client. That keeps your 
 
 While the consent screen is in Testing, Google makes you sign in again every 7 days. When that happens, choose **Sign in again** in Settings.
 
+To end that, publish the app once the Worker is deployed. Under **Google Auth Platform → Branding**, enter `https://<your-worker>.workers.dev/` as the home page, `https://<your-worker>.workers.dev/privacy` as the privacy policy, and `<your-subdomain>.workers.dev` as an authorized domain. Then press **Publish app** under **Audience**. You can skip Google's verification for your own accounts; Google then warns that the app is unverified when you sign in. Both pages come from `src/worker/pages.ts`: check that the privacy policy fits how you run Tern.
+
 Tern asks for `gmail.modify`, which covers reading, labeling and sending. It never deletes mail. The calendar is a separate permission, asked for only if you [connect it](#calendar).
 
 ### More accounts
@@ -270,6 +272,7 @@ Until the secrets exist, the workflow skips with a notice instead of failing.
 src/worker/   the Cloudflare Worker
   index.ts      routes: /auth, /api for the app, /mcp for agents, and the cron job
   accounts.ts   adding and removing Gmail accounts
+  pages.ts      the public home page and privacy policy
   mailbox.ts    every change to the mailbox, logged with actor, reason and its undo
   mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
   sync.ts       Gmail sync through the History API, in batches
