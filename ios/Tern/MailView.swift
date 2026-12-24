@@ -23,6 +23,9 @@ struct MailView: View {
     private var page: String { aside ?? model.place }
     private var title: String { aside == nil ? model.mailboxTitle : aside == SectionBar.review ? "Review" : "Packages" }
 
+    /// Which account it is, when there are several.
+    private var subtitle: String { picking.on ? "" : model.sendsFrom ?? "" }
+
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
@@ -47,7 +50,7 @@ struct MailView: View {
             .animation(Motion.page, value: page)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle(picking.on ? picking.title : title)
-            .navigationSubtitle(picking.on ? "" : model.sendsFrom ?? "")
+            .navigationSubtitle(subtitle)
             .toolbarTitleMenu {
                 if picking.on {
                     // Nothing: another list would let go of what's selected.

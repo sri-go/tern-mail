@@ -4,7 +4,7 @@ An email client for Gmail that's built for an agent first and for you second.
 
 Your agent works the inbox through MCP: it reads, archives, labels, stars, snoozes and drafts replies. Every change it makes is logged with a reason and can be undone. Drafts wait in a review queue, and **only you can send**. The native Mac and iPhone apps are where you review what the agent did, fix what it got wrong and clear the rest fast: single-key shortcuts on the Mac, swipes on the iPhone.
 
-Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one Gmail account. There is no web app.
+Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one person and up to five of their Gmail accounts. There is no web app.
 
 ## What's in it
 
@@ -23,6 +23,7 @@ Behind the apps, Tern runs as one Cloudflare Worker with a D1 database, for one 
 - **Packages:** what's on its way to you, from which store and when it's due, read from the shipping emails you get. A tap (**Track** on the Mac) opens the carrier's own page. Plain rules in your Worker find them (`src/worker/packages.ts`): no AI and no tracking service, so the list is as current as the latest email. It shows beside your orders while there's something in it.
 - **Snooze:** threads leave the inbox and come back unread at the time you pick. A reply ends the snooze early.
 - **Privacy:** the apps show each email's own HTML with scripts turned off. Images load through your Worker (`/api/img`), so senders never see your IP address, and 1×1 tracking pixels are dropped before the email renders.
+- **Several accounts:** add your other Gmail accounts and switch between them. See [More accounts](#more-accounts).
 - **Demo mode:** a made-up inbox, so you can try everything without a Google account.
 
 ## Try the demo locally
@@ -48,9 +49,20 @@ Each person who runs Tern brings their own Google OAuth client. That keeps your 
    - `https://<your-worker>.workers.dev/auth/callback` once deployed
 5. Put the client ID and secret in `.dev.vars`, set `ALLOWED_EMAIL` to your Gmail address and `DEMO_MODE=false`.
 
-While the consent screen is in Testing, Google makes you sign in again every 7 days. When that happens, sign out in the app and sign in again.
+While the consent screen is in Testing, Google makes you sign in again every 7 days. When that happens, choose **Sign in again** in Settings.
 
 Tern asks for `gmail.modify`, which covers reading, labeling and sending. It never deletes mail. The calendar is a separate permission, asked for only if you [connect it](#calendar).
+
+### More accounts
+
+Once you're signed in, you can add up to four more Gmail accounts from either app and switch between them. Each has its own inbox, splits, signature, sorting, drafts, review log and agent token, so nothing from one shows in another. The apps show the unread count of the others, and mail for all of them keeps syncing whichever one you're looking at.
+
+Add one under **Settings → Account** on the Mac, or **Settings** on the iPhone. Switch with **⌃1** to **⌃5**, **⌘K** or the person button at the top on the Mac, and by tapping the title above your mail on the iPhone. What you were writing in the other account is still there when you go back, and what you did there offline goes out even while you're looking at this one.
+
+- While the consent screen is in Testing, first add the other address as a test user too, or Google refuses it.
+- Only `ALLOWED_EMAIL` can sign in to Tern. Any other account comes in through a link that a signed-in app asks for; it works once and for 15 minutes.
+- **Sort new mail** and **Draft replies ahead of time** start off for a new account, so none of its mail goes to an AI company until you turn them on there.
+- Removing an account deletes Tern's copy of its mail, its drafts and its settings, and ends Tern's access to it. Nothing changes in Gmail. The account you sign in with can't be removed.
 
 ## Deploy to Cloudflare
 
@@ -101,7 +113,7 @@ Then set `GMAIL_PUSH_TOPIC` (`projects/<project>/topics/tern-gmail`), `GMAIL_PUS
 
 ## Connect an agent
 
-In either app, open **Settings → Agents** and make a token. Tern keeps only a hash of it, so copy it when it's shown. For Claude Code:
+In either app, open **Settings → Agents** and make a token. Tern keeps only a hash of it, so copy it when it's shown. With [several accounts](#more-accounts), a token reaches only the account it was made in. For Claude Code:
 
 ```bash
 claude mcp add --transport http tern https://<your-worker>.workers.dev/mcp \
@@ -251,6 +263,7 @@ Until the secrets exist, the workflow skips with a notice instead of failing.
 ```
 src/worker/   the Cloudflare Worker
   index.ts      routes: /auth, /api for the app, /mcp for agents, and the cron job
+  accounts.ts   adding and removing Gmail accounts
   mailbox.ts    every change to the mailbox, logged with actor, reason and its undo
   mcp.ts        the MCP server (stateless Streamable HTTP, JSON responses)
   sync.ts       Gmail sync through the History API, in batches
@@ -283,7 +296,7 @@ npm run typecheck
 - Sign-in through OAuth on `/mcp`, so Claude on the web and on a phone can add Tern as a custom connector. Today the endpoint takes a bearer token, which works with Claude Code and other clients that accept headers.
 - Encrypting the stored Google refresh token with a Worker secret.
 - Notifications when the apps are closed (Apple push, which needs a paid developer account).
-- More than one account.
+- One inbox for all your accounts together. You switch between them instead.
 
 ## License
 
