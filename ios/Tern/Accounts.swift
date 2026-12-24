@@ -30,9 +30,11 @@ final class Accounts {
     /// from before it could.
     private(set) var all: [MailAccount] = []
     /// The account on screen.
-    private(set) var openId = Accounts.first
+    private(set) var openId = Accounts.first { didSet { UserDefaults.standard.set(openId, forKey: Self.openKey) } }
     /// Those that have been on screen, and any with something still to send.
     @ObservationIgnored private var models: [Int: AppModel] = [:]
+    /// When an account was last added or removed here.
+    @ObservationIgnored private var changedAt = Date.distantPast
 
     init() {
         if token != nil, let saved = OfflineStore.of(Self.first).accounts(), saved.server == serverURL {
@@ -65,14 +67,14 @@ final class Accounts {
     /// Switches to another account, as you left it.
     func open(_ id: Int) {
         guard id != openId, all.contains(where: { $0.id == id }) else { return }
-        UserDefaults.standard.set(id, forKey: Self.openKey)
         openId = id
     }
 
-    /// The server's list, which comes along whenever an app asks what changed.
-    func take(_ list: [MailAccount]?) {
+    /// The server's list, which comes along whenever an app asks what changed. One that was asked for
+    /// before an account was added or removed here doesn't know of that, so it's dropped.
+    func take(_ list: [MailAccount]?, asked: Date = .now) {
         let list = list ?? []
-        guard token != nil, list != all else { return }
+        guard token != nil, asked >= changedAt, list != all else { return }
         let gone = all.filter { known in !list.contains { $0.id == known.id } }
         all = list
         let saved = SavedAccounts(server: serverURL, accounts: list)
@@ -85,10 +87,8 @@ final class Accounts {
     func forget(_ id: Int) {
         guard id != Self.first else { return }
         all.removeAll { $0.id == id }
-        if openId == id {
-            UserDefaults.standard.set(Self.first, forKey: Self.openKey)
-            openId = Self.first
-        }
+        changedAt = .now
+        if openId == id { openId = Self.first }
         models[id]?.clear()
         models[id] = nil
         Task { await OfflineStore.of(id).wipe(withWaiting: true) }
@@ -146,6 +146,7 @@ final class Accounts {
     func add(through browser: WebAuthenticationSession) async throws {
         guard let id = try await link(through: browser) else { return }
         // Asked for as the first account, since this app doesn't know the new one yet.
+        changedAt = .now
         take(try await API(base: serverURL, token: token).changes().accounts)
         open(id)
     }

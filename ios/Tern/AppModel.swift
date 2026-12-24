@@ -268,11 +268,12 @@ final class AppModel {
     private func loadHome() async -> Bool {
         let api = self.api, box = mailbox, held = homeVersion?.version
         homeAsked += 1
-        let turn = homeAsked
+        let turn = homeAsked, asked = Date.now
         guard let answer = await guarded({ try await api.home(mailbox: box, unless: held) }), signedIn else { return false }
         guard turn > homeShown else { return true }
         if let new = answer {
             homeShown = turn
+            accounts.take(new.value.changes.accounts, asked: asked)
             show(new.value, version: new.version)
             return true
         }
@@ -301,7 +302,6 @@ final class AppModel {
         if labels != home.labels { labels = home.labels }
         if signature != home.signature { signature = home.signature }
         seenChange = home.changes
-        accounts.take(home.changes.accounts)
         // What waits to be sent hides drafts the server still has, so then this isn't quite its version.
         homeVersion = waiting.isEmpty ? version.map { HomeVersion(version: $0, lists: Set(home.lists.keys)) } : nil
         recentMailDue = true
@@ -344,11 +344,12 @@ final class AppModel {
 
     /// One check, also run when the app comes back to the front.
     func reloadIfChanged() async {
+        let asked = Date.now
         guard signedIn, let changed = try? await api.changes(), signedIn else { return }
         // The first time there's nothing to compare with, and mail may have come since the lists loaded.
         let news = seenChange.map { changed.syncedAt > $0.syncedAt || changed.actedAt > $0.actedAt } ?? (homeShown > 0)
         seenChange = changed
-        accounts.take(changed.accounts)
+        accounts.take(changed.accounts, asked: asked)
         if var now = account, now.lastSyncAt != changed.lastSyncAt || now.lastSyncError != changed.lastSyncError {
             now.lastSyncAt = changed.lastSyncAt
             now.lastSyncError = changed.lastSyncError
@@ -362,11 +363,11 @@ final class AppModel {
     /// After a change made here, which this app has already shown: brings the counts up to date and marks
     /// it seen, so the next check doesn't reload everything for it. New mail is tracked apart and still reloads.
     func absorbOwnChange() async {
-        let api = self.api
+        let api = self.api, asked = Date.now
         guard let now = await guarded({ try await api.counts() }), signedIn else { return }
         if sections != now.sections { sections = now.sections }
         if splits != now.splits { splits = now.splits }
-        accounts.take(now.changes.accounts)
+        accounts.take(now.changes.accounts, asked: asked)
         if seenChange == nil { seenChange = now.changes } else { seenChange?.actedAt = now.changes.actedAt }
     }
 

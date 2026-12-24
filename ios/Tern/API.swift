@@ -426,6 +426,7 @@ struct API {
 
     private nonisolated struct ReadStatusReply: Decodable { let enabled: Bool }
     private nonisolated struct TokenReply: Decodable { let token: String }
+    private nonisolated struct LinkReply: Decodable { let link: String }
 
     func undoSend() async throws -> UndoSendSetting { try await call("/api/undo-send") }
 
