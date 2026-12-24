@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Cleanup, CleanupResult, Home } from "../src/shared/types";
-import { CLEANUP_NEXT_KEY, countSenders, readCleanup, setCleanupAuto, sweep } from "../src/worker/cleanup";
+import type { Cleanup, CleanupMail, CleanupResult, Home } from "../src/shared/types";
+import { CLEANUP_NEXT_KEY, countSenders, mailFrom, readCleanup, setCleanupAuto, sweep } from "../src/worker/cleanup";
 import type { Db } from "../src/worker/db";
 import { askOne, forAccount, getSetting, getThreadRow, upsertLabel, upsertThread } from "../src/worker/db";
 import type { Env } from "../src/worker/env";
@@ -11,7 +11,7 @@ import type { ParsedMessage } from "../src/worker/mime";
 import { DemoProvider } from "../src/worker/provider";
 import { askToStop, publicUrl, readUnsubscribe, type Unsubscribe } from "../src/worker/unsubscribe";
 import { signedInApp } from "./api";
-import { fakeGmail } from "./fake-gmail";
+import { fakeGmail, gmailThread } from "./fake-gmail";
 import { makeDb } from "./sqlite-db";
 
 const HOUR = 3_600_000;
@@ -292,18 +292,57 @@ describe("deciding", () => {
   });
 });
 
+describe("looking through a sender's mail", () => {
+  it("lists it latest first, and says what would stay in the inbox", async () => {
+    await upsertLabel(db, { id: "Label_9", name: "Receipts", type: "user" });
+    await threeUnopened();
+    await mail("order", { labels: ["UNREAD", "Label_9"], ago: 4 * HOUR });
+    await mail("star", { labels: ["STARRED"], ago: 3 * HOUR });
+    await mail("late", { unsubscribe: null, ago: 2 * HOUR });
+    await mail("other", { from: "deals@shop.example.org", ago: HOUR });
+    await countSenders(db, null, 10);
+    const { threads, spared } = await mailFrom({ DEMO_MODE: "true" } as Env, db, "deals@shop.example");
+    expect(threads.map((t) => t.id)).toEqual(["late", "star", "order", "old1", "old2", "old3"]);
+    expect(spared.sort()).toEqual(["late", "order", "star"]);
+    expect(threads.find((t) => t.id === "old1")!.unread).toBe(true);
+  });
+
+  it("only answers for senders it has looked at, in this account", async () => {
+    await threeUnopened();
+    const demo = { DEMO_MODE: "true" } as Env;
+    await expect(mailFrom(demo, db, "deals@shop.example")).rejects.toThrow("doesn't know");
+    await countSenders(db, null, 10);
+    await expect(mailFrom(demo, forAccount(db, 2), "deals@shop.example")).rejects.toThrow("doesn't know");
+    await expect(mailFrom(demo, db, "deals@shop.example OR in:anywhere")).rejects.toThrow("doesn't know");
+  });
+
+  it("brings in older mail from Gmail", async () => {
+    await db.prepare("INSERT INTO account (id, email, refresh_token) VALUES (1, 'you@example.com', 'rt')").run();
+    const old = gmailThread("older", ["UNREAD"], "From before", Date.now() - 90 * 24 * HOUR);
+    const gmail = new GmailClient(env, db, fakeGmail({ threads: { older: old } }).impl);
+    const from = (await gmail.getThread("older")).messages![0]!.payload!.headers!.find((h) => h.name === "From")!.value.match(/<?([^<>\s]+@[^<>\s]+?)>?$/)![1]!;
+    await db.prepare("INSERT INTO senders (account_id, email, counted_at, found_at) VALUES (1, ?, 1, 1)").bind(from).run();
+    expect((await mailFrom(env, db, from, gmail)).threads.map((t) => t.subject)).toEqual(["From before"]);
+  });
+});
+
 describe("in the apps", () => {
   it("lists the demo's senders, and undoes what can be undone", async () => {
     const { call } = await signedInApp();
     const before = await call<Cleanup>("/api/cleanup");
     expect(before).toMatchObject({ auto: true, looking: false, decided: [] });
     expect(before.suggestions.map((s) => [s.name, s.received, s.unopened, s.canUnsubscribe])).toEqual([
-      ["Gilded Spoon", 5, 5, true],
+      ["Gilded Spoon", 6, 6, true],
       ["Dune & Harbor", 4, 4, true],
       ["Northwind Rewards", 3, 3, false],
       ["The Morning Ledger", 5, 4, true],
     ]);
     expect((await call<Home>("/api/home")).cleanup).toBe(4);
+
+    const spoon = await call<CleanupMail>("/api/cleanup/senders/hello%40gildedspoon.example");
+    expect(spoon.threads).toHaveLength(6);
+    expect(spoon.spared).toEqual(["demo-spoon-code"]);
+    expect(spoon.threads.every((t) => t.unread)).toBe(true);
 
     const decide = (email: string, decision: string | null) => call<CleanupResult>("/api/cleanup/senders", { body: { email, decision } });
     expect((await decide("hello@gildedspoon.example", "unsubscribed")).actionIds).toEqual([]);

@@ -527,6 +527,14 @@ export interface CleanupSender {
   stillSending: boolean;
 }
 
+/** A sender's emails, to look through before deciding about them. */
+export interface CleanupMail {
+  /** The latest first. */
+  threads: ThreadSummary[];
+  /** The ids of those Tern would leave in the inbox: receipts, trips, starred mail, and mail that isn't from their list. */
+  spared: string[];
+}
+
 export interface Cleanup {
   /** New mail from senders whose emails are never opened skips the inbox without asking. */
   auto: boolean;

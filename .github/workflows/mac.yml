@@ -74,6 +74,8 @@ jobs:
           shoot inbox ""
           shoot invoice "-startTab invoice"
           shoot cleanup "-startTab cleanup"
+          shoot sender-mail "-startTab sender-mail"
+          shoot sender-email "-startTab sender-email"
           shoot forward "-startTab forward"
           shoot compose "-startTab compose -formatBarShown YES"
           shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"

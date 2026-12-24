@@ -1,10 +1,13 @@
-import type { Cleanup, CleanupSender, SenderDecision } from "../shared/types";
+import type { Cleanup, CleanupMail, CleanupSender, SenderDecision } from "../shared/types";
 import { CATEGORY_LABEL } from "./categories";
 import type { Ask, Db } from "./db";
 import { ask, askOne, json, ours, setSetting, settingsFor, storing } from "./db";
+import type { Env } from "./env";
 import { type GmailClient, GmailError } from "./gmail";
 import * as mailbox from "./mailbox";
+import { MailboxError } from "./mailbox";
 import type { MailProvider } from "./provider";
+import { searchMail } from "./search";
 import { parseSorterSettings, SORTER_KEY } from "./sorter";
 import { MAIL_CHANGED_KEY } from "./sync";
 import { readUnsubscribe, storeUnsubscribe, type Unsubscribe } from "./unsubscribe";
@@ -48,6 +51,12 @@ const MATTERS = [CATEGORY_LABEL.needs_reply, CATEGORY_LABEL.travel, CATEGORY_LAB
 const matters = (db: Db, t: string) =>
   `EXISTS (SELECT 1 FROM json_each(${t}.label_ids) j JOIN labels l ON l.id = j.value AND ${ours(db, "l")} WHERE l.name IN (${MATTERS.map((n) => `'${n}'`).join(", ")}))`;
 
+/** Mail cleaning up leaves where it is, whoever it's from. */
+const spared = (db: Db, t: string) =>
+  `(${t}.starred = 1 OR ${t}.snoozed_until IS NOT NULL OR ${t}.label_ids LIKE '%"SENT"%' OR ${matters(db, t)})`;
+/** How a thread's latest email says to leave its list: '' when it's from none, null when Tern hasn't noted it. */
+const listOf = (db: Db, t: string) => `(SELECT m.unsubscribe FROM messages m WHERE m.thread_id = ${t}.id AND ${ours(db, "m")} ORDER BY m.date DESC LIMIT 1)`;
+
 /** On until it's turned off. `since` is when it was last turned on, as mail from before that isn't new. */
 export const parseCleanup = (stored: string | undefined | null): { auto: boolean; since: number } => {
   const { auto = true, since = 0 } = json<{ auto?: boolean; since?: number }>(stored, {});
@@ -67,10 +76,12 @@ export const cleanupDue = (next: string | undefined, now = Date.now()): boolean 
 const NO_MATCH = { received: 0, unopened: 0 };
 const NOBODY = { ...NO_MATCH, name: "", isList: false };
 
+/** Quotes or spaces would make it another search. */
+const searchable = (email: string) => /^[^\s"'(){}<>\\]+@[^\s"'(){}<>\\]+$/.test(email);
+
 /** Six months of a sender's mail, by Gmail's count. */
 async function countAtGmail(gmail: GmailClient, email: string) {
-  // Quotes or spaces would make it another search.
-  if (!/^[^\s"'(){}<>\\]+@[^\s"'(){}<>\\]+$/.test(email)) return NO_MATCH;
+  if (!searchable(email)) return NO_MATCH;
   const count = async (q: string) => ((await gmail.listThreads(q, 500)).threads ?? []).length;
   const [received, unopened] = await Promise.all([count(`from:${email} ${WINDOW}`), count(`from:${email} is:unread ${WINDOW}`)]);
   // Mail that came between the two.
@@ -159,9 +170,10 @@ export const cleans = (db: Db) =>
 
 /**
  * Archives new list mail from senders the person is done with, and, with `auto`, from those they never
- * open, but then only what came after Tern first looked at the sender: what was in the inbox stays. Not a receipt or anything else that matters, nor an email that isn't from the list: a shop you
- * left still has to be able to say your order is late. `only` is a sender the person decided on just
- * now, whose mail goes at once, read or not. Returns the log's ids.
+ * open, but then only what came after Tern first looked at the sender: what was in the inbox stays. Not a
+ * receipt or anything else that matters, nor an email that isn't from the list: a shop you left still has
+ * to be able to say your order is late. `only` is a sender the person decided on just now, whose mail goes
+ * at once, read or not. Returns the log's ids.
  */
 export async function sweep(db: Db, provider: MailProvider, opts: { only?: string } = {}): Promise<number[]> {
   const stored = await askOne(db, settingsFor(db, CLEANUP_KEY, SORTER_KEY));
@@ -170,10 +182,9 @@ export async function sweep(db: Db, provider: MailProvider, opts: { only?: strin
   const { results } = await db
     .prepare(
       `SELECT t.id, s.email, s.name, s.decision, s.received FROM threads t JOIN senders s ON s.account_id = t.account_id AND s.email = t.from_email
-       WHERE ${ours(db, "t")} AND t.in_inbox = 1 AND t.starred = 0 AND t.snoozed_until IS NULL
+       WHERE ${ours(db, "t")} AND t.in_inbox = 1 AND NOT ${spared(db, "t")}
          AND (t.cleaned_at IS NULL OR t.cleaned_at < t.last_message_at)
-         AND t.label_ids NOT LIKE '%"SENT"%' AND NOT ${matters(db, "t")}
-         AND COALESCE((SELECT m.unsubscribe FROM messages m WHERE m.thread_id = t.id AND ${ours(db, "m")} ORDER BY m.date DESC LIMIT 1), ?1) != ''
+         AND COALESCE(${listOf(db, "t")}, ?1) != ''
          AND ${
            opts.only !== undefined
              ? "s.email = ?2 AND s.decision IN ('archive', 'unsubscribed')"
@@ -232,6 +243,24 @@ function rowToSender(r: Record<string, unknown>): CleanupSender {
     archived: Number(r.archived),
     stillSending: r.decision === "unsubscribed" && decidedAt !== null && Number(r.archived_at ?? 0) > decidedAt + GRACE,
   };
+}
+
+const MAIL_SHOWN = 50;
+
+/**
+ * A sender's latest emails, to look through before deciding about them, and which of those Tern would have
+ * left in the inbox. Gmail finds the ones from before Tern kept a copy.
+ */
+export async function mailFrom(env: Env, db: Db, email: string, gmail?: GmailClient): Promise<CleanupMail> {
+  const known = await db.prepare(`SELECT 1 AS n FROM senders WHERE ${ours(db)} AND email = ?`).bind(email).first();
+  if (!known || !searchable(email)) throw new MailboxError("Tern doesn't know that sender.", 404);
+  // Someone else may have written last in a thread they started, and then it isn't theirs to hide.
+  const threads = (await searchMail(env, db, `from:${email} ${WINDOW}`, MAIL_SHOWN, gmail)).filter((t) => t.fromEmail === email);
+  const { results } = await db
+    .prepare(`SELECT t.id FROM threads t WHERE ${ours(db, "t")} AND t.id IN (SELECT value FROM json_each(?)) AND (${spared(db, "t")} OR ${listOf(db, "t")} = '')`)
+    .bind(JSON.stringify(threads.map((t) => t.id)))
+    .all<{ id: string }>();
+  return { threads, spared: results.map((r) => r.id) };
 }
 
 export async function readCleanup(db: Db): Promise<Cleanup> {

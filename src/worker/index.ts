@@ -3,7 +3,7 @@ import type { Attachment, Mailbox, CleanupResult, Mark, RichText, SenderDecision
 import { accountIds, makeAccountLink, removeAccount } from "./accounts";
 import { endSession, exchangeAppCode, finishLogin, mcpTokenAccount, rotateMcpToken, sessionEmail, startLogin } from "./auth";
 import { MAX_DAYS, readCalendar, readInvitation } from "./calendar";
-import { CALLS_PER_SENDER, CLEANUP_NEXT_KEY, cleans, cleanupDue, countSenders, readCleanup, SENDERS_PER_RUN, setCleanupAuto, sweep } from "./cleanup";
+import { CALLS_PER_SENDER, CLEANUP_NEXT_KEY, cleans, cleanupDue, countSenders, mailFrom, readCleanup, SENDERS_PER_RUN, setCleanupAuto, sweep } from "./cleanup";
 import type { Db, MessageMark } from "./db";
 import { ask, askOne, FIRST_ACCOUNT, forAccount, listSections, listShownLabels, listThreads, messageMarks, messagesIn, ours, settingsFor, threadRow } from "./db";
 import type { AppEnv, Env } from "./env";
@@ -425,6 +425,8 @@ app.delete("/api/sorter/lessons/:thread", async (c) => {
 });
 
 app.get("/api/cleanup", async (c) => c.json(await readCleanup(db(c))));
+
+app.get("/api/cleanup/senders/:email", async (c) => c.json(await mailFrom(c.env, db(c), c.req.param("email"))));
 
 app.post("/api/cleanup", async (c) => {
   const body = await c.req.json<{ auto?: unknown }>().catch(() => ({}) as { auto?: unknown });
