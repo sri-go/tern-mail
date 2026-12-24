@@ -17,6 +17,8 @@ struct MessageBodyView: View {
                 .font(.body)
                 .lineSpacing(3)
                 .textSelection(.enabled)
+                // All of it, whatever else on the page is still finding its height.
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

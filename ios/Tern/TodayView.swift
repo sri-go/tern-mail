@@ -455,7 +455,10 @@ private struct TodayReplyBox: View {
         .onTapGesture { control.focus() }
         .disabled(writer.sending)
         .sendLaterPicker($pickTime) { send($0) }
-        .task(id: writer.id) { await writer.start() }
+        .task(id: writer.id) {
+            if debugStartScreen() == "todaytype" { control.focus() }
+            await writer.start()
+        }
         .onChange(of: control.focused) {
             withAnimation(Motion.quick) { typing = control.focused }
         }

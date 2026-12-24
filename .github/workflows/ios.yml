@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -113,6 +113,8 @@ jobs:
           shoot draft "-startTab draft"
           shoot today "-startTab today -clock 9:05"
           shoot today-reply "-startTab todayreply -clock 9:05"
+          shoot today-type "-startTab todaytype -clock 9:05"
+          shoot today-undo "-startTab todayundo -clock 9:05"
           shoot today-sent "-startTab todaysent -clock 9:05"
           setting undo-send '{"seconds":10}'
           xcrun simctl ui "$UDID" appearance dark

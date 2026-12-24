@@ -3,7 +3,7 @@ import Foundation
 
 /// Hooks for automated screenshots on the build machine. They do nothing in Release builds.
 /// Launch with `-demoSignIn YES` to sign in to a demo server without the browser sheet,
-/// and `-startTab review|packages|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|offline|today|todayreply|todaysent` to open on another tab.
+/// and `-startTab review|packages|settings|search|compose|new|calendar|calendars|newevent|addedevent|invite|pictures|write|draft|select|sections|offline|today|todayreply|todaytype|todaysent|todayundo` to open on another tab.
 func debugStartScreen() -> String? {
     #if DEBUG
     return UserDefaults.standard.string(forKey: "startTab")
@@ -22,7 +22,8 @@ func debugStartPlace() -> String? {
 }
 
 /// Tern opens to Today, but launches by the build machine open to the inbox unless they ask for it with `-startTab today`,
-/// `todayreply` (an email open, with an answer typed) or `todaysent` (the answer sent). Nil when you launched it.
+/// `todayreply` (an email open, with an answer typed), `todaytype` (the same with the cursor in it, on the phone),
+/// `todaysent` (the answer sent) or `todayundo` (sent and taken back). Nil when you launched it.
 func debugOpensToToday() -> Bool? {
     #if DEBUG
     if debugStartScreen()?.hasPrefix("today") == true { return true }
@@ -44,23 +45,27 @@ func debugClock(_ now: Date) -> Date {
     #endif
 }
 
-/// `-startTab todayreply` answers the first email on Today, and `-startTab todaysent` sends that. `open` opens it and gives its writer.
+/// `-startTab todayreply` and the like answer the first email on Today. `open` opens it and gives its writer.
 func debugAnswerToday(_ model: AppModel, open: (ThreadSummary) -> DraftWriter?, send: (DraftWriter) -> Void) async {
     #if DEBUG
-    guard let screen = debugStartScreen(), screen == "todayreply" || screen == "todaysent" else { return }
+    guard let screen = debugStartScreen(), screen.hasPrefix("today"), screen != "today" else { return }
     while model.todayMail.isEmpty {
         if Task.isCancelled { return }
         try? await Task.sleep(for: .milliseconds(200))
     }
     try? await Task.sleep(for: .seconds(1))
-    guard let writer = open(model.todayMail[0]) else { return }
+    let thread = model.todayMail[0]
+    guard let writer = open(thread) else { return }
     try? await Task.sleep(for: .seconds(2))
     writer.fields.body = "Yes! See you there at 7:30."
-    guard screen == "todaysent" else { return }
+    guard screen == "todaysent" || screen == "todayundo" else { return }
     // Held for longer, so the picture has it.
     await model.setUndoSend(20)
     try? await Task.sleep(for: .milliseconds(500))
     send(writer)
+    guard screen == "todayundo" else { return }
+    try? await Task.sleep(for: .seconds(2))
+    await model.undoAnswer(to: thread.id)
     #endif
 }
 

@@ -287,7 +287,8 @@ struct TodayEventRow: View {
     private var call: URL? { joinable ? event.meetUrl.flatMap { URL(string: $0) } : nil }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // Centered, so a tall button doesn't push the title down from its mark.
+        HStack(spacing: 12) {
             Button(action: open) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -417,6 +418,12 @@ struct TodayPackageRow: View {
     let package: Package
     let open: () -> Void
 
+    /// "By 6:15 PM", from the hours it's expected in.
+    private var when: String {
+        if let last = package.hours?.split(separator: "–").last { return "By \(last.trimmingCharacters(in: .whitespaces))" }
+        return package.status == .out ? "Out for delivery" : "Today"
+    }
+
     var body: some View {
         Button(action: open) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -424,10 +431,10 @@ struct TodayPackageRow: View {
                     .fontWeight(.medium)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Text(package.hours ?? (package.status == .out ? "Out for delivery" : "Today"))
+                Text(when)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
+                    .monospacedDigit()
+                    .fixedSize()
             }
             .contentShape(.rect)
         }

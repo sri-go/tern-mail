@@ -110,7 +110,6 @@ jobs:
           shoot today "-startTab today -clock 9:05 -snapshotWidth 1512"
           shoot today-dark "-startTab today -clock 13:00 -snapshotDark YES -sidebarShown YES -snapshotWidth 1512"
           shoot today-sent "-startTab todaysent -clock 9:05 -snapshotWidth 1512"
-          setting undo-send '{"seconds":10}'
           # Packages is a tab beside the split that holds your orders.
           splits() {
             curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
@@ -118,6 +117,9 @@ jobs:
           }
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot packages "-startTab packages -snapshotWidth 1512"
+          splits '[{"id":"needs","name":"Needs reply","labels":["Label_needs_reply"]},{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
+          shoot today-undo "-startTab todayundo -clock 9:05 -snapshotWidth 1512"
+          setting undo-send '{"seconds":10}'
           splits '[]'
           # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
           offline() {
