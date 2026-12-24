@@ -562,9 +562,11 @@ private struct SettingsRow<Control: View>: View {
 
     var body: some View {
         HStack(spacing: 28) {
-            VStack(alignment: .leading, spacing: 3) {
+            // Room for the found setting's line between the two.
+            VStack(alignment: .leading, spacing: 5) {
                 Text(title)
                     .font(.system(size: 14, weight: .medium))
+                    .overlay(alignment: .bottom) { FoundLine(setting: setting) }
                 Text(detail)
                     .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
@@ -599,6 +601,47 @@ private struct FoundMark: ViewModifier {
                 .padding(.horizontal, -14)
                 .padding(.vertical, 5)
                 .id(setting)
+        }
+    }
+}
+
+/// A squiggly line that draws itself under the found setting's name, then fades with the light.
+private struct FoundLine: View {
+    @Environment(\.foundSetting) private var found
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let setting: Setting
+    /// How much of the line is drawn. It stays whole while it fades, rather than drawing back.
+    @State private var drawn: CGFloat = 0
+
+    var body: some View {
+        Squiggle()
+            .trim(from: 0, to: drawn)
+            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            .frame(height: 2.5)
+            // Just under the letters, in the gap above the text that explains the setting.
+            .offset(y: 3)
+            .opacity(found == setting ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: found == setting, initial: true) {
+                guard found == setting else { return }
+                drawn = reduceMotion ? 1 : 0
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { drawn = 1 }
+            }
+    }
+}
+
+/// A gentle wave across the whole width, starting and ending at rest on its middle.
+private struct Squiggle: Shape {
+    func path(in rect: CGRect) -> Path {
+        // Whole waves of about 8 points, so both ends look the same under any name.
+        let waves = max(1, (rect.width / 8).rounded())
+        return Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            for x in stride(from: 0.5, through: rect.width, by: 0.5) {
+                let y = rect.midY - sin(x / rect.width * waves * 2 * .pi) * rect.height / 2
+                path.addLine(to: CGPoint(x: rect.minX + x, y: y))
+            }
         }
     }
 }
