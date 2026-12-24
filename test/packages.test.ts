@@ -29,6 +29,10 @@ function notice(m: Partial<ParsedMessage>) {
 }
 
 describe("what a shipping email says", () => {
+  it("reads a delivery whose sentence names the day, without a tracking number", () => {
+    expect(notice({ subject: "News about your order", bodyText: "Order #55821 was delivered on Monday." })).toEqual({ status: "delivered", store: "Oakline Goods", order: "55821" });
+  });
+
   it("reads a shop's email: status, carrier, number, order and day", () => {
     expect(
       notice({
@@ -71,6 +75,9 @@ describe("what a shipping email says", () => {
 
   it.each([
     ["Order confirmed", "Order #55821. We'll email you when it has shipped."],
+    ["We got your order! [55821]", "Order number: 55821\nEstimated delivery date: 2026-12-23"],
+    ["Ordered: Oak desk lamp", "Arriving tomorrow\nOrder # 55821"],
+    ["Your lamp is in good hands", "Order #55821\nEstimated delivery: Wednesday"],
     ["Your Order is Packed", `Order #55821 ${UPS}`],
     ["Thank you for your order", "Order #55821 will be on its way soon"],
     ["Your return has been delivered", `Order #55821 ${UPS}`],
