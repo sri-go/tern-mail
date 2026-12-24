@@ -46,6 +46,8 @@ func debugWorkOffline(_ model: AppModel) async {
     try? await Task.sleep(for: .seconds(3))
     if let thread = model.threads.first(where: { $0.id == "demo-invoice" }) { await model.perform(.star, on: thread) }
     if let thread = model.threads.first(where: { $0.id == "demo-recruiter" }) { await model.perform(.archive, on: thread) }
+    // The one in the second account.
+    if let thread = model.threads.first(where: { $0.id == "home-bike" }) { await model.perform(.archive, on: thread) }
     guard var reply = try? await model.replyContext(for: "demo-landlord", all: false) else { return }
     reply.body = "Written without a connection."
     let writer = DraftWriter(reply, model: model)
@@ -53,8 +55,23 @@ func debugWorkOffline(_ model: AppModel) async {
     #endif
 }
 
-func debugDemoSignIn(_ model: AppModel) async {
+/// `-secondAccount add` also adds the demo's second account, and `-secondAccount open` switches to it.
+private func debugSecondAccount(_ accounts: Accounts) async throws {
     #if DEBUG
+    guard let wanted = UserDefaults.standard.string(forKey: "secondAccount") else { return }
+    let api = accounts.current.api
+    guard let url = api.linkURL(try await api.accountLink(for: nil)) else { return }
+    let (_, response) = try await URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil).data(from: url)
+    guard let location = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location"), let callback = URL(string: location),
+          let id = Accounts.account(in: callback) else { return }
+    accounts.take(try await api.changes().accounts)
+    if wanted == "open" { accounts.open(id) }
+    #endif
+}
+
+func debugDemoSignIn(_ accounts: Accounts) async {
+    #if DEBUG
+    let model = accounts.current
     guard !model.signedIn, UserDefaults.standard.bool(forKey: "demoSignIn") else { return }
     let pkce = PKCE()
     guard let url = model.api.signInURL(challenge: pkce.challenge) else { return }
@@ -66,6 +83,7 @@ func debugDemoSignIn(_ model: AppModel) async {
               let code = URLComponents(string: location)?.queryItems?.first(where: { $0.name == "code" })?.value
         else { return }
         try await model.signIn(code: code, verifier: pkce.verifier)
+        try await debugSecondAccount(accounts)
     } catch {
         return
     }

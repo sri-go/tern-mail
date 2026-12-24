@@ -1,7 +1,7 @@
 import type { Db } from "./db";
-import { setSetting } from "./db";
+import { setSetting, settingKey } from "./db";
 
-// One Worker run at a time for work that must not overlap. The schedule, every Gmail push and
+// One Worker run at a time for work on an account that must not overlap. The schedule, every Gmail push and
 // the apps' pull-to-refresh all start a sync, often within the same second; two at once fetch the
 // same threads twice and can overwrite each other's queue of threads still to fetch.
 
@@ -25,10 +25,10 @@ async function acquire(db: Db, name: string, now: number): Promise<string | null
       .prepare(
         "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE CAST(settings.value AS INTEGER) <= ?",
       )
-      .bind(leaseKey(name), until, now),
+      .bind(settingKey(db, leaseKey(name)), until, now),
     db
       .prepare("UPDATE settings SET value = '' WHERE key = ? AND value != '' AND EXISTS (SELECT 1 FROM settings WHERE key = ? AND value = ?)")
-      .bind(againKey(name), leaseKey(name), until),
+      .bind(settingKey(db, againKey(name)), settingKey(db, leaseKey(name)), until),
   ]);
   return turn!.meta.changes ? until : null;
 }
@@ -36,8 +36,8 @@ async function acquire(db: Db, name: string, now: number): Promise<string | null
 /** Gives the turn back, unless it ran out and someone else has taken it since. Returns whether anyone asked for another round. */
 async function release(db: Db, name: string, lease: string): Promise<boolean> {
   const [, again] = await db.batch([
-    db.prepare("UPDATE settings SET value = '0' WHERE key = ? AND value = ?").bind(leaseKey(name), lease),
-    db.prepare("SELECT value FROM settings WHERE key = ? AND value != ''").bind(againKey(name)),
+    db.prepare("UPDATE settings SET value = '0' WHERE key = ? AND value = ?").bind(settingKey(db, leaseKey(name)), lease),
+    db.prepare("SELECT value FROM settings WHERE key = ? AND value != ''").bind(settingKey(db, againKey(name))),
   ]);
   return again!.results.length > 0;
 }

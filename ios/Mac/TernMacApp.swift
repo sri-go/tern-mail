@@ -4,15 +4,18 @@ import SwiftUI
 /// only you send. Three panes, and the keys from the web app.
 @main
 struct TernMacApp: App {
-    @State private var model = AppModel()
-    @State private var ui = MacUI()
+    @State private var accounts = Accounts()
     @StateObject private var updater = MacUpdater()
     /// Set while Settings is in front, where ⌘F searches it instead.
     @FocusedValue(\.searchSettings) private var searchSettings
 
+    private var model: AppModel { accounts.current }
+    private var ui: MacUI { MacUI.of(accounts.openId) }
+
     var body: some Scene {
         WindowGroup("Tern", id: "main") {
             MacRootView()
+                .environment(accounts)
                 .environment(model)
                 .environment(ui)
                 .environmentObject(updater)
@@ -64,12 +67,21 @@ struct TernMacApp: App {
                     .keyboardShortcut("6")
                 Button("Calendar") { ui.choose("calendar", model: model) }
                     .keyboardShortcut("7")
+                if accounts.several {
+                    Divider()
+                    ForEach(Array(accounts.all.enumerated()), id: \.element.id) { i, account in
+                        Toggle(account.email, isOn: Binding(get: { account.id == accounts.openId }, set: { _ in accounts.open(account.id) }))
+                            .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
+                    }
+                }
             }
         }
 
         // A window of our own rather than a Settings scene, which can't go without its title bar.
         Window("Settings", id: "settings") {
             MacSettingsView()
+                .id(model.accountId)
+                .environment(accounts)
                 .environment(model)
                 .windowMinimizeBehavior(.disabled)
         }
@@ -93,6 +105,7 @@ private struct SettingsButton: View {
 
 struct MacRootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(MacUI.self) private var ui
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
@@ -119,15 +132,18 @@ struct MacRootView: View {
                     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeOcclusionStateNotification)) { _ in
                         if AppModel.inView, scenePhase != .active { Task { await model.reloadIfChanged() } }
                     }
+                    .id(model.accountId)
             } else {
                 MacSignInView()
             }
         }
         .animation(Motion.move, value: model.signedIn)
-        .onChange(of: model.signedIn) { if !model.signedIn { ui.compose = nil } }
+        .onChange(of: model.signedIn) { if !model.signedIn { MacUI.forgetAll() } }
+        // The sidebar is the window's, not an account's.
+        .onChange(of: accounts.openId) { last, now in MacUI.of(now).columns = MacUI.of(last).columns }
         .task {
             await debugFillAppleCalendar()
-            await debugDemoSignIn(model)
+            await debugDemoSignIn(accounts)
         }
         .task { await macSnapshotIfAsked() }
     }

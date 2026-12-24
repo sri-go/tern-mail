@@ -52,7 +52,7 @@ beforeAll(async () => {
 
 describe("Tern's own search", () => {
   it.each(shared.cases)("$query", async ({ query, finds, unsupported }) => {
-    const { sql, binds } = queryWhere(query, Date.parse(shared.now));
+    const { sql, binds } = queryWhere(db, query, Date.parse(shared.now));
     const { results } = await db.prepare(`SELECT id FROM threads WHERE ${sql}`).bind(...binds).all<{ id: string }>();
     expect(results.map((r) => r.id).sort()).toEqual([...finds].sort());
     expect(parseQuery(query).unsupported).toEqual(unsupported ?? []);

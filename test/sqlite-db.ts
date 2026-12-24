@@ -12,23 +12,40 @@ import sorterLogMigration from "../migrations/0009_sorter_log.sql?raw";
 import lessonsMigration from "../migrations/0010_lessons.sql?raw";
 import repliesMigration from "../migrations/0011_replies.sql?raw";
 import packagesMigration from "../migrations/0012_packages.sql?raw";
+import accountsMigration from "../migrations/0013_accounts.sql?raw";
 
-/** A D1-shaped wrapper over node:sqlite, with Tern's migration applied. */
-export function makeDb(): Db {
+export const MIGRATIONS = [
+  migration,
+  sorterMigration,
+  readStatusMigration,
+  attachmentsMigration,
+  sendLaterMigration,
+  ownAddressesMigration,
+  composeMigration,
+  fasterListsMigration,
+  sorterLogMigration,
+  lessonsMigration,
+  repliesMigration,
+  packagesMigration,
+  accountsMigration,
+];
+
+/** Tables that hold every account's rows. */
+const SHARED = /\b(FROM|JOIN|INTO|UPDATE)\s+(threads|messages|labels|actions|drafts|lessons|replies|package_notices)\b/i;
+
+/** Refuses a query of Tern's own that would reach every account's mail. */
+function checkAccount(sql: string) {
+  if (!SHARED.test(sql) || sql.includes("account_id")) return;
+  // Who asked: the first caller that isn't this file. Tests may look at anything.
+  const caller = new Error().stack!.split("\n").slice(1).find((line) => !line.includes("sqlite-db.ts") && !line.includes("forAccount") && !line.includes("Object.prepare"));
+  if (caller?.includes("/src/worker/")) throw new Error(`This query isn't kept to one account (see \`ours\` in db.ts): ${sql}`);
+}
+
+/** A D1-shaped wrapper over node:sqlite, with Tern's migrations applied, or only some of them. */
+export function makeDb(migrations = MIGRATIONS): Db & { exec(sql: string): void } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
-  sqlite.exec(migration);
-  sqlite.exec(sorterMigration);
-  sqlite.exec(readStatusMigration);
-  sqlite.exec(attachmentsMigration);
-  sqlite.exec(sendLaterMigration);
-  sqlite.exec(ownAddressesMigration);
-  sqlite.exec(composeMigration);
-  sqlite.exec(fasterListsMigration);
-  sqlite.exec(sorterLogMigration);
-  sqlite.exec(lessonsMigration);
-  sqlite.exec(repliesMigration);
-  sqlite.exec(packagesMigration);
+  for (const sql of migrations) sqlite.exec(sql);
   const norm = (v: unknown) => (typeof v === "boolean" ? (v ? 1 : 0) : v === undefined ? null : v);
   const runSync = (sql: string, values: unknown[]) => {
     const stmt = sqlite.prepare(sql);
@@ -46,7 +63,12 @@ export function makeDb(): Db {
     run: async () => runSync(sql, values),
   });
   return {
-    prepare: (sql) => make(sql),
+    account: 1,
+    exec: (sql) => sqlite.exec(sql),
+    prepare: (sql) => {
+      checkAccount(sql);
+      return make(sql);
+    },
     batch: async (stmts) => {
       sqlite.exec("BEGIN");
       try {

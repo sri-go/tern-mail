@@ -1,3 +1,6 @@
+import type { Db } from "./db";
+import { ours } from "./db";
+
 /**
  * Reads a search the way Gmail does, for Tern's own copy of the mail. The apps have the same rules in
  * `ios/Tern/MailQuery.swift`, for searching without a connection, and `test/search-cases.json` holds
@@ -79,7 +82,7 @@ function contains(column: string, text: string): Sql {
 }
 
 /** The conditions on a row of `threads` for this search. */
-export function queryWhere(text: string, now = Date.now()): Sql {
+export function queryWhere(db: Db, text: string, now = Date.now()): Sql {
   const { words, filters, unsupported } = parseQuery(text);
   if (unsupported.length) return { sql: "0", binds: [] };
   const where: string[] = [];
@@ -93,13 +96,13 @@ export function queryWhere(text: string, now = Date.now()): Sql {
     const head = contains("(subject || ' ' || from_name || ' ' || from_email || ' ' || to_addrs)", word);
     const body = contains("body_text", word);
     add(not, {
-      sql: `${row.sql} OR id IN (SELECT thread_id FROM messages WHERE ${head.sql} OR ${body.sql})`,
+      sql: `${row.sql} OR id IN (SELECT thread_id FROM messages WHERE ${ours(db)} AND (${head.sql} OR ${body.sql}))`,
       binds: [...row.binds, ...head.binds, ...body.binds],
     });
   }
   const messages: typeof filters = [];
   for (const filter of filters) {
-    const thread = threadFilter(filter.name, filter.value.toLowerCase());
+    const thread = threadFilter(db, filter.name, filter.value.toLowerCase());
     if (thread) add(filter.not, thread);
     else messages.push(filter);
   }
@@ -107,17 +110,17 @@ export function queryWhere(text: string, now = Date.now()): Sql {
   if (messages.length) {
     const one: string[] = [];
     for (const { name, value, not } of messages) add(not, messageFilter(name, value, now), one);
-    where.push(`id IN (SELECT thread_id FROM messages m WHERE ${one.join(" AND ")})`);
+    where.push(`id IN (SELECT thread_id FROM messages m WHERE ${ours(db, "m")} AND ${one.join(" AND ")})`);
   }
   return { sql: where.join(" AND ") || "1", binds };
 }
 
 /** What Tern keeps for the whole thread. Its emails hold the labels from when they were copied, which may have changed since. */
-function threadFilter(name: string, value: string): Sql | null {
+function threadFilter(db: Db, name: string, value: string): Sql | null {
   const labelled = (id: string) => ({ sql: "instr(label_ids, ?) > 0", binds: [JSON.stringify(id)] });
   if (name === "label") {
     return {
-      sql: `EXISTS (SELECT 1 FROM labels l WHERE replace(replace(lower(l.name), ' ', '-'), '/', '-') = ? AND instr(threads.label_ids, '"' || l.id || '"') > 0)`,
+      sql: `EXISTS (SELECT 1 FROM labels l WHERE ${ours(db, "l")} AND replace(replace(lower(l.name), ' ', '-'), '/', '-') = ? AND instr(threads.label_ids, '"' || l.id || '"') > 0)`,
       binds: [value.replace(/[ /]/g, "-")],
     };
   }

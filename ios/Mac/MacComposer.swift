@@ -90,6 +90,7 @@ enum MacComposeColors {
 /// What every full-size composer is made of: who it's to, the text, its files, what went wrong, and
 /// a row to send it from.
 struct MacDraftForm: View {
+    @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Bindable var writer: DraftWriter
     let onEscape: (() -> Void)?
@@ -208,7 +209,8 @@ struct MacDraftForm: View {
                 .foregroundStyle(writer.canSend ? .secondary : .tertiary)
                 .disabled(!writer.canSend)
             Spacer(minLength: 0)
-            if let note {
+            // With several accounts, which one this goes out from.
+            if let note = note ?? model.sendsFrom.map({ "From \($0)" }) {
                 Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)

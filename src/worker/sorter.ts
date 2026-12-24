@@ -3,7 +3,7 @@ import type { AiModel, AiProvider } from "./ai";
 import { aiChoices, chosenAi, describeError, PROVIDERS } from "./ai";
 import { CATEGORIES, CATEGORY_LABEL, gmailTab } from "./categories";
 import type { Db } from "./db";
-import { ask, askOne, getSetting, listLabels, rowToMessage, setSetting, settingsFor, storing, threadRow } from "./db";
+import { ask, askOne, getSetting, listLabels, ours, rowToMessage, setSetting, settingsFor, storing, threadRow } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { exclusively } from "./lease";
@@ -288,8 +288,8 @@ export async function runSorter(
       .prepare(
         // Threads under Needs reply count wherever they are: many are answered and archived in one go.
         // The label is looked up once, not for every thread.
-        `SELECT id FROM threads WHERE sorted_at IS NULL AND last_message_at >= ? AND ((in_inbox = 1${sortable})
-           OR instr(label_ids, (SELECT '"' || id || '"' FROM labels WHERE name = ?)))
+        `SELECT id FROM threads WHERE ${ours(db)} AND sorted_at IS NULL AND last_message_at >= ? AND ((in_inbox = 1${sortable})
+           OR instr(label_ids, (SELECT '"' || id || '"' FROM labels WHERE name = ? AND ${ours(db)})))
          ORDER BY last_message_at DESC LIMIT ?`,
       )
       .bind(settings.since, CATEGORY_LABEL.needs_reply, Math.min(Math.max(opts.limit ?? 10, 1), 50))
@@ -331,7 +331,7 @@ export async function runSorter(
         }
         if (verdict) await file(db, provider, id, verdict, settings.archiveNoise);
         // Not when another message arrived meanwhile: the next run looks at that one.
-        await db.prepare("UPDATE threads SET sorted_at = ? WHERE id = ? AND last_message_at = ?").bind(Date.now(), id, thread.lastMessageAt).run();
+        await db.prepare(`UPDATE threads SET sorted_at = ? WHERE id = ? AND ${ours(db)} AND last_message_at = ?`).bind(Date.now(), id, thread.lastMessageAt).run();
         sorted++;
       }
     });
@@ -360,14 +360,14 @@ export async function readConversation(db: Db, threadId: string): Promise<Conver
       stmt: db
         .prepare(
           `SELECT from_email, reply_to, to_addrs, cc_addrs, label_ids FROM messages
-           WHERE thread_id = ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date ASC, rowid ASC`,
+           WHERE thread_id = ? AND ${ours(db)} AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date ASC, rowid ASC`,
         )
         .bind(threadId),
       read: (found) => found as { from_email: string; reply_to: string; to_addrs: string; cc_addrs: string; label_ids: string }[],
     },
     {
       stmt: db
-        .prepare(`SELECT * FROM messages WHERE thread_id = ? AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date DESC, rowid DESC LIMIT 1`)
+        .prepare(`SELECT * FROM messages WHERE thread_id = ? AND ${ours(db)} AND label_ids NOT LIKE '%"DRAFT"%' ORDER BY date DESC, rowid DESC LIMIT 1`)
         .bind(threadId),
       read: ([row]) => (row ? rowToMessage(row) : null),
     },

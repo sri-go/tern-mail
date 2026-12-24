@@ -21,4 +21,4 @@ export function isDemo(env: Env): boolean {
 
 export const now = (): number => Date.now();
 
-export type AppEnv = { Bindings: Env; Variables: { email: string } };
+export type AppEnv = { Bindings: Env; Variables: { email: string; account: number } };

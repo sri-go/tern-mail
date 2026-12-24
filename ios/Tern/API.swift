@@ -76,6 +76,8 @@ nonisolated extension [ThreadSummary] {
 struct API {
     let base: String
     let token: String?
+    /// Which of your accounts the requests are for.
+    let account: Int
 
     private static let session = {
         let config = URLSessionConfiguration.ephemeral
@@ -84,11 +86,12 @@ struct API {
         return URLSession(configuration: config)
     }()
 
-    init(base: String, token: String?) {
+    init(base: String, token: String?, account: Int = Accounts.first) {
         var b = base.trimmingCharacters(in: .whitespacesAndNewlines)
         while b.hasSuffix("/") { b.removeLast() }
         self.base = b
         self.token = token
+        self.account = account
     }
 
     /// An answer that carries its version. Asked for again with that version, the server sends it only if it has changed.
@@ -172,8 +175,8 @@ struct API {
         guard let url = comps.url else { throw APIError(message: "Bad image address.", status: 0) }
         var req = URLRequest(url: url)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
-        let store = OfflineStore.shared
-        if let kept = await OfflineStore.image(from: remote, newerThan: 7 * 86400) { return kept }
+        let store = OfflineStore.of(account)
+        if let kept = await store.image(from: remote, newerThan: 7 * 86400) { return kept }
         do {
             let (data, response) = try await Self.fetch(req)
             let http = response as? HTTPURLResponse
@@ -182,7 +185,7 @@ struct API {
             Task { await store.keepImage(data, type: type, from: remote) }
             return (data, type)
         } catch let error as APIError where error.unreachable {
-            guard let kept = await OfflineStore.image(from: remote) else { throw error }
+            guard let kept = await store.image(from: remote) else { throw error }
             return kept
         }
     }
@@ -192,6 +195,21 @@ struct API {
     /// `calendar` also asks Google for the calendar. Once allowed, the server asks for it at every sign-in.
     func signInURL(challenge: String, calendar: Bool = false) -> URL? {
         URL(string: "\(base)/auth/login?app=\(challenge)\(calendar ? "&calendar=1" : "")")
+    }
+
+    /// Adds an account, or signs in to one again, in a browser that has no session of its own.
+    func linkURL(_ link: String, calendar: Bool = false) -> URL? {
+        URL(string: "\(base)/auth/login?link=\(link)\(calendar ? "&calendar=1" : "")")
+    }
+
+    /// What that takes: it works once, and for a few minutes. Without an account it's for a new one.
+    func accountLink(for id: Int?) async throws -> String {
+        let reply: LinkReply = try await call("/api/accounts/link", method: "POST", json: id.map { ["account": $0] } ?? [:])
+        return reply.link
+    }
+
+    func removeAccount(_ id: Int) async throws {
+        let _: Empty = try await call("/api/accounts/\(id)", method: "DELETE")
     }
 
     func exchange(code: String, verifier: String) async throws -> String {
@@ -336,10 +354,11 @@ struct API {
     /// A picture that came inside an email. It never changes, so once it's on this device it's not asked for again.
     func picture(_ messageId: String, _ partId: String) async throws -> (data: Data, type: String) {
         let name = "embedded:\(messageId)/\(partId)"
-        if let kept = await OfflineStore.image(from: name) { return kept }
+        let store = OfflineStore.of(account)
+        if let kept = await store.image(from: name) { return kept }
         let data = try await attachment(messageId, partId)
         guard let type = EmbeddedPictures.type(of: data) else { throw APIError(message: "That file isn't a picture.", status: 0) }
-        Task { await OfflineStore.shared.keepImage(data, type: type, from: name) }
+        Task { await store.keepImage(data, type: type, from: name) }
         return (data, type)
     }
 

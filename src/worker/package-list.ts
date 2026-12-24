@@ -1,6 +1,6 @@
 import type { Carrier, PackageStatus, ThreadSummary } from "../shared/types";
 import type { Ask, Db } from "./db";
-import { getSetting, json, MAILBOX_WHERE, packageNotices, rowToThread, storing, THREAD_COLUMNS } from "./db";
+import { getSetting, json, MAILBOX_WHERE, ours, packageNotices, rowToThread, storing, THREAD_COLUMNS } from "./db";
 import type { DatedNotice } from "./packages";
 import { mayShip, NOTICE_DAYS, noticesIn } from "./packages";
 import { MAIL_CHANGED_KEY } from "./sync";
@@ -11,7 +11,7 @@ const since = () => Date.now() - NOTICE_DAYS * 86_400_000;
 
 /** Every notice that can still matter, oldest first. */
 export const noticesSince = (db: Db): Ask<DatedNotice[]> => ({
-  stmt: db.prepare("SELECT * FROM package_notices WHERE date >= ? ORDER BY date, message_id, seq").bind(since()),
+  stmt: db.prepare(`SELECT * FROM package_notices WHERE ${ours(db)} AND date >= ? ORDER BY date, message_id, seq`).bind(since()),
   read: (rows) =>
     rows.map((r) => {
       const text = (key: string) => (r[key] == null ? null : String(r[key]));
@@ -33,7 +33,7 @@ export const noticesSince = (db: Db): Ask<DatedNotice[]> => ({
 /** The emails those came from, unless they've been put in the trash. */
 export const packageThreads = (db: Db): Ask<Map<string, ThreadSummary>> => ({
   stmt: db
-    .prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id IN (SELECT thread_id FROM package_notices WHERE date >= ?) AND ${MAILBOX_WHERE.all}`)
+    .prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id IN (SELECT thread_id FROM package_notices WHERE ${ours(db)} AND date >= ?) AND ${ours(db)} AND ${MAILBOX_WHERE.all}`)
     .bind(since()),
   read: (rows) => new Map(rows.map((r) => [String(r.id), rowToThread(r)])),
 });
@@ -53,7 +53,7 @@ export async function readOlderPackages(db: Db): Promise<number> {
   const { results: heads } = await db
     .prepare(
       `SELECT id, date, subject, snippet, substr(body_text, 1, 600) AS start FROM messages
-       WHERE (date, id) < (?, ?) AND date >= ? ORDER BY date DESC, id DESC LIMIT ?`,
+       WHERE ${ours(db)} AND (date, id) < (?, ?) AND date >= ? ORDER BY date DESC, id DESC LIMIT ?`,
     )
     .bind(date, id, since(), LOOKS_PER_RUN)
     .all<{ id: string; date: number; subject: string; snippet: string; start: string }>();
@@ -64,7 +64,7 @@ export async function readOlderPackages(db: Db): Promise<number> {
   const { results: mail } = await db
     .prepare(
       `SELECT id, thread_id AS threadId, date, subject, snippet, from_name AS fromName, from_email AS fromEmail, body_text AS bodyText, body_html AS bodyHtml, label_ids AS labels
-       FROM messages WHERE id IN (SELECT value FROM json_each(?))`,
+       FROM messages WHERE ${ours(db)} AND id IN (SELECT value FROM json_each(?))`,
     )
     .bind(JSON.stringify(reading.map((m) => m.id)))
     .all<{ id: string; threadId: string; date: number; subject: string; snippet: string; fromName: string; fromEmail: string; bodyText: string; bodyHtml: string; labels: string }>();

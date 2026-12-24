@@ -67,6 +67,7 @@ struct ConnectCalendarButton: View {
     /// that's missing.
     var allowing: String?
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var busy = false
     @State private var error: String?
@@ -93,15 +94,12 @@ struct ConnectCalendarButton: View {
         error = nil
         busy = true
         defer { busy = false }
-        let before = model.token
         do {
-            try await model.signIn(through: webAuthenticationSession, calendar: true)
+            guard try await accounts.reconnect(model.accountId, calendar: true, through: webAuthenticationSession) else { return }
         } catch {
             self.error = error.localizedDescription
             return
         }
-        // The same session means the sheet was closed.
-        guard model.token != before else { return }
         await model.refreshCalendar()
         if model.calendar.status == .notConnected {
             error = "Google didn't share your calendar. Connect again and tick the Calendar boxes on its screen."

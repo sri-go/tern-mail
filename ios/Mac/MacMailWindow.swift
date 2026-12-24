@@ -3,6 +3,7 @@ import SwiftUI
 /// The main window: sections on the left, the mail list in the middle, the thread on the right.
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(MacUI.self) private var ui
     @EnvironmentObject private var updater: MacUpdater
     @FocusState private var searchFocused: Bool
@@ -45,6 +46,7 @@ struct MacMailWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
             .navigationTitle(ui.title(model: model))
+            .navigationSubtitle(model.sendsFrom ?? "")
         } detail: {
             MacDetail()
         }
@@ -72,6 +74,17 @@ struct MacMailWindow: View {
                     Label("New Message", systemImage: "square.and.pencil")
                 }
                 .help("New message (C)")
+            }
+            if accounts.several {
+                ToolbarItem(placement: .navigation) {
+                    Menu {
+                        AccountChoices()
+                    } label: {
+                        Label("Accounts", systemImage: "person.crop.circle")
+                    }
+                    .help(accounts.unreadElsewhere > 0 ? "Switch account. \(accounts.unreadElsewhere.formatted()) unread in the others." : "Switch account")
+                }
+                .badge(accounts.unreadElsewhere)
             }
             // The sidebar has this at its foot; it starts hidden, so show it here then.
             if ui.columns != .all, let relaunch = updater.relaunch {

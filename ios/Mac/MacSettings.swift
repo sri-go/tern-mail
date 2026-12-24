@@ -5,6 +5,8 @@ import SwiftUI
 /// Everything Settings holds, by name: a row is titled with it, and search finds and points to it.
 private enum Setting: String, CaseIterable, Identifiable {
     case account = "Account"
+    case otherAccounts = "More accounts"
+    case removeAccount = "Remove account"
     case appleCalendar = "Apple Calendar"
     case server = "Server"
     case signOut = "Sign out"
@@ -25,7 +27,7 @@ private enum Setting: String, CaseIterable, Identifiable {
 
     var page: MacSettingsView.Page {
         switch self {
-        case .account, .appleCalendar, .server, .signOut: .account
+        case .account, .otherAccounts, .removeAccount, .appleCalendar, .server, .signOut: .account
         case .sorting, .sortWith, .lessons, .noise, .splits: .inbox
         case .signature, .draftAhead, .writeWith, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
@@ -36,6 +38,8 @@ private enum Setting: String, CaseIterable, Identifiable {
     private var keywords: String {
         switch self {
         case .account: "email gmail sync refresh signed in"
+        case .otherAccounts: "add another second gmail email switch multiple"
+        case .removeAccount: "delete disconnect gmail email"
         case .appleCalendar: "calendars icloud exchange events google"
         case .server: "url address worker"
         case .signOut: "log out logout"
@@ -55,7 +59,14 @@ private enum Setting: String, CaseIterable, Identifiable {
     }
 
     /// Those with every word typed at the start of one of theirs, the ones it's in the name of first.
-    static func matching(_ text: String) -> [Setting] {
+    static func matching(_ text: String, in accounts: Accounts) -> [Setting] {
+        let allCases = allCases.filter {
+            switch $0 {
+            case .otherAccounts: accounts.canAdd
+            case .removeAccount: accounts.openId != Accounts.first
+            default: true
+            }
+        }
         let typed = words(text)
         guard !typed.isEmpty else { return [] }
         func holds(_ names: String) -> Bool {
@@ -100,6 +111,7 @@ struct MacSettingsView: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(\.colorScheme) private var scheme
     /// Opens where you left it.
     @AppStorage("settingsPage") private var page = Page.account
@@ -155,7 +167,7 @@ struct MacSettingsView: View {
             guard let wanted = UserDefaults.standard.string(forKey: "settingsSearch") else { return }
             text = wanted
             try? await Task.sleep(for: .seconds(1))
-            open(Setting.matching(wanted), at: 0)
+            open(Setting.matching(wanted, in: accounts), at: 0)
         }
         #endif
     }
@@ -163,7 +175,7 @@ struct MacSettingsView: View {
     // ---------- the side ----------
 
     private var side: some View {
-        let found = Setting.matching(text)
+        let found = Setting.matching(text, in: accounts)
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
@@ -290,10 +302,19 @@ struct MacSettingsView: View {
 
     private var current: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(page.title)
-                .font(.system(size: 26))
-                .padding(.horizontal, 24)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(page.title)
+                    .font(.system(size: 26))
+                    .accessibilityAddTraits(.isHeader)
+                // Each account has its own.
+                if page != .account, let email = model.sendsFrom {
+                    Text(email)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 24)
             switch page {
             case .account: AccountPage()
             case .inbox: InboxPage()
@@ -310,7 +331,10 @@ struct MacSettingsView: View {
 
 private struct AccountPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @State private var syncing = false
+    /// Why adding, removing or signing in to an account didn't work.
+    @State private var problem: String?
     @State private var confirmSignOut = false
     @State private var choosingCalendars = false
 
@@ -318,13 +342,9 @@ private struct AccountPage: View {
         SettingsCard {
             if let account = model.account {
                 HStack(spacing: 14) {
-                    Text(account.email.prefix(1).uppercased())
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 40, height: 40)
-                        .background(Color.accentColor.gradient, in: .circle)
-                        .accessibilityHidden(true)
+                    AccountBadge(account: MailAccount(id: model.accountId, email: account.email, unread: 0))
                     SettingsRow(.account, title: account.email, status(account), problem: account.lastSyncError) {
+                        if accounts.canAdd, account.lastSyncError != nil { SignInAgainButton(problem: $problem) }
                         Button {
                             Task {
                                 syncing = true
@@ -337,6 +357,35 @@ private struct AccountPage: View {
                 }
                 .found(.account)
             }
+            if accounts.canAdd {
+                SettingsRow(.otherAccounts, moreAccounts, problem: problem) {
+                    AddAccountButton(title: "Add Account…", problem: $problem)
+                }
+                ForEach(accounts.all.filter { $0.id != model.accountId }) { other in
+                    HStack(spacing: 14) {
+                        AccountBadge(account: other, size: 28)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(other.email)
+                                .font(.system(size: 14))
+                            if let note = other.note {
+                                Text(note)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(other.problem == nil ? Color.secondary : Color.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Button("Switch") { accounts.open(other.id) }
+                            .accessibilityLabel("Switch to \(other.email)")
+                    }
+                    .padding(.vertical, 11)
+                }
+            }
+            if model.accountId != Accounts.first {
+                SettingsRow(.removeAccount, "Takes this account's mail and settings out of Tern. Nothing changes in Gmail.") {
+                    RemoveAccountButton(title: "Remove…", problem: $problem)
+                }
+            }
             SettingsRow(.appleCalendar, "Show its events in Tern's calendar. They're read on this Mac and never sent anywhere.") {
                 Button("Choose…") { choosingCalendars = true }
                     .accessibilityLabel("Choose calendars")
@@ -346,15 +395,20 @@ private struct AccountPage: View {
                     }
             }
             SettingsRow(.server, model.serverURL)
-            SettingsRow(.signOut, model.signOutWarning) {
+            SettingsRow(.signOut, accounts.signOutWarning) {
                 Button("Sign Out…") { confirmSignOut = true }
                     .confirmationDialog("Sign out of Tern?", isPresented: $confirmSignOut) {
-                        Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                        Button("Sign Out", role: .destructive) { Task { await accounts.signOut() } }
                     } message: {
-                        Text(model.signOutWarning)
+                        Text(accounts.signOutWarning)
                     }
             }
         }
+    }
+
+    private var moreAccounts: String {
+        let what = "Each Gmail account has its own inbox, settings and agents."
+        return accounts.several ? "\(what) Switch with ⌃1, ⌃2 and so on, or from the top of the window." : "\(what) You switch between them."
     }
 
     private func status(_ account: AccountStatus) -> String {

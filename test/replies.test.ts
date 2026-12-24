@@ -197,7 +197,7 @@ describe("learning whom the person answers", () => {
     expect(await drafts()).toEqual([]);
     expect(await outcome("m1")).toBe("unanswered");
     const { home } = await import("../src/worker/home");
-    expect((await home(demo, db, ME)).agentActions).toEqual([]);
+    expect((await home(demo, db)).agentActions).toEqual([]);
   });
 
   it("keeps it while the email is snoozed", async () => {

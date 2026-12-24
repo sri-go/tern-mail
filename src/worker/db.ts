@@ -8,6 +8,8 @@ import { getSplits, splitWhere } from "./splits";
 
 // The minimal slice of D1 that Tern uses, so tests can run against node:sqlite.
 export interface Db {
+  /** Whose mail this is: every query about mail is for this account alone. */
+  readonly account: number;
   prepare(sql: string): Stmt;
   /** Runs them all in one trip, as one transaction. */
   batch(stmts: Stmt[]): Promise<StmtResult[]>;
@@ -24,6 +26,25 @@ export interface Stmt {
 }
 
 type Row = Record<string, unknown>;
+
+/** The account that signs in to Tern. It came first, and it's the one meant when an app or a setting names none. */
+export const FIRST_ACCOUNT = 1;
+
+/** The same database, for one account's mail. */
+export const forAccount = (db: Omit<Db, "account">, account: number): Db => ({
+  account,
+  prepare: (sql) => db.prepare(sql),
+  batch: (stmts) => db.batch(stmts),
+});
+
+/**
+ * The condition that keeps a query to this account's rows. Every query on threads, messages, labels,
+ * actions, drafts, lessons and replies needs it, and the tests' database refuses one without it.
+ */
+export function ours(db: Db, table?: string): string {
+  if (!Number.isSafeInteger(db.account)) throw new Error("Not an account");
+  return `${table ? `${table}.` : ""}account_id = ${db.account}`;
+}
 
 /**
  * A question for the database and how to read its answer. The database can be a continent away, so
@@ -57,7 +78,7 @@ export const SNOOZE_LABEL_NAME = "Tern/Snoozed";
  * so its sender says nothing: who the last of them went to does.
  */
 export const THREAD_COLUMNS = `*, CASE WHEN label_ids LIKE '%"SENT"%' AND json_array_length(participants) = 1
-  THEN (SELECT to_addrs FROM messages WHERE thread_id = threads.id ORDER BY date DESC LIMIT 1) END AS sent_to`;
+  THEN (SELECT to_addrs FROM messages WHERE thread_id = threads.id AND account_id = threads.account_id ORDER BY date DESC LIMIT 1) END AS sent_to`;
 
 export function rowToThread(r: Row): ThreadSummary {
   return {
@@ -168,7 +189,7 @@ export async function listThreads(db: Db, opts: ListOptions): Promise<ThreadSumm
 /** One mailbox's list. `splits` are the person's, which a split's own list depends on. */
 export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<ThreadSummary[]> {
   const box = opts.mailbox ?? "inbox";
-  const where: string[] = [];
+  const where: string[] = [ours(db)];
   const binds: unknown[] = [];
   if (box.startsWith("label:")) {
     // Like a split, a label's list is mail to clear: what you mark done leaves it and keeps its label.
@@ -192,7 +213,7 @@ export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<Threa
     binds.push(opts.since);
   }
   if (opts.query?.trim()) {
-    const found = queryWhere(opts.query);
+    const found = queryWhere(db, opts.query);
     where.push(found.sql);
     binds.push(...found.binds);
   }
@@ -203,7 +224,7 @@ export function threadsIn(db: Db, opts: ListOptions, splits: Split[]): Ask<Threa
 }
 
 export const threadRow = (db: Db, id: string): Ask<ThreadSummary | null> => ({
-  stmt: db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`).bind(id),
+  stmt: db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ? AND ${ours(db)}`).bind(id),
   read: ([r]) => (r ? rowToThread(r) : null),
 });
 
@@ -214,7 +235,7 @@ export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummar
   const found: ThreadSummary[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
-    const { results } = await db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all();
+    const { results } = await db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id IN (${chunk.map(() => "?").join(",")}) AND ${ours(db)}`).bind(...chunk).all();
     found.push(...results.map(rowToThread));
   }
   return found;
@@ -224,7 +245,8 @@ export async function getThreadRows(db: Db, ids: string[]): Promise<ThreadSummar
 export const messagesIn = (db: Db, threadId: string): Ask<Message[]> => ({
   stmt: db
     .prepare(
-      "SELECT m.*, o.open_count, o.first_opened_at, o.last_opened_at FROM messages m LEFT JOIN opens o ON o.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date ASC",
+      `SELECT m.*, o.open_count, o.first_opened_at, o.last_opened_at FROM messages m LEFT JOIN opens o ON o.message_id = m.id
+       WHERE m.thread_id = ? AND ${ours(db, "m")} ORDER BY m.date ASC`,
     )
     .bind(threadId),
   read: (rows) => rows.map(rowToMessage),
@@ -236,7 +258,7 @@ export type MessageHead = Pick<Message, "id" | "fromName" | "fromEmail" | "to" |
 
 /** Who wrote each email in a thread and to whom, without what they wrote. */
 export const messageHeads = (db: Db, threadId: string): Ask<MessageHead[]> => ({
-  stmt: db.prepare("SELECT id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date FROM messages WHERE thread_id = ? ORDER BY date ASC").bind(threadId),
+  stmt: db.prepare(`SELECT id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date FROM messages WHERE thread_id = ? AND ${ours(db)} ORDER BY date ASC`).bind(threadId),
   read: (rows) => rows.map(rowToMessage),
 });
 
@@ -252,7 +274,7 @@ export const messageMarks = (db: Db, threadId: string): Ask<MessageMark[]> => ({
   stmt: db
     .prepare(
       `SELECT m.id, m.attachments IS NULL AS incomplete, o.open_count, o.last_opened_at
-       FROM messages m LEFT JOIN opens o ON o.message_id = m.id WHERE m.thread_id = ? ORDER BY m.date ASC`,
+       FROM messages m LEFT JOIN opens o ON o.message_id = m.id WHERE m.thread_id = ? AND ${ours(db, "m")} ORDER BY m.date ASC`,
     )
     .bind(threadId),
   read: (rows) =>
@@ -274,7 +296,7 @@ export function flagsFromLabels(labels: string[]) {
 /** Writes a whole thread (all its messages) as Gmail reports it, replacing what was stored. */
 export async function upsertThread(db: Db, threadId: string, messages: ParsedMessage[], snoozedUntil: number | null) {
   if (!messages.length) {
-    await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
+    await db.prepare(`DELETE FROM threads WHERE id = ? AND ${ours(db)}`).bind(threadId).run();
     return;
   }
   const sorted = [...messages].sort((a, b) => a.date - b.date);
@@ -289,18 +311,19 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
     // A message that wasn't here before, from either side, has the sorter look at the thread again.
     db
       .prepare(
-        `UPDATE threads SET sorted_at = NULL WHERE id = ? AND sorted_at IS NOT NULL
+        `UPDATE threads SET sorted_at = NULL WHERE id = ? AND ${ours(db)} AND sorted_at IS NOT NULL
          AND EXISTS (SELECT 1 FROM json_each(?) WHERE value NOT IN (SELECT id FROM messages WHERE thread_id = ?))`,
       )
       .bind(threadId, JSON.stringify(sorted.filter((m) => !m.labelIds.includes("DRAFT")).map((m) => m.id)), threadId),
     db
       .prepare(
-        `INSERT INTO threads (id, subject, snippet, from_name, from_email, participants, last_message_at, message_count, label_ids, unread, starred, in_inbox, snoozed_until)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO threads (id, subject, snippet, from_name, from_email, participants, last_message_at, message_count, label_ids, unread, starred, in_inbox, snoozed_until, account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${db.account})
          ON CONFLICT (id) DO UPDATE SET subject = excluded.subject, snippet = excluded.snippet, from_name = excluded.from_name,
            from_email = excluded.from_email, participants = excluded.participants, last_message_at = excluded.last_message_at,
            message_count = excluded.message_count, label_ids = excluded.label_ids, unread = excluded.unread,
-           starred = excluded.starred, in_inbox = excluded.in_inbox, snoozed_until = excluded.snoozed_until`,
+           starred = excluded.starred, in_inbox = excluded.in_inbox, snoozed_until = excluded.snoozed_until
+           WHERE threads.account_id = excluded.account_id`,
       )
       .bind(
         threadId,
@@ -317,12 +340,12 @@ export async function upsertThread(db: Db, threadId: string, messages: ParsedMes
         flags.in_inbox,
         snoozedUntil,
       ),
-    db.prepare("DELETE FROM messages WHERE thread_id = ?").bind(threadId),
+    db.prepare(`DELETE FROM messages WHERE thread_id = ? AND ${ours(db)}`).bind(threadId),
     ...sorted.map((m) =>
       db
         .prepare(
-          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments, bcc_addrs)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO messages (id, thread_id, from_name, from_email, to_addrs, cc_addrs, reply_to, subject, date, snippet, body_text, body_html, message_id_header, references_header, label_ids, attachments, bcc_addrs, account_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${db.account})`,
         )
         .bind(
           m.id,
@@ -355,8 +378,8 @@ export const packageNotices = (db: Db, m: Pick<ParsedMessage, "id" | "threadId" 
   notices.map((n, seq) =>
     db
       .prepare(
-        `INSERT OR REPLACE INTO package_notices (message_id, seq, thread_id, date, status, store, carrier, tracking, order_number, due, hours, place)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO package_notices (message_id, seq, thread_id, date, status, store, carrier, tracking, order_number, due, hours, place, account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${db.account})`,
       )
       .bind(m.id, seq, m.threadId, m.date, n.status, n.store, n.carrier, n.tracking, n.order, n.due, n.hours, n.place),
   );
@@ -379,7 +402,7 @@ export function relabel(db: Db, threadId: string, add: string[], remove: string[
   if (snoozedUntil !== undefined) set.push("snoozed_until = ?4");
   const binds = [JSON.stringify(remove), JSON.stringify(add), threadId, ...(snoozedUntil !== undefined ? [snoozedUntil] : [])];
   return {
-    stmt: db.prepare(`UPDATE threads SET ${set.join(", ")} WHERE id = ?3 RETURNING ${THREAD_COLUMNS}`).bind(...binds),
+    stmt: db.prepare(`UPDATE threads SET ${set.join(", ")} WHERE id = ?3 AND ${ours(db)} RETURNING ${THREAD_COLUMNS}`).bind(...binds),
     read: ([r]) => (r ? rowToThread(r) : null),
   };
 }
@@ -412,7 +435,7 @@ export function sectionsFrom(db: Db, all: Label[], split = false): Ask<Section[]
     ]),
   ];
   return {
-    stmt: db.prepare(`SELECT ${columns.join(", ")} FROM threads`).bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`)),
+    stmt: db.prepare(`SELECT ${columns.join(", ")} FROM threads WHERE ${ours(db)}`).bind(...labels.map((l) => `%${JSON.stringify(l.id)}%`)),
     read: ([n = {}]) => {
       const count = (key: string) => Number(n[key] ?? 0);
       const counts = (key: string) => ({ count: count(key), unread: count(`${key}_unread`) });
@@ -437,7 +460,7 @@ export function sectionsFrom(db: Db, all: Label[], split = false): Ask<Section[]
 // ---------- labels ----------
 
 export const allLabels = (db: Db): Ask<Label[]> => ({
-  stmt: db.prepare("SELECT * FROM labels ORDER BY type DESC, name ASC"),
+  stmt: db.prepare(`SELECT * FROM labels WHERE ${ours(db)} ORDER BY type DESC, name ASC`),
   read: (rows) => rows.map((r) => ({ id: String(r.id), name: String(r.name), type: r.type === "system" ? "system" : "user" })),
 });
 
@@ -461,29 +484,38 @@ export async function listShownLabels(db: Db): Promise<Label[]> {
 
 export async function upsertLabel(db: Db, label: Label) {
   await db
-    .prepare("INSERT INTO labels (id, name, type) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name, type = excluded.type")
+    .prepare(`INSERT INTO labels (id, name, type, account_id) VALUES (?, ?, ?, ${db.account}) ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, type = excluded.type`)
     .bind(label.id, label.name, label.type)
     .run();
 }
 
 // ---------- settings ----------
 
+/** Each account has its own settings, from its signature to how far sync got. The first account's are stored under their plain names. */
+export const settingKey = (db: Db, key: string): string => (db.account === FIRST_ACCOUNT ? key : `${settingPrefix(db)}${key}`);
+
+/** What the names of an added account's settings start with. */
+export const settingPrefix = (db: Db): string => `account:${db.account}:`;
+
 export async function getSetting(db: Db, key: string): Promise<string | null> {
-  const r = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first<{ value: string }>();
+  const r = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(settingKey(db, key)).first<{ value: string }>();
   return r?.value ?? null;
 }
 
 /** Several settings at once, by key. One that was never set is missing. */
 export const settingsFor = (db: Db, ...keys: string[]): Ask<Record<string, string | undefined>> => ({
-  stmt: db.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map(() => "?").join(", ")})`).bind(...keys),
-  read: (rows) => Object.fromEntries(rows.map((r) => [String(r.key), String(r.value)])),
+  stmt: db.prepare(`SELECT key, value FROM settings WHERE key IN (${keys.map(() => "?").join(", ")})`).bind(...keys.map((k) => settingKey(db, k))),
+  read: (rows) => {
+    const found = new Map(rows.map((r) => [String(r.key), String(r.value)]));
+    return Object.fromEntries(keys.map((k) => [k, found.get(settingKey(db, k))]));
+  },
 });
 
 /** Stores a setting. One that already has this value isn't written again. */
 export const storing = (db: Db, key: string, value: string): Stmt =>
   db
     .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value")
-    .bind(key, value);
+    .bind(settingKey(db, key), value);
 
 export async function setSetting(db: Db, key: string, value: string) {
   await storing(db, key, value).run();
@@ -492,6 +524,7 @@ export async function setSetting(db: Db, key: string, value: string) {
 // ---------- account ----------
 
 export interface AccountRow {
+  id: number;
   email: string;
   refresh_token: string | null;
   access_token: string | null;
@@ -502,7 +535,7 @@ export interface AccountRow {
 }
 
 export const accountRow = (db: Db): Ask<AccountRow | null> => ({
-  stmt: db.prepare("SELECT * FROM account WHERE id = 1"),
+  stmt: db.prepare("SELECT * FROM account WHERE id = ?").bind(db.account),
   read: ([r]) => (r as unknown as AccountRow | undefined) ?? null,
 });
 

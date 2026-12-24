@@ -1,6 +1,6 @@
 import type { Label, Split, SplitTab } from "../shared/types";
 import type { Ask, Db } from "./db";
-import { askOne, getSetting, isHiddenLabel, listLabels, setSetting } from "./db";
+import { askOne, getSetting, isHiddenLabel, listLabels, ours, setSetting } from "./db";
 
 // The split inbox: tabs the person defines, each one the inbox threads that carry any of its labels.
 // A thread shows in the first split it matches, so every inbox thread is in exactly one tab, and
@@ -111,7 +111,7 @@ export function splitTabs(db: Db, splits: Split[]): Ask<SplitTab[]> {
   const tab = `CASE ${matches.map((m, i) => `WHEN ${m.sql} THEN ${i}`).join(" ")} ELSE -1 END`;
   return {
     stmt: db
-      .prepare(`SELECT ${tab} AS tab, COUNT(*) AS n, SUM(unread) AS u FROM threads WHERE ${INBOX} GROUP BY 1`)
+      .prepare(`SELECT ${tab} AS tab, COUNT(*) AS n, SUM(unread) AS u FROM threads WHERE ${ours(db)} AND ${INBOX} GROUP BY 1`)
       .bind(...matches.flatMap((m) => m.binds)),
     read: (rows) => {
       const counts = new Map(rows.map((r) => [Number(r.tab), r]));

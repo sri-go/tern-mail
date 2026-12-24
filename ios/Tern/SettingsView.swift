@@ -3,10 +3,13 @@ import UIKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(\.dismiss) private var dismiss
     @State private var newToken: String?
     @State private var confirmRotate = false
     @State private var confirmSignOut = false
+    /// Why adding, removing or signing in to an account didn't work.
+    @State private var accountProblem: String?
 
     var body: some View {
         NavigationStack {
@@ -26,9 +29,12 @@ struct SettingsView: View {
                             Text(problem)
                                 .font(.footnote)
                                 .foregroundStyle(.red)
+                            if accounts.canAdd { SignInAgainButton(title: "Sign in again", problem: $accountProblem) }
                         }
                     }
                 }
+
+                if accounts.canAdd { accountsSection }
 
                 if let sorter = model.sorter {
                     Section {
@@ -179,11 +185,55 @@ struct SettingsView: View {
             }
             .confirmationDialog("Sign out of Tern?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) {
-                    Task { await model.signOut() }
+                    Task { await accounts.signOut() }
                 }
             } message: {
-                Text(model.signOutWarning)
+                Text(accounts.signOutWarning)
             }
+        }
+    }
+
+    private var accountsSection: some View {
+        Section {
+            if accounts.several {
+                ForEach(accounts.all) { account in
+                    Button { accounts.open(account.id) } label: {
+                        HStack(spacing: 12) {
+                            AccountBadge(account: account, size: 30)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.email)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                if account.id != accounts.openId, let note = account.note {
+                                    Text(note)
+                                        .font(.footnote)
+                                        .foregroundStyle(account.problem == nil ? Color.secondary : Color.red)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if account.id == accounts.openId {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.accentColor)
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(account.id == accounts.openId ? .isSelected : [])
+                }
+            }
+            AddAccountButton(title: "Add account", problem: $accountProblem)
+            if model.accountId != Accounts.first { RemoveAccountButton(title: "Remove this account", problem: $accountProblem) }
+            if let accountProblem {
+                Text(accountProblem)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        } header: {
+            Text("Accounts")
+        } footer: {
+            Text(accounts.several ? "You can also switch by tapping the title above your mail. The settings below are this account's own." : "Add another Gmail account and switch between the two. Each has its own inbox and settings.")
         }
     }
 

@@ -7,6 +7,7 @@ import {
   getSetting,
   getThreadRows,
   listLabels,
+  ours,
   relabel,
   setSetting,
   settingsFor,
@@ -78,7 +79,7 @@ interface StoredThread {
 
 async function storedThread(db: Db, threadId: string): Promise<StoredThread> {
   const [thread, messages] = await ask(db, threadRow(db, threadId), {
-    stmt: db.prepare("SELECT id, label_ids, attachments IS NULL AS incomplete FROM messages WHERE thread_id = ?").bind(threadId),
+    stmt: db.prepare(`SELECT id, label_ids, attachments IS NULL AS incomplete FROM messages WHERE thread_id = ? AND ${ours(db)}`).bind(threadId),
     read: (rows) => rows.map((r) => ({ id: String(r.id), labels: JSON.parse(String(r.label_ids)) as string[], incomplete: Boolean(r.incomplete) })),
   });
   return { thread, messages };
@@ -110,7 +111,7 @@ async function fetchThread(gmail: GmailClient, threadId: string, format?: "minim
 export async function refreshThread(gmail: GmailClient, db: Db, threadId: string): Promise<boolean> {
   const [thread, stored] = await Promise.all([fetchThread(gmail, threadId), storedThread(db, threadId)]);
   if (!thread) {
-    if (stored.thread) await db.prepare("DELETE FROM threads WHERE id = ?").bind(threadId).run();
+    if (stored.thread) await db.prepare(`DELETE FROM threads WHERE id = ? AND ${ours(db)}`).bind(threadId).run();
     return stored.thread !== null;
   }
   const messages = (thread.messages ?? []).map(parseGmailMessage);
@@ -150,7 +151,7 @@ export async function refreshLabels(gmail: GmailClient, db: Db, threadId: string
     relabel(db, threadId, labels.filter((l) => !before.includes(l)), before.filter((l) => !labels.includes(l))).stmt,
     ...messages
       .filter((m) => !sameSet(known.get(m.id)!, m.labels))
-      .map((m) => db.prepare("UPDATE messages SET label_ids = ? WHERE id = ?").bind(JSON.stringify(m.labels), m.id)),
+      .map((m) => db.prepare(`UPDATE messages SET label_ids = ? WHERE id = ? AND ${ours(db)}`).bind(JSON.stringify(m.labels), m.id)),
   ]);
   return true;
 }
@@ -170,7 +171,7 @@ export async function fillAttachments(db: Db, gmail: GmailClient, maxThreads: nu
   if (limit <= 0 || !(await getAccount(db))?.refresh_token || (await getSetting(db, ATTACHMENTS_FILLED_KEY))) return 0;
   const { results } = await db
     .prepare(
-      `SELECT id FROM threads WHERE EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id AND m.attachments IS NULL)
+      `SELECT id FROM threads WHERE ${ours(db)} AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id AND m.attachments IS NULL)
        ORDER BY last_message_at DESC LIMIT ?`,
     )
     .bind(limit)
@@ -241,7 +242,7 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
       } catch (err) {
         // Gmail forgets history after about a week; start over from a fresh list.
         if (err instanceof GmailError && err.status === 404) {
-          await db.prepare("UPDATE account SET history_id = NULL WHERE id = 1").run();
+          await db.prepare("UPDATE account SET history_id = NULL WHERE id = ?").bind(db.account).run();
           return syncGmail(env, db, gmail, maxThreads);
         }
         throw err;
@@ -271,15 +272,15 @@ export async function syncGmail(env: Env, db: Db, gmail = new GmailClient(env, d
     await db.batch([
       ...queueWrite(db, queue, stored),
       ...(changed ? [storing(db, MAIL_CHANGED_KEY, String(Date.now()))] : []),
-      db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL, history_id = COALESCE(?, history_id) WHERE id = 1").bind(Date.now(), historyId()),
+      db.prepare("UPDATE account SET last_sync_at = ?, last_sync_error = NULL, history_id = COALESCE(?, history_id) WHERE id = ?").bind(Date.now(), historyId(), db.account),
     ]);
     return { queued: queue.length - before + batch.length, fetched: batch.length, remaining: queue.length, fullResync };
   } catch (err) {
     await db.batch([
       ...queueWrite(db, queue, stored),
       db
-        .prepare("UPDATE account SET last_sync_error = ?, history_id = COALESCE(?, history_id) WHERE id = 1")
-        .bind(err instanceof Error ? err.message.slice(0, 500) : String(err), historyId()),
+        .prepare("UPDATE account SET last_sync_error = ?, history_id = COALESCE(?, history_id) WHERE id = ?")
+        .bind(err instanceof Error ? err.message.slice(0, 500) : String(err), historyId(), db.account),
     ]);
     throw err;
   }

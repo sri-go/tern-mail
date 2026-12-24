@@ -1,6 +1,6 @@
 import type { Contact } from "../shared/types";
 import type { Db } from "./db";
-import { getAccount } from "./db";
+import { getAccount, ours } from "./db";
 import { parseAddressList } from "./mime";
 
 /** How far back to look, and how many people the apps keep for completing addresses. */
@@ -20,7 +20,7 @@ export async function listContacts(db: Db, now = Date.now()): Promise<Contact[]>
   const { results } = await db
     .prepare(
       `SELECT from_name, from_email, to_addrs, cc_addrs, date, CASE WHEN from_email = ? THEN bcc_addrs ELSE '' END AS bcc
-       FROM messages ORDER BY date DESC LIMIT ${MESSAGES}`,
+       FROM messages WHERE ${ours(db)} ORDER BY date DESC LIMIT ${MESSAGES}`,
     )
     .bind(me)
     .all<{ from_name: string; from_email: string; to_addrs: string; cc_addrs: string; date: number; bcc: string }>();

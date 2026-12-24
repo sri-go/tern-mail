@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 // What Tern keeps on this device, so it opens at once and works without a connection: the lists as last
 // seen, every email from the last 30 days, the images of emails you've opened, and whatever you did
@@ -57,9 +58,19 @@ nonisolated struct SavedLists: Codable, Sendable {
     }
 }
 
-/// The mail on this device's disk. It's all under one folder that signing out deletes.
+/// One account's mail on this device's disk. It's all under one folder that signing out deletes.
 actor OfflineStore {
-    static let shared = OfflineStore()
+    /// Each account's, made when it's first asked for.
+    private nonisolated static let stores = Mutex<[Int: OfflineStore]>([:])
+
+    nonisolated static func of(_ account: Int) -> OfflineStore {
+        stores.withLock { stores in
+            if let store = stores[account] { return store }
+            let store = OfflineStore(account)
+            stores[account] = store
+            return store
+        }
+    }
 
     nonisolated static let days = 30.0
     /// Tells one build of the app from another. Its number stays the same between builds, but its file's date doesn't.
@@ -70,15 +81,23 @@ actor OfflineStore {
     private nonisolated static let imageBytes = 200 << 20
 
     private nonisolated static let root = URL.applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "dev.tern.mail", directoryHint: .isDirectory)
-    private nonisolated static let folder = root.appending(path: "Mail", directoryHint: .isDirectory)
-    private nonisolated static let savedFile = folder.appending(path: "lists.json")
-    private nonisolated static let contactsFile = folder.appending(path: "contacts.json")
-    private nonisolated static let searchesFile = folder.appending(path: "searches.json")
-    private nonisolated static let indexFile = folder.appending(path: "index.json")
-    private nonisolated static let threads = folder.appending(path: "threads", directoryHint: .isDirectory)
-    private nonisolated static let images = folder.appending(path: "images", directoryHint: .isDirectory)
+    private let folder: URL
+    private nonisolated var accountsFile: URL { folder.appending(path: "accounts.json") }
+    private nonisolated var savedFile: URL { folder.appending(path: "lists.json") }
+    private nonisolated var contactsFile: URL { folder.appending(path: "contacts.json") }
+    private nonisolated var searchesFile: URL { folder.appending(path: "searches.json") }
+    private nonisolated var indexFile: URL { folder.appending(path: "index.json") }
+    private nonisolated var threads: URL { folder.appending(path: "threads", directoryHint: .isDirectory) }
+    private nonisolated var images: URL { folder.appending(path: "images", directoryHint: .isDirectory) }
     /// Apart from the mail, so it outlives a sign-in that has expired: nothing you wrote is thrown away for that.
-    private nonisolated static let waitingFile = root.appending(path: "waiting.json")
+    private let waitingFile: URL
+
+    private init(_ account: Int) {
+        // The first account's keep the names from when there was only one.
+        let suffix = account == Accounts.first ? "" : " \(account)"
+        folder = Self.root.appending(path: "Mail\(suffix)", directoryHint: .isDirectory)
+        waitingFile = Self.root.appending(path: "waiting\(suffix).json")
+    }
 
     /// A thread on disk: its row in a list, and how much of it was saved.
     private struct Entry: Codable {
@@ -92,7 +111,7 @@ actor OfflineStore {
     }
 
     /// Read when it's first needed, off the main thread: launching doesn't need it.
-    private lazy var index: [String: Entry] = Self.read(Self.indexFile) ?? [:]
+    private lazy var index: [String: Entry] = Self.read(indexFile) ?? [:]
     /// What a search looks at in each thread, read from disk by the first one.
     private var words: [String: MailQuery.Thread] = [:]
     private var indexSave: Task<Void, Never>?
@@ -106,12 +125,12 @@ actor OfflineStore {
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    private nonisolated static func write<T: Encodable>(_ value: T, to url: URL) {
+    private nonisolated func write<T: Encodable>(_ value: T, to url: URL) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         write(data, to: url)
     }
 
-    private nonisolated static func write(_ data: Data, to url: URL) {
+    private nonisolated func write(_ data: Data, to url: URL) {
         let parent = url.deletingLastPathComponent()
         if !FileManager.default.fileExists(atPath: parent.path) {
             try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -124,8 +143,8 @@ actor OfflineStore {
         try? data.write(to: url, options: .atomic)
     }
 
-    private nonisolated static func file(_ id: String) -> URL {
-        threads.appending(path: name(id) + ".json", directoryHint: .notDirectory)
+    private nonisolated func file(_ id: String) -> URL {
+        threads.appending(path: Self.name(id) + ".json", directoryHint: .notDirectory)
     }
 
     /// A file name for anything, however long or odd.
@@ -137,38 +156,62 @@ actor OfflineStore {
     // ---------- the lists ----------
 
     /// Read while the app starts, before its first frame, so that frame already has your mail.
-    nonisolated static func savedMail() -> SavedMail? { read(savedFile) }
+    nonisolated func savedMail() -> SavedMail? { Self.read(savedFile) }
 
     func save(_ mail: SavedMail) {
-        if open { Self.write(mail, to: Self.savedFile) }
+        if open { write(mail, to: savedFile) }
+    }
+
+    /// The accounts there are, kept with the first one's mail.
+    nonisolated func accounts() -> SavedAccounts? { Self.read(accountsFile) }
+
+    func save(_ accounts: SavedAccounts) {
+        if open { write(accounts, to: accountsFile) }
     }
 
     /// Apart from the rest, as only writing an email needs them.
-    func contacts() -> [Contact] { Self.read(Self.contactsFile) ?? [] }
+    func contacts() -> [Contact] { Self.read(contactsFile) ?? [] }
 
     func save(contacts: [Contact]) {
-        if open { Self.write(contacts, to: Self.contactsFile) }
+        if open { write(contacts, to: contactsFile) }
     }
 
     // ---------- what hasn't reached the server ----------
 
-    nonisolated static func waiting() -> Waiting? { read(waitingFile) }
+    nonisolated func waiting() -> Waiting? { Self.read(waitingFile) }
 
     /// At once rather than in the background: it's the only copy.
-    nonisolated static func save(_ waiting: Waiting) { write(waiting, to: waitingFile) }
+    nonisolated func save(_ waiting: Waiting) { write(waiting, to: waitingFile) }
 
     // ---------- signing in and out ----------
 
-    /// Deletes the mail, and saves nothing more until the next sign-in.
-    func wipe() {
+    /// Deletes the mail, and saves nothing more until the next sign-in. `withWaiting` is for an account
+    /// that's gone for good.
+    func wipe(withWaiting: Bool = false) {
         open = false
         indexSave?.cancel()
         index = [:]
         words = [:]
-        try? FileManager.default.removeItem(at: Self.folder)
+        try? FileManager.default.removeItem(at: folder)
+        if withWaiting { try? FileManager.default.removeItem(at: waitingFile) }
     }
 
-    func start() { open = true }
+    private func start() { open = true }
+
+    /// Every account's, also of those that weren't on screen since Tern opened.
+    static func wipeAll() async {
+        for store in stores.withLock({ Array($0.values) }) { await store.wipe() }
+        for url in contents(of: root) where url.lastPathComponent.hasPrefix("Mail ") { try? FileManager.default.removeItem(at: url) }
+    }
+
+    static func startAll() async {
+        for store in stores.withLock({ Array($0.values) }) { await store.start() }
+    }
+
+    /// What you did in any account that hasn't reached the server, once you've said it may go.
+    nonisolated static func deleteWaiting() {
+        for url in contents(of: root) where url.lastPathComponent.hasPrefix("waiting") { try? FileManager.default.removeItem(at: url) }
+    }
 
     // ---------- emails ----------
 
@@ -181,7 +224,7 @@ actor OfflineStore {
             // The email is here already. Only its place in the lists may be new, or that you opened it today.
             if old.row == entry.row, entry.savedAt.timeIntervalSince(old.savedAt) < 86400 { return }
         } else {
-            Self.write(detail, to: Self.file(detail.id))
+            write(detail, to: file(detail.id))
             words[detail.id] = nil
         }
         index[detail.id] = entry
@@ -189,7 +232,7 @@ actor OfflineStore {
     }
 
     func detail(_ id: String) -> ThreadDetail? {
-        guard let entry = index[id], var kept: ThreadDetail = Self.read(Self.file(id)) else { return nil }
+        guard let entry = index[id], var kept: ThreadDetail = Self.read(file(id)) else { return nil }
         // Asked for in full once after an update of the app.
         if entry.build != Self.build { kept.version = nil }
         return kept
@@ -218,8 +261,8 @@ actor OfflineStore {
         let cutoff = Date.now.addingTimeInterval(-Self.days * 86400)
         index = index.filter { ids.contains($0.key) || $0.value.savedAt > cutoff }
         words = words.filter { index[$0.key] != nil }
-        let used = Set(index.keys.map { Self.file($0).lastPathComponent })
-        for url in Self.contents(of: Self.threads) where !used.contains(url.lastPathComponent) {
+        let used = Set(index.keys.map { file($0).lastPathComponent })
+        for url in Self.contents(of: threads) where !used.contains(url.lastPathComponent) {
             try? FileManager.default.removeItem(at: url)
         }
         saveIndex()
@@ -236,7 +279,7 @@ actor OfflineStore {
         indexSave = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, open else { return }
-            Self.write(index, to: Self.indexFile)
+            write(index, to: indexFile)
         }
     }
 
@@ -286,7 +329,7 @@ actor OfflineStore {
 
     // With the mail, so they never leave this device and signing out deletes them.
 
-    func searches() -> [String] { Self.read(Self.searchesFile) ?? [] }
+    func searches() -> [String] { Self.read(searchesFile) ?? [] }
 
     /// Puts it first, once. Returns them all.
     func keep(search text: String) -> [String] {
@@ -301,7 +344,7 @@ actor OfflineStore {
     private func save(searches: [String]) -> [String] {
         guard open else { return [] }
         let kept = Array(searches.prefix(20))
-        Self.write(kept, to: Self.searchesFile)
+        write(kept, to: searchesFile)
         return kept
     }
 
@@ -315,12 +358,12 @@ actor OfflineStore {
 
     func keepImage(_ data: Data, type: String, from address: String) {
         guard open else { return }
-        Self.write(Data(type.utf8) + Data([10]) + data, to: Self.images.appending(path: Self.name(address)))
+        write(Data(type.utf8) + Data([10]) + data, to: images.appending(path: Self.name(address)))
     }
 
     /// Without waiting for whatever else is being saved or searched. `age` is the oldest that will do, in seconds.
-    @concurrent nonisolated static func image(from address: String, newerThan age: TimeInterval? = nil) async -> (data: Data, type: String)? {
-        let url = images.appending(path: name(address))
+    @concurrent nonisolated func image(from address: String, newerThan age: TimeInterval? = nil) async -> (data: Data, type: String)? {
+        let url = images.appending(path: Self.name(address))
         if let age {
             guard let saved = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, saved.timeIntervalSinceNow > -age else { return nil }
         }
@@ -331,7 +374,7 @@ actor OfflineStore {
     /// Past the limit, the images saved longest ago go first.
     private func pruneImages() {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-        let files = Self.contents(of: Self.images, Array(keys)).map { url in
+        let files = Self.contents(of: images, Array(keys)).map { url in
             let values = try? url.resourceValues(forKeys: keys)
             return (url: url, saved: values?.contentModificationDate ?? .distantPast, size: values?.fileSize ?? 0)
         }.sorted { $0.saved > $1.saved }

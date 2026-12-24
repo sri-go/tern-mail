@@ -2,18 +2,20 @@ import SwiftUI
 
 @main
 struct TernApp: App {
-    @State private var model = AppModel()
+    @State private var accounts = Accounts()
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(model)
+                .environment(accounts)
+                .environment(accounts.current)
         }
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -33,6 +35,8 @@ struct RootView: View {
                     }
                     .onChange(of: scenePhase) { if scenePhase == .active { Task { await model.reloadIfChanged() } } }
                     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in model.freeMemory() }
+                    // Another account starts afresh, on its inbox and with nothing of the last one's open.
+                    .id(model.accountId)
             } else {
                 SignInView()
             }
@@ -40,7 +44,7 @@ struct RootView: View {
         .animation(Motion.move, value: model.signedIn)
         .task {
             await debugFillAppleCalendar()
-            await debugDemoSignIn(model)
+            await debugDemoSignIn(accounts)
         }
     }
 }
