@@ -35,23 +35,29 @@ struct MacPackageList: View {
     @ViewBuilder
     private func section(_ title: String, _ packages: [Package]) -> some View {
         if !packages.isEmpty {
-            Section(title) {
-                ForEach(packages) { package in
-                    HStack(spacing: 12) {
-                        PackageRow(package: package)
-                        if let page = package.trackingPage {
-                            Button("Track") { openURL(page) }
-                                .controlSize(.small)
-                                .help("Open the \(package.carrier ?? "carrier") tracking page")
-                        }
+            // A row and not a Section header: the list pins the first header under the tabs, away from its rows.
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.top, 8)
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+                .accessibilityAddTraits(.isHeader)
+            ForEach(packages) { package in
+                HStack(spacing: 12) {
+                    PackageRow(package: package)
+                    if let page = package.trackingPage {
+                        Button("Track") { openURL(page) }
+                            .controlSize(.small)
+                            .help("Open the \(package.carrier ?? "carrier") tracking page")
                     }
-                    .tag(package.id)
-                    .contextMenu {
-                        if let page = package.trackingPage {
-                            Button("Track Package", systemImage: "arrow.up.right") { openURL(page) }
-                        }
-                        CopyTrackingButton(package: package)
+                }
+                .tag(package.id)
+                .contextMenu {
+                    if let page = package.trackingPage {
+                        Button("Track Package", systemImage: "arrow.up.right") { openURL(page) }
                     }
+                    CopyTrackingButton(package: package)
                 }
             }
         }
