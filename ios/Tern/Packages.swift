@@ -155,15 +155,10 @@ nonisolated extension Package {
 }
 
 extension AppModel {
-    /// What the bar, the tabs and the sidebar call the list. Not a mailbox, so the server isn't asked for it.
+    /// What the iPhone's side menu and the Mac's sidebar call the page. Not a mailbox, so the server isn't asked for it.
     static let packagesPlace = "tern:packages"
 
     var comingPackages: [Package] { packages.filter { $0.status != .delivered } }
-
-    /// Whether a list holds your orders, which is where Packages goes beside.
-    func isOrders(name: String, labels: [String]) -> Bool {
-        labels.contains { categories[$0] == .receipts } || ["orders", "receipts"].contains(name.lowercased())
-    }
 }
 
 struct CopyTrackingButton: View {

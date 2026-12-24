@@ -165,7 +165,7 @@ struct SplitTabBar: View {
 
     var body: some View {
         let tabs = tabs
-        if model.splitsOn, model.visibleSplits.count > 1 || !model.packages.isEmpty {
+        if model.splitsOn, model.visibleSplits.count > 1 {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
@@ -189,23 +189,16 @@ struct SplitTabBar: View {
         }
     }
 
-    private var chosen: String { places.contains(ui.sidebar) ? ui.sidebar : model.activeSplit }
-    /// The tabs that aren't a list of mail.
-    private let places = [AppModel.todayPlace, AppModel.packagesPlace]
+    private var chosen: String { ui.sidebar == AppModel.todayPlace ? ui.sidebar : model.activeSplit }
 
-    /// Today, then the splits, with Packages after your orders while there are any.
+    /// Today, then the splits.
     private var tabs: [SplitTab] {
-        var tabs = [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
-        guard !model.packages.isEmpty || chosen == AppModel.packagesPlace else { return tabs }
-        let orders = tabs.lastIndex { model.isOrders(name: $0.name, labels: $0.labels) }
-        let packages = SplitTab(id: AppModel.packagesPlace, name: "Packages", labels: [], count: model.comingPackages.count, unread: 0)
-        tabs.insert(packages, at: orders.map { $0 + 1 } ?? tabs.endIndex)
-        return tabs
+        [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
     }
 
     private func open(_ tab: SplitTab) {
-        guard !places.contains(tab.id) else { return ui.choose(tab.id, model: model) }
-        if places.contains(ui.sidebar) { ui.choose("inbox", model: model) }
+        guard tab.id != AppModel.todayPlace else { return ui.choose(tab.id, model: model) }
+        if ui.sidebar == AppModel.todayPlace { ui.choose("inbox", model: model) }
         Task { await model.select(split: tab.id) }
     }
 

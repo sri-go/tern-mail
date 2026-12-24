@@ -122,7 +122,7 @@ jobs:
               -H 'content-type: application/json' -d "{\"splits\":$1}"
           }
           splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
-          shoot packages "-startTab packages -snapshotWidth 1512"
+          shoot packages "-startTab packages -sidebarShown YES -snapshotWidth 1512"
           shoot packages-dark "-startTab delivered -snapshotDark YES -snapshotWidth 1512"
           splits '[{"id":"needs","name":"Needs reply","labels":["Label_needs_reply"]},{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
           shoot today-undo "-startTab todayundo -clock 9:05 -snapshotWidth 1512"

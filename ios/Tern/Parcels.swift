@@ -55,7 +55,8 @@ struct ParcelsPage: View {
         .scrollTargetBehavior(.viewAligned)
         // Nil comes while it settles, and there's always a box in the middle.
         .scrollPosition(id: Binding(get: { package.id }, set: { if let id = $0, id != shown { shown = id } }), anchor: .center)
-        .scrollIndicators(.hidden)
+        // Hidden isn't enough on a Mac with a mouse, which keeps its scroll bars.
+        .scrollIndicators(.never)
         .scrollClipDisabled()
         .onAppear { arrived = true }
         .task {
