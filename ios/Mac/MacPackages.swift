@@ -22,7 +22,7 @@ struct MacTravelList: View {
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        MacBeltList(items: model.bookings, first: model.nextBooking()) { shown, reading, openEmail in
+        MacBeltList(items: model.bookings, first: model.nextBooking) { shown, reading, openEmail in
             PassesPage(shown: shown, reading: reading, openEmail: openEmail)
         } empty: {
             PassesPage.none

@@ -17,7 +17,7 @@ struct PassesPage: View {
         // A stub tears off when the flight leaves, email or not.
         TimelineView(.everyMinute) { clock in
             let now = debugTravelClock(clock.date, model.bookings)
-            let middle = model.bookings.first { $0.id == shown } ?? model.nextBooking(now: now)
+            let middle = model.bookings.first { $0.id == shown } ?? model.nextBooking
             VStack(spacing: 0) {
                 if let middle { trip(middle.trip) }
                 Belt(items: model.bookings, shown: Binding(get: { middle?.id }, set: { shown = $0 }), size: PassCard.size) { booking, current in

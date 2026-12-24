@@ -201,7 +201,10 @@ extension AppModel {
     var comingBookings: [Booking] { bookings.filter { $0.status != .canceled && !$0.over(.now) } }
 
     /// The one to open on.
-    func nextBooking(now: Date = .now) -> Booking? { bookings.first { $0.status != .canceled && !$0.over(now) } ?? bookings.first }
+    var nextBooking: Booking? {
+        let now = debugTravelClock(.now, bookings)
+        return bookings.first { $0.status != .canceled && !$0.over(now) } ?? bookings.first
+    }
 
     /// Whether a list ("split:<id>" or "label:<id>") holds the mail sorted as travel.
     func isTravelMail(_ place: String) -> Bool {

@@ -192,7 +192,7 @@ final class MacUI {
         }
         if showsMail { selectedThread = model.threads.first?.id }
         if id == AppModel.packagesPlace, let first = model.packages.first { show(first) }
-        if id == AppModel.travelPlace, let next = model.nextBooking() { show(next) }
+        if id == AppModel.travelPlace, let next = model.nextBooking { show(next) }
     }
 
     /// Starts an event in the calendar, from wherever you are.

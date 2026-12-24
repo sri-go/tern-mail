@@ -70,7 +70,8 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
         .scrollTargetBehavior(.viewAligned)
         // Nil comes while it settles, and there's always one in the middle.
         .scrollPosition(id: Binding(get: { middle.id }, set: { if let id = $0, id != shown { shown = id } }), anchor: .center)
-        .scrollIndicators(.hidden)
+        // Hidden still leaves a bar under them on a Mac set to always show one.
+        .scrollIndicators(.never)
         .scrollClipDisabled()
         .onAppear { arrived = true }
         .task {
