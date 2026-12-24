@@ -73,13 +73,12 @@ jobs:
           sleep 14
           osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '$PID') to true' || true
           sleep 1
-          ./keys type:/ wait:2 shot:k01-open type:fr wait:1 shot:k02-fr key:125 wait:1 shot:k03-down key:36 wait:2 shot:k04-return
-          ./keys type:le wait:1 shot:k05-name key:125 wait:0.5 key:36 wait:3 shot:k06-picked
-          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1.5 shot:k07-recent key:125 wait:0.5 key:36 wait:3 shot:k08-recent-picked
-          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1 type:invoice wait:0.5 shot:k09-word key:36 wait:3 shot:k10-word-run
-          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1 type:is:un wait:1 shot:k11-unread key:125 wait:0.5 key:36 wait:3 shot:k12-unread-run
-          ./keys cmd:3 wait:1 cmd:0 key:51 wait:1.5 shot:k13-recents key:125 key:125 key:125 wait:0.3 shot:k14-third key:125 wait:0.5 shot:k15-fourth key:36 wait:2 shot:k16-cleared
-          ./keys cmd:0 key:51 wait:1.5 shot:k17-after
+          ./keys type:/ wait:2 shot:k01-open type:fr wait:1 shot:k02-fr key:125 wait:1 key:36 wait:1.5 shot:k04-return
+          ./keys type:le wait:1 key:125 wait:0.5 key:36 wait:3 shot:k06-picked
+          ./keys cmd:0 key:51 wait:1 type:invoice wait:0.5 key:36 wait:3 shot:k10-word-run
+          ./keys cmd:0 key:51 wait:1 key:125 wait:1 shot:k11-two-recent click:850,285 wait:2.5 shot:k12-clicked-filter
+          ./keys cmd:0 key:51 wait:1 key:125 wait:1 shot:k13-recent click:850,190 wait:1.5 shot:k14-clicked-clear
+          ./keys key:53 wait:0.5 key:53 wait:1 shot:k15-escaped type:/ wait:1.5 shot:k16-again
           kill $PID; cat app.log | tail -20
           grep -E "GET|rror" worker.log | grep threads | tail -40
           ls -la shots

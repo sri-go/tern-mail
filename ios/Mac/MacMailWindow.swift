@@ -6,6 +6,7 @@ struct MacMailWindow: View {
     @Environment(MacUI.self) private var ui
     @EnvironmentObject private var updater: MacUpdater
     @FocusState private var searchFocused: Bool
+    @State private var suggesting = false
 
     var body: some View {
         @Bindable var ui = ui
@@ -39,9 +40,16 @@ struct MacMailWindow: View {
             MacDetail()
         }
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
-        .searchSuggestions { MacSearchSuggestions() }
+        .searchSuggestions { if suggesting { MacSearchSuggestions() } }
         .searchFocused($searchFocused)
-        .task(id: searchFocused) { if searchFocused { await model.loadSearchHelp() } }
+        .task(id: searchFocused) {
+            guard searchFocused else { return suggesting = false }
+            // In a narrow window the field widens first, and the menu would open where it was before.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            suggesting = true
+            await model.loadSearchHelp()
+        }
         .onChange(of: ui.searchFocus) { searchFocused = true }
         .onSubmit(of: .search) { ui.runSearch(model: model) }
         .onChange(of: ui.query) {
