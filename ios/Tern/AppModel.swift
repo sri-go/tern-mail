@@ -63,7 +63,18 @@ final class AppModel {
     var threads: [ThreadSummary] = []
     /// Each split's and mailbox's list as the server last had it, so switching shows mail at once while
     /// the fresh list loads. What's on screen is this with your latest changes on top; see `shown`.
-    @ObservationIgnored var lists: [String: [ThreadSummary]] = [:] { didSet { homeVersion = nil } }
+    @ObservationIgnored var lists: [String: [ThreadSummary]] = [:] {
+        didSet {
+            homeVersion = nil
+            gatherNeedsReply()
+        }
+    }
+    /// The inbox's mail that waits for an answer from you, newest first, whichever tab it's in. See Today.swift.
+    var needsReply: [ThreadSummary] = []
+    /// What you've answered here, by thread, until the server knows it no longer waits.
+    var answered: [String: AnsweredMail] = [:]
+    /// Today is on screen, and shows your sends in its own list.
+    @ObservationIgnored var showsToday = false
     /// Which version of everything above and below this app has, so the server can say that nothing changed
     /// instead of sending it all again. Whatever changes any of it here clears this, so it's never wrong.
     @ObservationIgnored var homeVersion: HomeVersion?
@@ -102,7 +113,10 @@ final class AppModel {
             homeVersion = nil
             let byName = Dictionary(uniqueKeysWithValues: SortCategory.allCases.filter { $0 != .other }.map { ($0.name, $0) })
             let found = Dictionary(labels.compactMap { label in byName[label.name].map { (label.id, $0) } }, uniquingKeysWith: { first, _ in first })
-            if found != categories { categories = found }
+            if found != categories {
+                categories = found
+                gatherNeedsReply()
+            }
         }
     }
     /// The sorter's categories by the id of their label. One whose label hasn't been made yet isn't here.
@@ -136,7 +150,13 @@ final class AppModel {
     @ObservationIgnored private var stale = false
 
     /// What you've done that the server doesn't know yet. See Offline.swift for this and the rest here.
-    var waiting = Waiting() { didSet { if waiting != oldValue { store.save(waiting) } } }
+    var waiting = Waiting() {
+        didSet {
+            guard waiting != oldValue else { return }
+            store.save(waiting)
+            gatherNeedsReply()
+        }
+    }
     /// The waiting emails that are open in a composer, which saves them itself.
     var writing: Set<UUID> = []
     @ObservationIgnored var sendingWaiting = false
@@ -227,6 +247,7 @@ final class AppModel {
         reopened = nil
         agentActions = []
         packages = []
+        answered = [:]
         cleanupCount = nil
         cleanup = nil
         cleanupProblem = nil
@@ -237,6 +258,7 @@ final class AppModel {
         recentSearches = []
         signature = nil
         calendar.clear()
+        Self.setOpensToToday(false, accountId)
     }
 
     func clearSession() { accounts.clearSession() }
@@ -640,6 +662,17 @@ final class AppModel {
         await guarded { try await calendar.fillMonth(api) }
     }
 
+    /// Keeps today's events current for as long as they're showing.
+    func followToday() async {
+        while !Task.isCancelled, signedIn {
+            if Self.inView { await guarded { try await calendar.refreshToday(api) } }
+            if calendar.hasCalendar { Self.setOpensToToday(true, accountId) }
+            // Sooner while there's nothing to show yet.
+            let wait = calendar.knowsToday ? 120.0 : 20
+            try? await Task.sleep(for: .seconds(wait), tolerance: .seconds(wait / 6))
+        }
+    }
+
     /// Keeps the week on screen current for as long as it's showing.
     func followCalendar() async {
         while !Task.isCancelled, signedIn {
@@ -752,7 +785,7 @@ final class AppModel {
 
     /// Changes shown here that the server hasn't confirmed, by thread, each with its number so
     /// only the latest one counts.
-    @ObservationIgnored private var inFlight: [String: (seq: Int, action: ThreadAction)] = [:]
+    @ObservationIgnored private var inFlight: [String: (seq: Int, action: ThreadAction)] = [:] { didSet { gatherNeedsReply() } }
     @ObservationIgnored private var actionSeq = 0
 
     /// Marks a change as answered. False if a later change or an Undo has taken its place.

@@ -535,8 +535,8 @@ struct MacInlineReply: View {
             Text(recipients)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: ui.leaveReply)
                 // A text view keeps 5 points clear on each side; the lines around it don't.
                 .padding(.horizontal, -5)
@@ -606,10 +606,11 @@ struct MacInlineReply: View {
         // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.
         .task(id: ui.replyFocus) {
             try? await Task.sleep(for: .milliseconds(60))
-            control.focus()
+            if !ui.replyWaits { control.focus() }
         }
     }
 
+    /// Shown in full: Send is right below.
     private var recipients: String {
         Recipients.line(to: writer.fields.to, cc: writer.fields.cc, bcc: writer.fields.bcc) ?? "Reply"
     }

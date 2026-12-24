@@ -114,6 +114,15 @@ jobs:
           setting sorter '{"enabled":true}'
           setting replies '{"ahead":true}'
           shoot draft "-startTab draft"
+          shoot today "-startTab today -clock 9:05"
+          shoot today-reply "-startTab todayreply -clock 9:05"
+          shoot today-type "-startTab todaytype -clock 9:05"
+          shoot today-undo "-startTab todayundo -clock 9:05"
+          shoot today-sent "-startTab todaysent -clock 9:05"
+          setting undo-send '{"seconds":10}'
+          xcrun simctl ui "$UDID" appearance dark
+          shoot today-dark "-startTab today -clock 13:00"
+          xcrun simctl ui "$UDID" appearance light
           xcrun simctl ui "$UDID" appearance dark
           shoot inbox-dark ""
           # The same without a connection: load the mail, stop the server, and work.

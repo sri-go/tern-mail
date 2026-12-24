@@ -8,7 +8,11 @@ struct MacMailWindow: View {
     @EnvironmentObject private var updater: MacUpdater
     @FocusState private var searchFocused: Bool
     @State private var suggesting = false
-    private var subtitle: String { model.sendsFrom ?? "" }
+    /// The date on Today, and which account it is when there are several.
+    private var subtitle: String {
+        let date = ui.sidebar == AppModel.todayPlace ? debugClock(.now).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) : nil
+        return [date, model.sendsFrom].compactMap(\.self).joined(separator: " · ")
+    }
 
     var body: some View {
         @Bindable var ui = ui
@@ -25,6 +29,15 @@ struct MacMailWindow: View {
                 } else if ui.sidebar == "calendar" {
                     MacCalendarSide()
                         .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
+                } else if ui.sidebar == AppModel.todayPlace {
+                    MacTodayList()
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            VStack(spacing: 0) {
+                                OfflineNote().background(.background)
+                                SplitTabBar()
+                                MacWritingRow()
+                            }
+                        }
                 } else if ui.sidebar == AppModel.packagesPlace {
                     MacPackageList()
                         .safeAreaInset(edge: .top, spacing: 0) {
@@ -94,7 +107,11 @@ struct MacMailWindow: View {
         .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
-            ui.compose = DraftWriter(taken, model: model)
+            if ui.sidebar == AppModel.todayPlace, let thread = taken.threadId, model.answersToday(taken) {
+                ui.carryOn(taken, in: thread, model: model)
+            } else {
+                ui.compose = DraftWriter(taken, model: model)
+            }
         }
         .sheet(item: $ui.snoozing) { thread in
             MacSnoozeSheet { date in ui.act({ _ in .snooze(date) }, on: ui.targets(thread, model: model), model: model) }
@@ -291,6 +308,8 @@ private struct MacDetail: View {
             MacPickedPane()
         } else if ui.selectedThread != nil {
             MacReadingPane()
+        } else if ui.sidebar == AppModel.todayPlace {
+            MacTodayDone()
         } else if model.loading {
             Color.clear
         } else {
@@ -307,6 +326,9 @@ struct MacSidebar: View {
 
     var body: some View {
         List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
+            Label("Today", systemImage: "sun.max")
+                .badge(ui.todayStops(model).count)
+                .tag(AppModel.todayPlace)
             // Only with something in it, or while you're there. ⌘1 and ⌘K always go to it.
             if ui.sidebar == "review" || model.offersReview(open: [ui.compose?.draftId, ui.inlineReply?.draftId]) {
                 Label("Review", systemImage: "text.bubble")

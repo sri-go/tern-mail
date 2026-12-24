@@ -40,10 +40,16 @@ extension AppModel {
     }
 
     func deliverDraft(_ id: Int, at: Date?) async throws {
+        let thread = drafts.first { $0.id == id }.flatMap { $0.forwardOfMessageId == nil ? $0.threadId : nil }
         let result = try await api.sendDraft(id, at: at)
-        withAnimation(Motion.move) { drafts.removeAll { $0.id == id } }
+        // Today says so in the email's own place, with its own Undo.
+        let inPlace = showsToday && result.undoSeconds != nil && todayMail.contains { $0.id == thread }
+        withAnimation(Motion.move) {
+            drafts.removeAll { $0.id == id }
+            if let thread { noteAnswer(to: thread, draft: id, held: result.undoSeconds != nil) }
+        }
         if let seconds = result.undoSeconds {
-            show("Sending…", heldDraft: id, seconds: Double(seconds))
+            if !inPlace { show("Sending…", heldDraft: id, seconds: Double(seconds)) }
             Task { await followHeldSend(id, seconds: seconds) }
         } else if let sendAt = result.sendAt {
             show("Sends \(SendLater.time(sendAt.serverDate))", heldDraft: id, seconds: 8)
@@ -58,6 +64,7 @@ extension AppModel {
     /// Once the hold is over, says how it went. The Worker sends it whether or not this runs.
     private func followHeldSend(_ id: Int, seconds: Int) async {
         try? await Task.sleep(for: .seconds(Double(seconds) + 1.5))
+        settleAnswer(id)
         guard var draft = try? await api.draft(id) else { return }
         if draft.status == "pending", let due = draft.sendAt, due <= Double(Date.now.serverMillis) {
             // Big files are left for a sync to send, so ask for one.
@@ -67,7 +74,10 @@ extension AppModel {
         }
         // Not if the bar has moved on to something else, unless it's bad news.
         if draft.status == "sent", toast == nil || toast?.heldDraft == id { show("Sent", actionId: nil) }
-        if draft.status == "pending", let problem = draft.sendError { showProblem(problem) }
+        if draft.status == "pending", let problem = draft.sendError {
+            forgetAnswer(id)
+            showProblem(problem)
+        }
         await refreshAll(quietly: true)
     }
 
@@ -75,7 +85,9 @@ extension AppModel {
     func takeBack(_ id: Int) async {
         withAnimation(Motion.bar) { toast = nil }
         do {
-            reopened = ComposeContext(try await api.cancelSend(id))
+            let draft = try await api.cancelSend(id)
+            forgetAnswer(id)
+            reopened = ComposeContext(draft)
         } catch {
             showProblem(error.localizedDescription)
         }
@@ -86,6 +98,7 @@ extension AppModel {
     func cancelSend(_ draft: Draft) async {
         do {
             _ = try await api.cancelSend(draft.id)
+            forgetAnswer(draft.id)
             show("Not sending. It's back in your drafts.", actionId: nil)
         } catch {
             showProblem(error.localizedDescription)

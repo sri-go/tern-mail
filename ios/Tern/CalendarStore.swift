@@ -283,7 +283,7 @@ final class CalendarStore {
     /// Counts sign-outs, so an answer to the last account's request is dropped.
     @ObservationIgnored private var generation = 0
     /// Whether Google Calendar has shown here, so losing it is worth saying while Apple's still does.
-    private var hadGoogle: Bool { didSet { UserDefaults.standard.set(hadGoogle, forKey: hadGoogleKey) } }
+    private(set) var hadGoogle: Bool { didSet { UserDefaults.standard.set(hadGoogle, forKey: hadGoogleKey) } }
     @ObservationIgnored private let hadGoogleKey: String
 
     init(account: Int) {
@@ -430,6 +430,25 @@ final class CalendarStore {
         try await load(first, weeks: wanted.count, api)
     }
 
+    /// The two weeks that hold today and tomorrow, whichever one is on screen.
+    private var weeksNow: [Date] {
+        let week = Self.week(of: .now)
+        return [week, Calendar.current.date(byAdding: .day, value: 7, to: week) ?? week]
+    }
+
+    /// Whether today's events are here, as `ready` is for the week on screen.
+    var knowsToday: Bool {
+        let week = Self.week(of: .now)
+        return weeks[week] != nil && (googleWeeks[week] != nil || googleIsOut)
+    }
+
+    /// Loads today's events and tomorrow's.
+    func refreshToday(_ api: API) async throws {
+        await readApple()
+        let weeks = weeksNow
+        try await load(weeks[0], weeks: weeks.count, api)
+    }
+
     /// Loads the week on screen, then the month around it and the weeks either side if they aren't
     /// here yet.
     func refresh(_ api: API) async throws {
@@ -484,7 +503,7 @@ final class CalendarStore {
         let asked = generation
         let near = [-7, 0, 7].compactMap { Calendar.current.date(byAdding: .day, value: $0, to: week) }
         var read: [Date: [CalendarEvent]] = [:]
-        for weeks in [near, monthWeeks] {
+        for weeks in [near, monthWeeks, weeksNow] {
             guard let first = weeks.first, let last = weeks.last, let end = Calendar.current.date(byAdding: .day, value: 7, to: last) else { continue }
             let events = await apple.events(from: first, to: end)
             for week in weeks { read[week] = Self.events(in: week, of: events) }

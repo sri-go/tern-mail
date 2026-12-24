@@ -7,8 +7,13 @@ struct MailView: View {
     @Environment(AppModel.self) private var model
     @Environment(Accounts.self) private var accounts
     @State private var compose: DraftWriter?
-    /// The page that isn't mail, when one is open: Review or Packages.
+    /// The page that isn't a list of mail, when one is open: Today, Review or Packages.
     @State private var aside: String?
+    /// An answer is being typed on Today.
+    @State private var typing = false
+    /// When you last left the app.
+    @State private var left: Date?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var searching = false
     @State private var pull = SearchPull()
     @State private var showSettings = false
@@ -20,18 +25,34 @@ struct MailView: View {
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The page on screen: a place in the mail, Review or Packages.
-    private var page: String { aside ?? model.place }
-    private var title: String { aside == nil ? model.mailboxTitle : aside == SectionBar.review ? "Review" : "Packages" }
+    init(today: Bool) { _aside = State(initialValue: today ? AppModel.todayPlace : nil) }
 
-    /// Which account it is, when there are several.
-    private var subtitle: String { picking.on ? "" : model.sendsFrom ?? "" }
+    /// The page on screen: a place in the mail, Today, Review or Packages.
+    private var page: String { aside ?? model.place }
+    private var title: String {
+        switch aside {
+        case nil: model.mailboxTitle
+        case AppModel.todayPlace: "Today"
+        case SectionBar.review: "Review"
+        default: "Packages"
+        }
+    }
+
+    /// The date on Today, and which account it is when there are several.
+    private var subtitle: String {
+        guard !picking.on else { return "" }
+        let date = aside == AppModel.todayPlace ? debugClock(.now).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) : nil
+        return [date, model.sendsFrom].compactMap(\.self).joined(separator: " · ")
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
                 Group {
-                    if aside == SectionBar.review {
+                    if aside == AppModel.todayPlace {
+                        TodayView(typing: $typing, openEmail: { path = [$0] }, openPlace: { open($0) }, openCalendar: { showCalendar = true },
+                                  openSettings: { showSettings = true }, openReply: { compose = $0 })
+                    } else if aside == SectionBar.review {
                         ReviewView()
                     } else if aside != nil {
                         PackagesView { path = [$0] }
@@ -56,8 +77,9 @@ struct MailView: View {
                 if picking.on {
                     // Nothing: another list would let go of what's selected.
                 } else if model.splits.isEmpty {
-                    placeButtons(model.inboxPlaces + model.otherPlaces)
+                    placeButtons(model.todayPlaces + model.inboxPlaces + model.otherPlaces)
                 } else {
+                    placeButtons(model.todayPlaces)
                     // Apart, since a split and a mailbox can share a name.
                     Section("Inbox") { placeButtons(model.inboxPlaces) }
                     Section("More") { placeButtons(model.otherPlaces) }
@@ -119,7 +141,7 @@ struct MailView: View {
                         PickBar(picking: picking)
                             .padding(.bottom, 8)
                             .padding(.horizontal, 16)
-                    } else {
+                    } else if !typing {
                         // Room for the section bar, below.
                         Color.clear
                             .frame(height: 62)
@@ -150,7 +172,7 @@ struct MailView: View {
         .overlay(alignment: .top) { PulledBar(pull: pull) }
         .overlay(alignment: .bottom) {
             // Out here since a bar inside gets no touches by the home indicator, where thumbs land.
-            if path.isEmpty, !picking.on {
+            if path.isEmpty, !picking.on, !typing {
                 SectionBar(chosen: page) { open($0, skimming: $1) }
                     .padding(.horizontal, 16)
                     .transition(.opacity)
@@ -172,8 +194,18 @@ struct MailView: View {
         .onChange(of: searching) { if searching { picking.stop() } }
         .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
+            // Today opens it in its place on the line.
+            if aside == AppModel.todayPlace, path.isEmpty, model.answersToday(taken) { return }
             model.reopened = nil
             compose = DraftWriter(taken, model: model)
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { left = .now }
+            guard scenePhase == .active, let away = left?.timeIntervalSinceNow else { return }
+            left = nil
+            // Back after a while with nothing open: the day comes first again.
+            let busy = searching || picking.on || showSettings || showCalendar || showCleanup || compose != nil || !path.isEmpty
+            if away < -2 * 3600, !busy, AppModel.opensToToday(model.accountId) { open(AppModel.todayPlace) }
         }
         .task {
             switch debugStartScreen() {
@@ -206,7 +238,8 @@ struct MailView: View {
     private func open(_ id: String, skimming: Bool) {
         guard id != page else { return }
         turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review])
-        aside = id == SectionBar.review || id == AppModel.packagesPlace ? id : nil
+        typing = false
+        aside = [AppModel.todayPlace, SectionBar.review, AppModel.packagesPlace].contains(id) ? id : nil
         // At once, so the page and its mail change together.
         if aside == nil { Task.immediate { await model.open(place: id, skimming: skimming) } }
     }

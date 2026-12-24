@@ -47,11 +47,16 @@ struct MacPaneKeys: NSViewRepresentable {
                     Task { await model.undoToast() }
                     return true
                 }
+                // Or the reply Today still offers to take back.
+                if characters == "z", ui.sidebar == AppModel.todayPlace, let thread = model.lastHeldAnswer {
+                    Task { await model.undoAnswer(to: thread) }
+                    return true
+                }
             }
             if ui.sidebar == "calendar" {
                 return !ui.writing && !event.isARepeat && calendarKey(event, characters, reading: Self.reading(in: window))
             }
-            return ui.showsMail && Self.reading(in: window) && mailKey(event, characters)
+            return ui.takesMailKeys && Self.reading(in: window) && mailKey(event, characters)
         }
     }
 

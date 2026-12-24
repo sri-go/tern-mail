@@ -83,6 +83,7 @@ struct MailPlace: Identifiable, Hashable {
         case "snoozed": "clock"
         case "sent": "paperplane"
         case AppModel.packagesPlace: "shippingbox"
+        case AppModel.todayPlace: "sun.max"
         default: MailLabel.icon(for: name)
         }
     }
@@ -108,6 +109,9 @@ extension AppModel {
             + [MailPlace(id: "sent", name: "Sent", count: 0, unread: 0)]
     }
 
+    /// Today, once there's mail for the rest of the bar as well.
+    var todayPlaces: [MailPlace] { sections.isEmpty ? [] : [MailPlace(id: Self.todayPlace, name: "Today", count: 0, unread: 0)] }
+
     /// Everything for the bottom bar, each thing once. A split takes the place of the mailbox it's
     /// made from, so there aren't two called Starred. The title menu still opens that mailbox, which
     /// then stands in the split's place while it's open.
@@ -131,7 +135,7 @@ extension AppModel {
             }
             bar.insert(packages, at: (orders ?? bar.lastIndex { $0.id == "inbox" || $0.id.hasPrefix("split:") }).map { $0 + 1 } ?? 0)
         }
-        return bar
+        return todayPlaces + bar
     }
 
     /// `skimming` is while a finger slides along the bar: only a place it rests on asks the server.
@@ -168,7 +172,7 @@ struct SplitTabBar: View {
 
     var body: some View {
         let tabs = tabs
-        if model.splitsOn, tabs.count > 1 {
+        if model.splitsOn, model.visibleSplits.count > 1 || !model.packages.isEmpty {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
@@ -192,11 +196,13 @@ struct SplitTabBar: View {
         }
     }
 
-    private var chosen: String { ui.sidebar == AppModel.packagesPlace ? AppModel.packagesPlace : model.activeSplit }
+    private var chosen: String { places.contains(ui.sidebar) ? ui.sidebar : model.activeSplit }
+    /// The tabs that aren't a list of mail.
+    private let places = [AppModel.todayPlace, AppModel.packagesPlace]
 
-    /// The splits, with Packages after your orders while there are any.
+    /// Today, then the splits, with Packages after your orders while there are any.
     private var tabs: [SplitTab] {
-        var tabs = model.visibleSplits
+        var tabs = [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
         guard !model.packages.isEmpty || chosen == AppModel.packagesPlace else { return tabs }
         let orders = tabs.lastIndex { model.isOrders(name: $0.name, labels: $0.labels) }
         let packages = SplitTab(id: AppModel.packagesPlace, name: "Packages", labels: [], count: model.comingPackages.count, unread: 0)
@@ -205,8 +211,8 @@ struct SplitTabBar: View {
     }
 
     private func open(_ tab: SplitTab) {
-        guard tab.id != AppModel.packagesPlace else { return ui.choose(tab.id, model: model) }
-        if ui.sidebar == AppModel.packagesPlace { ui.choose("inbox", model: model) }
+        guard !places.contains(tab.id) else { return ui.choose(tab.id, model: model) }
+        if places.contains(ui.sidebar) { ui.choose("inbox", model: model) }
         Task { await model.select(split: tab.id) }
     }
 

@@ -56,6 +56,8 @@ struct TernMacApp: App {
                         .keyboardShortcut("f")
                         .disabled(searchSettings == nil && (!model.signedIn || ui.paletteOpen))
                     Divider()
+                    Button("Today") { ui.choose(AppModel.todayPlace, model: model) }
+                        .keyboardShortcut("0")
                     Button("Review") { ui.choose("review", model: model) }
                         .keyboardShortcut("1")
                     Button("Inbox") { ui.choose("inbox", model: model) }

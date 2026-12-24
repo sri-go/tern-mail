@@ -11,6 +11,7 @@ final class MacUI {
     static func of(_ account: Int) -> MacUI {
         if let known = all[account] { return known }
         let ui = MacUI()
+        if AppModel.opensToToday(account) { ui.sidebar = AppModel.todayPlace }
         all[account] = ui
         return ui
     }
@@ -22,8 +23,10 @@ final class MacUI {
     }
 
     var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (debugStartScreen() == "packages" ? AppModel.packagesPlace : "inbox")
-    /// Whether the window is on a list of mail, rather than on Review, the calendar or Packages.
-    var showsMail: Bool { sidebar != "review" && sidebar != "calendar" && sidebar != AppModel.packagesPlace }
+    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar or Packages.
+    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace].contains(sidebar) }
+    /// Whether the keys act on the email that's open: in a list of mail, or beside Today.
+    var takesMailKeys: Bool { showsMail || sidebar == AppModel.todayPlace }
     /// The package chosen in the list. See MacPackages.swift.
     var selectedPackage: String?
     var selectedThread: String? {
@@ -43,6 +46,8 @@ final class MacUI {
     var inlineReplyAll = false
     /// Bumped to put the cursor in the reply box, or to hand the keys back to the mail list.
     var replyFocus = 0
+    /// The reply box opened by itself, on Today, so it leaves the keyboard where it is until you ask for it.
+    private(set) var replyWaits = false
     var listFocus = 0
     /// Bumped by / and ⌘F to put the cursor in the search field.
     var searchFocus = 0
@@ -137,6 +142,7 @@ final class MacUI {
         if searching { return "Searching…" }
         if sidebar == "review" { return "Review" }
         if sidebar == "calendar" { return "Calendar" }
+        if sidebar == AppModel.todayPlace { return "Today" }
         if sidebar == AppModel.packagesPlace { return "Packages" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
@@ -145,11 +151,13 @@ final class MacUI {
 
     /// The threads in the middle column right now.
     func visible(_ model: AppModel) -> [ThreadSummary] {
-        searchResults ?? model.threads
+        searchResults ?? (sidebar == AppModel.todayPlace ? todayStops(model) : model.threads)
     }
 
     func summary(_ id: String, model: AppModel) -> ThreadSummary? {
         if sidebar == AppModel.packagesPlace { return model.packages.first { $0.thread.id == id }?.thread }
+        // Also one just answered, while it's still open.
+        if sidebar == AppModel.todayPlace { return model.needsReply.first { $0.id == id } }
         return visible(model).first { $0.id == id }
     }
 
@@ -171,7 +179,7 @@ final class MacUI {
         Task.immediate {
             if id == "review" {
                 await model.refreshAll(quietly: true)
-            } else if id == AppModel.packagesPlace {
+            } else if id == AppModel.packagesPlace || id == AppModel.todayPlace {
                 // The tabs above the list are the inbox's.
                 await model.select(mailbox: "inbox")
             } else if showsMail {
@@ -230,7 +238,8 @@ final class MacUI {
     /// Changes a thread, and if it's about to leave the list, selects the next one first.
     func act(_ action: ThreadAction, on t: ThreadSummary, model: AppModel) {
         let list = visible(model)
-        if searchResults != nil || sidebar == AppModel.packagesPlace {
+        // Today moves on by itself once the email has left the day.
+        if searchResults != nil || sidebar == AppModel.packagesPlace || sidebar == AppModel.todayPlace {
             picked = []
         } else if !model.stays(AppModel.predicted(t, action), after: action, in: model.listMailbox) {
             picked.remove(t.id)
@@ -293,9 +302,10 @@ final class MacUI {
 
     /// Opens the reply box under the thread at once, carrying on with a reply you'd started there,
     /// and fills in the recipients when the server answers.
-    func reply(_ threadId: String, all: Bool, model: AppModel) {
+    func reply(_ threadId: String, all: Bool, quietly: Bool = false, model: AppModel) {
         picked = []
         selectedThread = threadId
+        replyWaits = quietly
         // The reply may already be open in full: carry on there, not in a second copy.
         if let compose, compose.threadId == threadId, compose.forwardOf == nil {
             if docked { dockFocus += 1 } else { resumeWriting() }
@@ -309,21 +319,22 @@ final class MacUI {
             // It keeps the recipients it was saved with.
             inlineReply = DraftWriter(saved, model: model)
             inlineReplyAll = !saved.cc.isEmpty
-            replyFocus += 1
+            if !quietly { replyFocus += 1 }
             return
         } else {
             writer = DraftWriter(ComposeContext(threadId: threadId), model: model)
             inlineReply = writer
         }
         inlineReplyAll = all
-        replyFocus += 1
+        if !quietly { replyFocus += 1 }
         Task {
             do {
                 let context = try await model.replyContext(for: threadId, all: all)
                 guard inlineReply === writer, inlineReplyAll == all else { return }
                 writer.address(to: context.to, cc: context.cc, subject: context.subject)
             } catch {
-                model.showProblem(error.localizedDescription)
+                // You didn't ask for one that opened by itself.
+                if !replyWaits { model.showProblem(error.localizedDescription) }
             }
         }
     }
@@ -360,8 +371,29 @@ final class MacUI {
         inlineReply = nil
     }
 
-    /// Leaves the reply box for the list; the box stays open only if something's written in it.
+    /// Puts the cursor in the reply box that's open.
+    func focusReply() {
+        replyWaits = false
+        replyFocus += 1
+    }
+
+    /// Opens a reply just taken back under its email again.
+    func carryOn(_ context: ComposeContext, in threadId: String, model: AppModel) {
+        leaveWriting()
+        selectedThread = threadId
+        closeReply()
+        inlineReply = DraftWriter(context, model: model)
+        inlineReplyAll = !context.cc.isEmpty
+        focusReply()
+    }
+
+    /// Leaves the reply box for the list; the box stays open only if something's written in it, or on Today.
     func leaveReply() {
+        if sidebar == AppModel.todayPlace {
+            replyWaits = true
+            listFocus += 1
+            return
+        }
         if let reply = inlineReply, reply.files.isEmpty, !reply.busy,
            reply.fields.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { closeReply() }
         listFocus += 1
@@ -375,7 +407,7 @@ final class MacUI {
             return
         }
         leaveWriting()
-        let list = stops(visible(model), model: model)
+        let list = sidebar == AppModel.todayPlace ? visible(model).map(\.id) : stops(visible(model), model: model)
         guard !list.isEmpty else { return }
         // Inside an open conversation the stop is "thread#message"; no message means its newest.
         let here = selectedThread.map { id in focusedMessage.map { "\(id)#\($0)" } ?? id }
@@ -411,6 +443,8 @@ final class MacUI {
         case "k":
             step(-1, model: model)
             return .handled
+        case _ where sidebar == AppModel.todayPlace:
+            return todayKey(characters, model: model)
         case "x":
             togglePick(model: model)
             return .handled
