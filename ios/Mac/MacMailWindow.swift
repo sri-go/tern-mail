@@ -6,6 +6,7 @@ struct MacMailWindow: View {
     @Environment(MacUI.self) private var ui
     @EnvironmentObject private var updater: MacUpdater
     @FocusState private var searchFocused: Bool
+    @State private var suggesting = false
 
     var body: some View {
         @Bindable var ui = ui
@@ -39,7 +40,16 @@ struct MacMailWindow: View {
             MacDetail()
         }
         .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
+        .searchSuggestions { if suggesting { MacSearchSuggestions() } }
         .searchFocused($searchFocused)
+        .task(id: searchFocused) {
+            guard searchFocused else { return suggesting = false }
+            // In a narrow window the field widens first, and the menu would open where it was before.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            suggesting = true
+            await model.loadSearchHelp()
+        }
         .onChange(of: ui.searchFocus) { searchFocused = true }
         .onSubmit(of: .search) { ui.runSearch(model: model) }
         .onChange(of: ui.query) {
@@ -87,6 +97,42 @@ struct MacMailWindow: View {
             if ui.paletteOpen { MacCommandPalette() }
         }
         .onChange(of: model.labels, initial: true) { ui.labels = model.labels }
+    }
+}
+
+/// Under the search field: your last searches and the common filters, or what the word you're typing
+/// could be the start of. The arrows and Return choose one.
+private struct MacSearchSuggestions: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacUI.self) private var ui
+
+    var body: some View {
+        let recent = SearchSuggestion.recent(model.recentSearches, for: ui.query, limit: ui.query.isEmpty ? 5 : 3)
+        let filters = ui.query.isEmpty || ui.query.last == " "
+            ? SearchSuggestion.filters(for: ui.query)
+            : SearchSuggestion.matches(ui.query, people: model.contacts, labels: model.labels, limit: 6)
+        if !recent.isEmpty {
+            Section("Recent") {
+                rows(recent)
+                if ui.query.isEmpty {
+                    Button("Clear Recent Searches") { model.forget() }
+                }
+            }
+        }
+        if !filters.isEmpty {
+            Section("Search by") { rows(filters) }
+        }
+    }
+
+    private func rows(_ suggestions: [SearchSuggestion]) -> some View {
+        ForEach(suggestions) { suggestion in
+            Label {
+                Text(suggestion.title) + Text(suggestion.detail.isEmpty ? "" : "  \(suggestion.detail)").foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: suggestion.icon)
+            }
+            .searchCompletion(suggestion.text)
+        }
     }
 }
 

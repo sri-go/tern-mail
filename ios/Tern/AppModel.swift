@@ -85,6 +85,8 @@ final class AppModel {
     /// The people in your mail, those you write to most first, for completing addresses.
     var contacts: [Contact] = []
     @ObservationIgnored private var contactsLoaded = Date.distantPast
+    /// What you last searched for on this device, newest first.
+    var recentSearches: [String] = []
     /// What goes below the mail you send. Nil until it loads.
     var signature: RichText? { didSet { homeVersion = nil } }
     /// Every label by name.
@@ -214,6 +216,7 @@ final class AppModel {
         labels = []
         contacts = []
         contactsLoaded = .distantPast
+        recentSearches = []
         signature = nil
         calendar.clear()
     }
@@ -434,15 +437,25 @@ final class AppModel {
     /// Results from the server's own copy of the mail, for showing while the person types. Nil if
     /// it failed or the person typed on; the full search that follows reports any real error.
     func quickSearch(_ query: String) async -> [ThreadSummary]? {
-        if Connection.shared.offline { return await OfflineStore.shared.search(query) }
+        if Connection.shared.offline { return try? await searchHere(query).get() }
         return try? await api.threads(mailbox: "all", query: query, localOnly: true)
     }
 
     func search(_ query: String) async -> Result<[ThreadSummary], APIError> {
         if let found = await guarded({ try await api.threads(mailbox: "all", query: query) }) { return .success(found) }
-        // Without a connection, the mail saved here is what there is to search.
-        if Connection.shared.offline { return .success(await OfflineStore.shared.search(query)) }
+        if Connection.shared.offline { return await searchHere(query) }
         return .failure(APIError(message: lastError ?? "The search didn't finish. Try again.", status: 0))
+    }
+
+    /// Without a connection, the mail saved here is what there is to search.
+    private func searchHere(_ query: String) async -> Result<[ThreadSummary], APIError> {
+        if let only = MailQuery(query).unsupported.first {
+            return .failure(APIError(message: "Only Gmail can search by “\(only)”, and you're offline.", status: 0))
+        }
+        let names = Dictionary(labels.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        // What you've read or starred meanwhile may not be in the saved copy yet.
+        let known = Dictionary((lists.values.joined() + waiting.changes.compactMap(\.thread)).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return .success(await OfflineStore.shared.search(query, latest: shown(Array(known.values), in: "all"), labels: names, me: account?.email))
     }
 
     func detail(_ id: String) async throws -> ThreadDetail {
@@ -988,9 +1001,14 @@ final class AppModel {
         return ComposeContext(threadId: threadId, to: info.to, cc: info.cc, subject: info.subject)
     }
 
-    /// What a composer needs besides the email itself. The people are fetched again now and then.
+    /// What a composer needs besides the email itself.
     func loadWritingHelp() async {
         if let latest = try? await api.signature(), signature != latest { signature = latest }
+        await loadContacts()
+    }
+
+    /// The people in your mail, fetched again now and then.
+    func loadContacts() async {
         if contacts.isEmpty { contacts = await OfflineStore.shared.contacts() }
         guard signedIn, Date.now.timeIntervalSince(contactsLoaded) > 600 else { return }
         contactsLoaded = .now

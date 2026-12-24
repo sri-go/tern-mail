@@ -127,6 +127,14 @@ describe("MCP", () => {
     expect(thread.messages).toHaveLength(3);
   });
 
+  it("searches with Gmail's filters, and refuses those it can't answer", async () => {
+    const found = (await call("list_threads", { mailbox: "all", query: "from:leo roadmap" })) as { result: { content: { text: string }[] } };
+    expect((JSON.parse(found.result.content[0]!.text) as { id: string }[]).map((t) => t.id)).toEqual(["demo-project"]);
+    const refused = (await call("list_threads", { query: "larger:10M" })) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.content[0]!.text).toMatch(/larger:/);
+  });
+
   it("only lets agents undo their own actions", async () => {
     const { actionId } = await mailbox.star(human(), "demo-dinner", true);
     const res = (await call("undo_action", { action_id: actionId })) as { result: { isError: boolean; content: { text: string }[] } };

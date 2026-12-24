@@ -1,0 +1,92 @@
+{
+  "about": "What a search finds in this mail. The Worker (test/query.test.ts) and the apps (.github/check-search.swift) both have to agree.",
+  "now": "2026-12-20T12:00:00Z",
+  "labels": [{ "id": "Label_1", "name": "Work/Big Clients" }],
+  "threads": [
+    {
+      "id": "plan",
+      "labels": ["INBOX", "UNREAD", "SENT"],
+      "emails": [
+        { "from": "You <you@example.com>", "to": "Sam Lee <sam@example.net>", "subject": "Weekly plan", "date": "2026-12-01T12:00:00Z", "body": "Here is the plan." },
+        { "from": "Sam Lee <sam@example.net>", "to": "you@example.com", "cc": "Ana Ruiz <ana@northpeak.example>", "subject": "Re: Weekly plan", "date": "2026-12-19T12:00:00Z", "body": "Looks good, plan the weekly call at 12:30." }
+      ]
+    },
+    {
+      "id": "invoice",
+      "labels": ["INBOX", "STARRED", "Label_1"],
+      "emails": [
+        { "from": "Lumen Billing <billing@lumen-studio-of-design-and-photography.example>", "to": "you@example.com", "subject": "Invoice 1042", "date": "2026-11-10T12:00:00Z", "body": "Attached. Sam asked for it.", "files": [{ "name": "Invoice 1042.pdf" }] }
+      ]
+    },
+    {
+      "id": "promo",
+      "labels": [],
+      "emails": [
+        { "from": "Thread & Pine <hello@threadpine.example>", "to": "you@example.com", "subject": "Winter coats", "date": "2025-06-01T12:00:00Z", "body": "100% wool (really)", "files": [{ "name": "banner.png", "inline": true }] }
+      ]
+    },
+    {
+      "id": "photos",
+      "labels": ["IMPORTANT"],
+      "snoozed": true,
+      "emails": [
+        { "from": "Sam Lee <sam@example.net>", "to": "you@example.com", "bcc": "Leo Martin <leo@northpeak.example>", "subject": "Photos", "date": "2026-12-05T12:00:00Z", "body": "From the ridge." },
+        { "from": "Ana Ruiz <ana@northpeak.example>", "to": "sam@example.net", "subject": "Re: Photos", "date": "2026-12-06T12:00:00Z", "body": "More of them", "files": [{ "name": "ridge.JPG" }] }
+      ]
+    }
+  ],
+  "cases": [
+    { "query": "sam", "finds": ["plan", "invoice", "photos"] },
+    { "query": "SAM ridge", "finds": ["photos"] },
+    { "query": "weekly plan", "finds": ["plan"] },
+    { "query": "\"weekly plan\"", "finds": ["plan"] },
+    { "query": "\"plan weekly\"", "finds": [] },
+    { "query": "sam -weekly", "finds": ["invoice", "photos"] },
+    { "query": "(wool really)", "finds": ["promo"] },
+    { "query": "100%", "finds": ["promo"] },
+    { "query": "12:30", "finds": ["plan"] },
+    { "query": "re: photos", "finds": ["photos"] },
+    { "query": "from:sam", "finds": ["plan", "photos"] },
+    { "query": "From:SAM@example.net", "finds": ["plan", "photos"] },
+    { "query": "from:billing@lumen-studio-of-design-and-photography.example", "finds": ["invoice"] },
+    { "query": "from:\"sam lee\"", "finds": ["plan", "photos"] },
+    { "query": "from:me", "finds": ["plan"] },
+    { "query": "from:sam has:attachment", "finds": [] },
+    { "query": "from:ana has:attachment", "finds": ["photos"] },
+    { "query": "to:ana", "finds": ["plan"] },
+    { "query": "to:leo", "finds": ["photos"] },
+    { "query": "cc:ana", "finds": ["plan"] },
+    { "query": "bcc:leo", "finds": ["photos"] },
+    { "query": "subject:photos", "finds": ["photos"] },
+    { "query": "subject:\"weekly plan\"", "finds": ["plan"] },
+    { "query": "subject:wool", "finds": [] },
+    { "query": "has:attachment", "finds": ["invoice", "photos"] },
+    { "query": "filename:jpg", "finds": ["photos"] },
+    { "query": "filename:banner", "finds": [] },
+    { "query": "is:unread", "finds": ["plan"] },
+    { "query": "is:read", "finds": ["invoice", "promo", "photos"] },
+    { "query": "-is:unread is:starred", "finds": ["invoice"] },
+    { "query": "is:important", "finds": ["photos"] },
+    { "query": "in:inbox", "finds": ["plan", "invoice"] },
+    { "query": "in:sent", "finds": ["plan"] },
+    { "query": "in:snoozed", "finds": ["photos"] },
+    { "query": "in:anywhere wool", "finds": ["promo"] },
+    { "query": "label:work-big-clients", "finds": ["invoice"] },
+    { "query": "label:\"Work/Big Clients\"", "finds": ["invoice"] },
+    { "query": "label:nothing", "finds": [] },
+    { "query": "before:2026/12/01", "finds": ["invoice", "promo"] },
+    { "query": "before:2026-12-03", "finds": ["plan", "invoice", "promo"] },
+    { "query": "after:2026/12/03 before:2026/12/18", "finds": ["photos"] },
+    { "query": "newer_than:2d", "finds": ["plan"] },
+    { "query": "older_than:1y", "finds": ["promo"] },
+    { "query": "newer_than:2m sam", "finds": ["plan", "invoice", "photos"] },
+    { "query": "from:", "finds": ["plan", "invoice", "promo", "photos"] },
+    { "query": "wool from:", "finds": ["promo"] },
+    { "query": "sam OR wool", "finds": [], "unsupported": ["OR"] },
+    { "query": "from:(sam ana)", "finds": [], "unsupported": ["from:(sam"] },
+    { "query": "larger:10M sam", "finds": [], "unsupported": ["larger:"] },
+    { "query": "before:yesterday", "finds": [], "unsupported": ["before:yesterday"] },
+    { "query": "is:muted", "finds": [], "unsupported": ["is:muted"] },
+    { "query": "to:me", "finds": [], "unsupported": ["to:me"] }
+  ]
+}

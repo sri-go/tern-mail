@@ -156,8 +156,11 @@ final class MacUI {
 
     /// Searches all mail for what's in the search field and shows the matches in the list.
     func runSearch(model: AppModel) {
-        let q = query.trimmingCharacters(in: .whitespaces)
+        // Nothing to look for yet after choosing "from:", which still needs a name.
+        guard !MailQuery.needsMore(query) else { return }
+        let q = MailQuery.ready(query)
         guard !q.isEmpty else { return }
+        model.remember(search: q)
         search?.cancel()
         searching = true
         search = Task {

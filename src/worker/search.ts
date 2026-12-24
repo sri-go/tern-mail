@@ -4,16 +4,18 @@ import { getAccount, getThreadRows, listThreads } from "./db";
 import type { Env } from "./env";
 import { isDemo } from "./env";
 import { GmailClient } from "./gmail";
+import { MailboxError } from "./mailbox";
+import { parseQuery } from "./query";
 import { refreshThread } from "./sync";
 
 /** How many threads one search may copy in from Gmail, to stay within Cloudflare's per-request limits. */
 export const GMAIL_FETCH_PER_SEARCH = 15;
 
 /**
- * Searches Tern's copy of your mail and Gmail together. Gmail covers mail Tern never synced
- * and understands its own operators (from:, has:attachment, before:). Threads Gmail finds that
- * Tern lacks are fetched and stored, so they open like any other. If Gmail can't be reached,
- * the local results still come back.
+ * Searches Tern's copy of your mail and Gmail together. Gmail covers mail Tern never synced and the
+ * few operators that Tern's copy can't answer (query.ts). Threads Gmail finds that Tern lacks are
+ * fetched and stored, so they open like any other. If Gmail can't be reached, the local results
+ * still come back, unless only Gmail could have answered.
  */
 export async function searchMail(env: Env, db: Db, query: string, limit: number, gmail?: GmailClient): Promise<ThreadSummary[]> {
   const searchLocal = () => listThreads(db, { mailbox: "all", query, limit });
@@ -32,6 +34,8 @@ export async function searchMail(env: Env, db: Db, query: string, limit: number,
     const ids = ((await listing).threads ?? []).map((t) => t.id);
     remote = await bringIn(client, db, ids, GMAIL_FETCH_PER_SEARCH);
   } catch (err) {
+    const { unsupported } = parseQuery(query);
+    if (unsupported.length) throw new MailboxError(`Gmail didn't answer, and only Gmail can search by ${unsupported.join(", ")}`, 503);
     console.warn("Gmail search failed; showing local results", err);
     return local;
   }

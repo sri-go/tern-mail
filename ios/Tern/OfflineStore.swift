@@ -72,6 +72,7 @@ actor OfflineStore {
     private nonisolated static let folder = root.appending(path: "Mail", directoryHint: .isDirectory)
     private nonisolated static let savedFile = folder.appending(path: "lists.json")
     private nonisolated static let contactsFile = folder.appending(path: "contacts.json")
+    private nonisolated static let searchesFile = folder.appending(path: "searches.json")
     private nonisolated static let indexFile = folder.appending(path: "index.json")
     private nonisolated static let threads = folder.appending(path: "threads", directoryHint: .isDirectory)
     private nonisolated static let images = folder.appending(path: "images", directoryHint: .isDirectory)
@@ -91,8 +92,8 @@ actor OfflineStore {
 
     /// Read when it's first needed, off the main thread: launching doesn't need it.
     private lazy var index: [String: Entry] = Self.read(Self.indexFile) ?? [:]
-    /// Each thread's words, read from disk by the first search.
-    private var words: [String: String] = [:]
+    /// What a search looks at in each thread, read from disk by the first one.
+    private var words: [String: MailQuery.Thread] = [:]
     private var indexSave: Task<Void, Never>?
     /// Off once signed out, so a download that was still running can't bring mail back.
     private var open = true
@@ -245,24 +246,62 @@ actor OfflineStore {
         newestFirst(index.values.map(\.row).filter { AppModel.belongs($0, in: mailbox) })
     }
 
-    /// Like the server's own search: each word has to be in the subject, the sender or an email's text.
-    func search(_ query: String, limit: Int = 100) -> [ThreadSummary] {
-        let wanted = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !wanted.isEmpty else { return [] }
-        let found = index.values.map(\.row).filter { row in
-            let text = text(of: row)
-            return wanted.allSatisfy(text.contains)
+    /// Like the server's own search, filters such as from: included. `latest` are rows as they
+    /// are now, `labels` gives each label's name by its id, and `me` is your address.
+    func search(_ text: String, latest: [ThreadSummary], labels: [String: String], me: String?, limit: Int = 100) -> [ThreadSummary] {
+        let query = MailQuery(text), now = Date.now
+        guard !MailQuery.ready(text).isEmpty, query.unsupported.isEmpty else { return [] }
+        let latest = Dictionary(latest.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let found = index.values.map { latest[$0.row.id] ?? $0.row }.filter { row in
+            var thread = words(of: row, me: me)
+            thread.unread = row.unread
+            thread.starred = row.starred
+            thread.inInbox = row.inInbox
+            thread.snoozed = row.snoozedUntil != nil
+            thread.labels = Set(row.labels)
+            return query.matches(thread, labelNames: labels, now: now)
         }
         return Array(newestFirst(found).prefix(limit))
     }
 
-    private func text(of row: ThreadSummary) -> String {
+    private func words(of row: ThreadSummary, me: String?) -> MailQuery.Thread {
         if let known = words[row.id] { return known }
         let messages = detail(row.id)?.messages ?? []
-        let parts = [row.subject, row.fromName, row.fromEmail, row.snippet] + messages.flatMap { [$0.fromName, $0.fromEmail, $0.to, $0.bodyText] }
-        let text = parts.joined(separator: "\n").lowercased()
-        words[row.id] = text
-        return text
+        let parts = [row.subject, row.fromName, row.fromEmail, row.snippet] + messages.flatMap { [$0.subject, $0.fromName, $0.fromEmail, $0.to, $0.bodyText] }
+        let emails = messages.map { email in
+            MailQuery.Email(
+                from: "\(email.fromName) \(email.fromEmail)".lowercased(), to: email.to.lowercased(), cc: email.cc.lowercased(),
+                bcc: (email.bcc ?? "").lowercased(), subject: email.subject.lowercased(),
+                files: (email.attachments ?? []).filter { !$0.inline }.map { $0.filename.lowercased() },
+                date: Date(timeIntervalSince1970: email.date / 1000), isMine: me != nil && email.fromEmail.lowercased() == me?.lowercased()
+            )
+        }
+        let thread = MailQuery.Thread(text: parts.joined(separator: "\n").lowercased(), emails: emails)
+        words[row.id] = thread
+        return thread
+    }
+
+    // ---------- your last searches ----------
+
+    // With the mail, so they never leave this device and signing out deletes them.
+
+    func searches() -> [String] { Self.read(Self.searchesFile) ?? [] }
+
+    /// Puts it first, once. Returns them all.
+    func keep(search text: String) -> [String] {
+        save(searches: [text] + searches().filter { $0.caseInsensitiveCompare(text) != .orderedSame })
+    }
+
+    /// Without `text`, or without any.
+    func forget(search text: String?) -> [String] {
+        save(searches: text == nil ? [] : searches().filter { $0 != text })
+    }
+
+    private func save(searches: [String]) -> [String] {
+        guard open else { return [] }
+        let kept = Array(searches.prefix(20))
+        Self.write(kept, to: Self.searchesFile)
+        return kept
     }
 
     private func newestFirst(_ rows: [ThreadSummary]) -> [ThreadSummary] {

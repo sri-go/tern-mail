@@ -182,6 +182,8 @@ describe("sorting with what was taught", () => {
     await run(notices);
     expect(await names("demo-ci")).toContain("Notifications");
     await mailbox.categorize(human(), "demo-ci", "other");
+    // Before the next run, not in the same millisecond, which would count as while it's thinking.
+    await db.prepare("UPDATE lessons SET created_at = created_at - 1").run();
     await again("demo-ci");
     await run(notices);
     expect(await names("demo-ci")).not.toContain("Notifications");
