@@ -38,7 +38,7 @@ jobs:
       - name: Slow the subject down and log the swipes, for a look
         run: |
           sed -i '' 's/reduced ? nil : .smooth(duration: 0.34)/reduced ? nil : .linear(duration: UserDefaults.standard.bool(forKey: "slowGrow") ? 8 : 0.34)/' ios/Tern/Motion.swift
-          sed -i '' 's/        @objc private func moved() {/        @objc private func moved() { NSLog("EDGE state %ld x %f", edge.state.rawValue, edge.translation(in: nil).x)/; s/            guard let window, window.rootViewController?.presentedViewController == nil else { return false }/            NSLog("EDGE asked %@", "\\(touch.location(in: window)) \\(edge.isEnabled) \\(String(describing: window?.rootViewController?.presentedViewController))"); guard let window, window.rootViewController?.presentedViewController == nil else { return false }/' ios/Tern/SideMenu.swift
+          sed -i '' 's/            guard let stack = navigationController else { return false }/            NSLog("EDGE begins %@", "\\(navigationController?.viewControllers.count ?? 0) \\(String(describing: type(of: navigationController?.interactivePopGestureRecognizer))) \\(navigationController?.interactivePopGestureRecognizer is UIScreenEdgePanGestureRecognizer)"); guard let stack = navigationController else { return false }/' ios/Tern/Header.swift
           git diff ios
       - name: Build for the simulator
         run: |

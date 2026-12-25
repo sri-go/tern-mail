@@ -45,13 +45,12 @@ struct ThreadDetailView: View {
                     .padding(.bottom, 24)
                     .zIndex(1)
                     content
-                        .opacity(Double(max(0, grown * 1.6 - 0.6)))
-                        .offset(y: (1 - grown) * 24)
+                        .modifier(ComesAfterTitle(grown: grown, rise: 24))
                 }
                 .padding(.bottom, 32)
             }
             .scrollEdgeEffectHidden(true, for: .all)
-            .safeAreaInset(edge: .top, spacing: 0) { top(scroller).opacity(Double(grown)) }
+            .safeAreaInset(edge: .top, spacing: 0) { top(scroller).modifier(ComesAfterTitle(grown: grown, rise: 0)) }
         }
         .background(Color.paper)
         .ownTopRow()
@@ -249,6 +248,23 @@ struct ThreadDetailView: View {
         } catch {
             model.showProblem(error.localizedDescription)
         }
+    }
+}
+
+/// Shows once the subject is most of the way to its place, so its words don't fly over others.
+private struct ComesAfterTitle: ViewModifier, Animatable {
+    var grown: CGFloat
+    let rise: CGFloat
+
+    var animatableData: CGFloat {
+        get { grown }
+        set { grown = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(Double(max(0, grown * 2 - 1)))
+            .offset(y: (1 - grown) * rise)
     }
 }
 

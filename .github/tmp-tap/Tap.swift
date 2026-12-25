@@ -59,6 +59,11 @@ final class Tap: XCTestCase {
         drag(1, 420, by: 260, speed: 700); snap("t04-edge")
         check(!inThread && ana.isHittable, "a swipe from the left edge goes back")
 
+        for n in 1...4 {
+            row("Q1 roadmap").tap(); sleep(2); drag(1, [300, 500, 700, 250][n - 1], by: 260, speed: [500, 900, 1400, 700][n - 1])
+            check(!inThread && ana.isHittable, "edge swipe \(n) goes back")
+            if inThread { button("Back").tap(); sleep(2) }
+        }
         // Pulling a row.
         let y = ana.frame.midY
         drag(140, y, by: 50); check(ana.exists && !says("Snooze until"), "a short pull does nothing")
@@ -91,7 +96,7 @@ final class Tap: XCTestCase {
         drag(w / 2, h - 42, by: 60, speed: 120, press: 0.2, held: "p01-held-bar"); snap("p02-bar")
         button("Menu").tap(); sleep(1); snap("p03-menu")
         row("Sent").tap(); sleep(2); check(says("Dinner on Saturday?"), "the menu opens Sent")
-        drag(1, 420, by: 240); snap("p04-edge-menu"); check(row("All mail").isHittable, "the left edge opens the menu")
+        drag(1, 420, by: 240); snap("p04-edge-menu"); check(row("Settings").isHittable, "the left edge opens the menu")
         if !row("Inbox").exists { button("Menu").tap(); sleep(1) }
         row("Inbox").tap(); sleep(2); check(row("Lumen Studio").isHittable, "and goes to the inbox")
 
@@ -109,12 +114,12 @@ final class Tap: XCTestCase {
 
         // In an email: right replies, left forwards.
         row("Dinner Thursday").tap(); sleep(3)
-        drag(120, 420, by: 160, held: "p10-held-reply"); sleep(1); snap("p11-reply"); check(composing && says("Maya"), "a pull to the right replies")
-        app.typeText("Yes"); sleep(1); snap("p12-typed")
+        drag(120, 290, by: 160, held: "p10-held-reply"); sleep(1); snap("p11-reply"); check(composing && says("Maya"), "a pull to the right replies")
+        if composing { app.textViews.firstMatch.tap(); sleep(1); app.typeText("Yes"); sleep(1); snap("p12-typed") }
         let to = app.textFields["To"].firstMatch
         if to.exists { to.tap(); sleep(1); app.typeText("leo"); sleep(1); snap("p12b-to"); print("TAP to field: \(to.value ?? "none")"); check("\(to.value ?? "")".contains("leo"), "a tap on To lets you add someone") }
-        button("Close").tap(); sleep(2); snap("p13-after-close")
-        drag(300, 420, by: -160); sleep(2); snap("p14-forward"); check(composing, "a pull to the left forwards")
+        if button("Close").exists { button("Close").tap() }; sleep(2); snap("p13-after-close")
+        drag(300, 290, by: -160); sleep(2); snap("p14-forward"); check(composing, "a pull to the left forwards")
         if button("Close").exists { button("Close").tap(); sleep(2) }
         if inThread { button("Back").tap(); sleep(2) }
         check(button("Menu").isHittable, "back to the inbox")

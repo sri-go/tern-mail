@@ -11,7 +11,12 @@ struct SubjectTitle: View {
     let row: CGRect?
     /// Where this is on the screen, once it's known.
     let placed: (CGRect) -> Void
-    @State private var frame = CGRect.zero
+    @State private var place = Place()
+
+    /// Where it is on the screen. Held by reference, so scrolling doesn't draw it again.
+    private final class Place {
+        var frame = CGRect.zero
+    }
 
     /// A long subject is set smaller, so it still leaves room for the email.
     private var size: CGFloat { subject.count > 70 ? 28 : subject.count > 34 ? 36 : TypeSize.subject }
@@ -24,8 +29,9 @@ struct SubjectTitle: View {
             .textRenderer(WordFlight(grown: row == nil ? 1 : grown, starts: starts, scale: UIFont.preferredFont(forTextStyle: .body).pointSize / size))
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                // Where it is when nothing has scrolled yet.
-                if frame == .zero { frame = $0 }
+                // Before the page is put on the screen, it's measured around the screen's corner.
+                guard $0.minX >= 0 else { return }
+                place.frame = $0
                 placed($0)
             }
             .accessibilityAddTraits(.isHeader)
@@ -41,6 +47,7 @@ struct SubjectTitle: View {
 
     /// The left end and the middle of each word on the row, from this title's own corner.
     private var starts: [CGPoint] {
+        let frame = place.frame
         guard let row, frame != .zero else { return [] }
         let font = [NSAttributedString.Key.font: UIFont.preferredFont(forTextStyle: .body)]
         var before = ""
