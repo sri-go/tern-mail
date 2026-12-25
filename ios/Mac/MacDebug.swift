@@ -61,7 +61,6 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
             ui.dock()
         }
     }
-    if ["cleanup", "cleaned", "sender-mail", "sender-email"].contains(screen) { ui.cleaning = true }
     if screen == "calendars" { ui.sidebar = "calendar" }
     if screen == "palette" { ui.paletteOpen = true }
     if screen == "search" {

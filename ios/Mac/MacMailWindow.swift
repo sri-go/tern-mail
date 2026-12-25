@@ -51,7 +51,6 @@ struct MacMailWindow: View {
             }
             .ternLook()
         }
-        .sheet(isPresented: $ui.cleaning) { MacCleanupSheet().ternLook() }
         .background { MacPaneKeys() }
         .overlay {
             if ui.docked, let writer = ui.compose { MacDockedComposer(writer: writer).id(writer.id) }
@@ -87,13 +86,16 @@ private struct MacMiddle: View {
             } else if ui.sidebar == AppModel.travelPlace {
                 MacTravelList()
                     .safeAreaInset(edge: .top, spacing: 0) { top() }
+            } else if ui.sidebar == AppModel.cleanupPlace {
+                MacCleanupList()
+                    .safeAreaInset(edge: .top, spacing: 0) { top() }
             } else {
                 MacThreadList(threads: ui.visible(model))
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
                             top(tabs: ui.searchResults == nil)
                             if model.offersCleanup, ui.searchResults == nil, ui.sidebar == "inbox", model.splits.isEmpty || model.activeSplit == "other" {
-                                CleanupHint { ui.cleaning = true }
+                                CleanupHint { ui.choose(AppModel.cleanupPlace, model: model) }
                                 Rule()
                             }
                             if ui.searchResults == nil, !model.comingBookings.isEmpty, model.isTravelMail(ui.sidebar == "inbox" ? "split:\(model.activeSplit)" : ui.sidebar) {
@@ -125,7 +127,7 @@ private struct MacMiddle: View {
     }
 }
 
-/// The senders you never open, from the sidebar, ⌘K, Settings or the line above the inbox.
+/// Clean Up over the Settings window. In the main window it's a page: MacCleanup.swift.
 struct MacCleanupSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -261,6 +263,8 @@ private struct MacDetail: View {
             MacDraftPane()
         } else if ui.sidebar == "calendar" {
             MacCalendarPane()
+        } else if ui.sidebar == AppModel.cleanupPlace {
+            MacCleanupPane()
         } else if ui.picking {
             MacPickedPane()
         } else if ui.selectedThread != nil {

@@ -167,7 +167,7 @@ struct MailView: View {
             case "menu":
                 while model.packages.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 menu.open()
-            case "cleanup", "cleaned", "sender-mail", "sender-email": showCleanup = true
+            case let screen? where debugCleanupScreens.contains(screen): showCleanup = true
             case "compose": debugCompose(model) { compose = $0 }
             case "new": compose = DraftWriter(ComposeContext(), model: model)
             case "calendar", "calendars", "newevent", "addedevent": showCalendar = true

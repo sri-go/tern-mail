@@ -289,7 +289,7 @@ struct MacCommandPalette: View {
         }
         if model.cleanupCount != nil {
             list.append(MacCommand(id: "cleanup", group: "Mail", title: "Clean up", icon: "archivebox", keywords: ["unsubscribe", "never open", "newsletters", "senders"]) {
-                ui.cleaning = true
+                ui.choose(AppModel.cleanupPlace, model: model)
             })
         }
         if accounts.several {

@@ -57,12 +57,10 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot delivered "-startTab delivered -sidebarShown YES"
-          shoot travel "-startTab travel -sidebarShown YES"
-          shoot travel-dark "-startTab travel -appearance dark"
-          curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d '{"splits":[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]}' | head -c 100
-          shoot tabs "-sidebarShown YES"
-          shoot today-tabs "-startTab today -clock 9:05 -sidebarShown YES"
+          shoot cleanup "-startTab cleanup -sidebarShown YES"
+          shoot cleanup-dark "-startTab cleanup -appearance dark -sidebarShown YES"
+          shoot sender-email "-startTab sender-email -sidebarShown YES"
+          shoot cleaned "-startTab cleaned -sidebarShown YES"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 80 -Z 2000 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
@@ -96,9 +94,11 @@ jobs:
           }
           shoot warm "" 45
           rm shots/warm.png
-          shoot travel "-startTab travel"
-          shoot travel-dark "-startTab travel -appearance dark"
-          shoot delivered "-startTab delivered"
+          shoot cleanup "-startTab cleanup"
+          shoot cleanup-dark "-startTab cleanup -appearance dark"
+          shoot sender-mail "-startTab sender-mail"
+          shoot sender-email "-startTab sender-email"
+          shoot cleaned "-startTab cleaned"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 80 -Z 1500 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"

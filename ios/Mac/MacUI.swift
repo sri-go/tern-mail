@@ -22,13 +22,17 @@ final class MacUI {
         all = all.filter { $0.key == Accounts.first }
     }
 
-    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : debugTravelScreens.contains(debugStartScreen() ?? "") ? AppModel.travelPlace : "inbox")
-    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar, Packages or Travel.
-    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace, AppModel.travelPlace].contains(sidebar) }
+    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : debugTravelScreens.contains(debugStartScreen() ?? "") ? AppModel.travelPlace : debugCleanupScreens.contains(debugStartScreen() ?? "") ? AppModel.cleanupPlace : "inbox")
+    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar, Packages, Travel or Clean Up.
+    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace, AppModel.travelPlace, AppModel.cleanupPlace].contains(sidebar) }
     /// Whether the keys act on the email that's open: in a list of mail, or beside Today.
     var takesMailKeys: Bool { showsMail || sidebar == AppModel.todayPlace }
     /// The package or booking chosen. See MacPackages.swift.
     var selectedItem: String?
+    /// The sender chosen in Clean Up, and the email of theirs that's open. See MacCleanup.swift.
+    var selectedSender: String?
+    var senderEmail: ThreadSummary?
+    let cleanupDesk = CleanupDesk()
     var selectedThread: String? {
         didSet {
             if inlineReply?.threadId != selectedThread { closeReply() }
@@ -89,8 +93,6 @@ final class MacUI {
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
-    /// Whether Clean Up is open, in a sheet.
-    var cleaning = false
     var snoozing: ThreadSummary?
     /// The email whose category is being chosen, in a sheet like Snooze's.
     var filing: ThreadSummary?
@@ -150,6 +152,7 @@ final class MacUI {
         if sidebar == AppModel.todayPlace { return "Today" }
         if sidebar == AppModel.packagesPlace { return "Packages" }
         if sidebar == AppModel.travelPlace { return "Travel" }
+        if sidebar == AppModel.cleanupPlace { return "Clean Up" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
         return userLabels.first { "label:\($0.id)" == sidebar }?.name ?? "Mail"
@@ -176,7 +179,6 @@ final class MacUI {
     }
 
     func choose(_ id: String, model: AppModel) {
-        if id == AppModel.cleanupPlace { return cleaning = true }
         // Another list of mail can show beside what you're writing. Review and the calendar need the pane.
         if id == "review" || id == "calendar" { leaveWriting() }
         guard id != sidebar || searchResults != nil || searching || searchOpen else { return }
@@ -186,11 +188,13 @@ final class MacUI {
         endSearch()
         selectedThread = nil
         selectedDraft = nil
+        selectedSender = nil
+        senderEmail = nil
         // Runs up to the first request at once, so the title, list and email change together.
         Task.immediate {
             if id == "review" {
                 await model.refreshAll(quietly: true)
-            } else if [AppModel.packagesPlace, AppModel.travelPlace, AppModel.todayPlace].contains(id) {
+            } else if [AppModel.packagesPlace, AppModel.travelPlace, AppModel.cleanupPlace, AppModel.todayPlace].contains(id) {
                 // The tabs above the list are the inbox's.
                 await model.select(mailbox: "inbox")
             } else if showsMail {
@@ -424,6 +428,7 @@ final class MacUI {
 
     func step(_ delta: Int, model: AppModel) {
         guard !paletteOpen else { return }
+        if sidebar == AppModel.cleanupPlace { return stepSender(delta, model: model) }
         // From an email being written, the first step is back to the one you were on.
         if writing, selectedThread != nil {
             leaveWriting()
