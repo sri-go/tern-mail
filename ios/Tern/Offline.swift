@@ -44,6 +44,8 @@ nonisolated struct WaitingEmail: Codable, Equatable, Identifiable {
     var writtenAt = Date.now
     var threadId: String?
     var forwardOf: String?
+    /// The email it answers, when you picked one.
+    var answering: String?
     /// Set once the server has it as a draft.
     var draftId: Int?
     var to = ""
@@ -80,7 +82,7 @@ extension WaitingEmail {
 
 extension ComposeContext {
     init(_ email: WaitingEmail) {
-        self.init(threadId: email.threadId, draftId: email.draftId, forwardOf: email.forwardOf, to: email.to, cc: email.cc, bcc: email.bcc,
+        self.init(threadId: email.threadId, draftId: email.draftId, forwardOf: email.forwardOf, answering: email.answering, to: email.to, cc: email.cc, bcc: email.bcc,
                   subject: email.subject, body: email.content.text, marks: email.content.marks, signature: email.signature, files: email.files,
                   filesToCopy: email.filesToCopy, id: email.id, unsaved: true)
     }
@@ -383,9 +385,9 @@ extension AppModel {
     }
 
     /// Who a reply goes to, worked out here the way the server does it.
-    func replyHere(to threadId: String, all: Bool) async -> ComposeContext? {
+    func replyHere(to threadId: String, all: Bool, answering: String? = nil) async -> ComposeContext? {
         guard let me = account?.email.lowercased(), let messages = await keptDetail(threadId)?.messages,
-              let last = messages.last(where: { $0.fromEmail.lowercased() != me }) ?? messages.last else { return nil }
+              let last = messages.first(where: { $0.id == answering }) ?? messages.last(where: { $0.fromEmail.lowercased() != me }) ?? messages.last else { return nil }
         let own = last.fromEmail.lowercased() == me
         let sender = last.replyTo.isEmpty ? Contact(name: last.fromName, email: last.fromEmail).address : last.replyTo
         let to = own ? last.to : sender

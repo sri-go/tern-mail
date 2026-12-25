@@ -78,6 +78,19 @@ describe("drafts", () => {
     expect(r.subject).toBe("Re: Q1 roadmap draft");
   });
 
+  it("answers an earlier email of the thread when asked to", async () => {
+    const [mine, leo, ana] = (await getMessages(db, "demo-project")).map((m) => m.id);
+    const toLeo = await mailbox.replyRecipients(db, "demo-project", false, leo);
+    expect(toLeo).toMatchObject({ to: "Leo Martin <leo@northpeak.example>", cc: "", inReplyTo: leo });
+    // Your own goes to the people you wrote to.
+    expect(await mailbox.replyRecipients(db, "demo-project", false, mine)).toMatchObject({ to: "Leo Martin <leo@northpeak.example>, Ana Ruiz <ana@northpeak.example>", inReplyTo: mine });
+    // One that isn't in the thread doesn't count.
+    expect(await mailbox.replyRecipients(db, "demo-project", false, "gone")).toMatchObject({ inReplyTo: ana });
+
+    const draft = await mailbox.createDraft(human(), { threadId: "demo-project", body: "Will do.", to: toLeo.to, answering: leo });
+    expect(draft).toMatchObject({ to: "Leo Martin <leo@northpeak.example>", inReplyToMessageId: leo });
+  });
+
   it("lets agents draft but never send", async () => {
     const draft = await mailbox.createDraft(agent("Maya asked about Thursday"), { threadId: "demo-dinner", body: "Thursday works, 7:30 is great." });
     expect(draft).toMatchObject({ status: "pending", createdBy: "agent", to: "Maya Brooks <maya@example.org>", subject: "Re: Dinner Thursday?" });

@@ -201,7 +201,7 @@ app.get("/api/messages/:id/attachments/:part", async (c) => {
 app.get("/api/img", (c) => proxyImage(c.req.query("u")));
 
 app.get("/api/threads/:id/reply", async (c) =>
-  c.json(await mailbox.replyRecipients(db(c), c.req.param("id"), c.req.query("all") === "1")),
+  c.json(await mailbox.replyRecipients(db(c), c.req.param("id"), c.req.query("all") === "1", c.req.query("message"))),
 );
 
 // The words of a reply, for the app to put in the composer. `note` is what the person wants it to say.

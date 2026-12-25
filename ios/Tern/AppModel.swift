@@ -1127,13 +1127,14 @@ final class AppModel {
         return ComposeContext(forwarding: message)
     }
 
-    func replyContext(for threadId: String, all: Bool) async throws -> ComposeContext {
-        if Connection.shared.offline, let here = await replyHere(to: threadId, all: all) { return here }
+    /// A reply to a thread's newest email, or to the one named.
+    func replyContext(for threadId: String, all: Bool, answering: String? = nil) async throws -> ComposeContext {
+        if Connection.shared.offline, let here = await replyHere(to: threadId, all: all, answering: answering) { return here }
         let info: ReplyInfo
         do {
-            info = try await api.replyInfo(threadId, all: all)
+            info = try await api.replyInfo(threadId, all: all, answering: answering)
         } catch let error as APIError where error.unreachable {
-            guard let here = await replyHere(to: threadId, all: all) else { throw error }
+            guard let here = await replyHere(to: threadId, all: all, answering: answering) else { throw error }
             return here
         }
         return ComposeContext(threadId: threadId, to: info.to, cc: info.cc, subject: info.subject)
