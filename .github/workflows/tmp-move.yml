@@ -47,17 +47,21 @@ jobs:
           echo "-- a quick drag only slides the row"; t drag drag "Important people" 0.5 -120 0 100; state 04-slid
           t drag drag "Important people" 0.5 200 0 100; state 05-slid-back
           echo "-- hold and rest at the right edge: the row moves on"; during 06-edge 2.5; t drag drag "Travel" 0.5 260 500 3500; state 07-edge-dropped
-          echo "-- a click still opens"; t click tab "Important people"; state 08-clicked
+          echo "-- a click still opens"; t click tab "Promos and offers"; state 08-clicked
           echo "-- held without a move is a slow click"; t drag drag "Money and receipts" 0.5 0 700 10; state 09-slow-click
-          kill $PID; sleep 1
-          api PUT splits '{"splits":[{"id":"vip","name":"Important","labels":["IMPORTANT"]},{"id":"money","name":"Money","labels":["Label_receipts"]}]}' >/dev/null
-          run "-ApplePersistenceIgnoreState YES"
+          reload() { api PUT splits "$1" >/dev/null; api POST threads/demo-project/actions "{\"action\":\"$2\"}" >/dev/null; sleep 20; }
+          t click tab "Inbox"
+          reload '{"splits":[{"id":"vip","name":"Important","labels":["IMPORTANT"]},{"id":"money","name":"Money","labels":["Label_receipts"]}]}' star
           state 10-all-fit
-          echo "-- all fit: a drag moves it at once"; during 11-lifted 0.6; t drag drag "Money" 0.5 -90 0 1000; state 12-moved
-          kill $PID; sleep 1
-          run "-startTab settings -settingsPage inbox -ApplePersistenceIgnoreState YES"
-          t click tab "Edit splits"; sleep 2; ./tmp-click $PID dump | grep -iE "Important|Money|Save" || true; screencapture -x shots/13-editor.png
-          during 14-editor-drag 1.2; t drag drag "Important" 0.5 0 500 800 -60; sleep 2; screencapture -x shots/15-editor-moved.png
+          echo "-- all fit: a drag moves it at once"; during 11-lifted 0.7; t drag drag "Money" 0.5 -90 0 1500; state 12-moved
+          osascript -e 'tell application "System Events" to keystroke "," using command down'; sleep 2
+          osascript -e 'tell application "System Events" to keystroke "f" using command down'; sleep 1
+          osascript -e 'tell application "System Events" to keystroke "splits"'; sleep 1
+          osascript -e 'tell application "System Events" to key code 36'; sleep 2
+          screencapture -x shots/13-settings.png
+          t click tab "Edit splits"; sleep 2; ./tmp-click $PID dump | grep -iE "Important|Money|Save" || true; screencapture -x shots/14-editor.png
+          # The sheet's rows, by their text.
+          during 15-editor-drag 1.2; t drag drag "Important" 0.5 0 500 800 -60; sleep 2; screencapture -x shots/16-editor-moved.png
           t click tab "Save"; sleep 2; order editor
           kill $PID
           grep -E "splits" worker.log | tail -20

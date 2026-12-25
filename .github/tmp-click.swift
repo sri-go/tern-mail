@@ -33,7 +33,7 @@ default:
         if kind == "tab", role(e) == "AXButton" { hit = frame(e) }
     }
     if kind == "drag" { walk(app, []) { e, p in
-        guard hit == nil, text(e).split(separator: "|").contains(where: { $0 == want || $0.hasPrefix(want + ",") }), role(e) == "AXButton" || CommandLine.arguments.count > 9 else { return }
+        guard hit == nil, text(e).split(separator: "|").contains(where: { $0 == want || $0.hasPrefix(want + ",") }), (role(e) == "AXButton") == (CommandLine.arguments.count < 10) else { return }
         hit = frame(e) } }
     guard let hit else { print("NOT FOUND", want); exit(1) }
     let at = CGPoint(x: hit.minX + hit.width * x, y: hit.midY)
