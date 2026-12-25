@@ -97,7 +97,9 @@ gh secret set CLOUDFLARE_API_TOKEN      # paste the token when asked
 gh secret set WRANGLER_CONFIG < wrangler.personal.jsonc
 ```
 
-Set `WRANGLER_CONFIG` again whenever that file changes. CI logs of a public repository are public, so the workflow hides the config's values (`scripts/mask-worker-config.mjs`) before Wrangler prints them. Worker secrets such as `GOOGLE_CLIENT_ID` stay on the Worker and aren't touched by a deploy.
+Set `WRANGLER_CONFIG` again whenever that file changes. CI logs of a public repository are public, so the workflow hides the config's values (`scripts/prepare-worker-config.mjs`) before Wrangler prints them. The same script turns off `preview_urls`, so older versions of the Worker don't stay public at their own addresses. Worker secrets such as `GOOGLE_CLIENT_ID` stay on the Worker and aren't touched by a deploy.
+
+A merge to main goes live, so protect the branch: under **Settings → Rules → Rulesets**, require a pull request and the `test` check, and block force pushes and deletion.
 
 A cron trigger syncs Gmail, sends scheduled mail and wakes snoozed threads every two minutes. Only one sync runs at a time: a push or refresh that arrives while one is running is picked up by that run when it finishes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
 
@@ -216,7 +218,7 @@ Both apps match the device's light or dark mode. To keep Tern in one of them, pi
 
 ## The iPhone app
 
-`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a row of faint dots at the bottom, lit for the lists with unread mail, that opens into an icon for each section when you slide a finger along it or tap there, with the mail turning sideways from one section to the next (Today, the inbox and its splits, Starred, Snoozed, and Review), a side menu that goes everywhere, with Packages, Sent, your accounts and Settings (tap the button at the top left, or swipe in from the left edge), search when you pull the list down and let go (its bar shows only while you pull), and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze, Category or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
+`ios/` holds a native SwiftUI app for iOS 26. It uses Apple's own glass controls: a row of faint dots at the bottom, lit for the lists with unread mail, that opens into an icon for each section when you slide a finger along it or tap there, with the mail turning sideways from one section to the next (Today, the inbox and its splits, Starred, Snoozed, and Review), a side menu that goes everywhere, with Packages, Sent, your accounts and Settings (tap the button at the top left, or swipe in from the left edge), search when you pull the list down and let go (its bar shows only while you pull), and swipe actions on each thread (Done and Star from the left, Snooze and Read from the right). In an open thread, swipe an email right to reply to it or left to forward it. To change several emails at once, tap Select at the top or hold one and choose Select, then pick Done, Star, Snooze, Category or Read. It has the thread view, compose, Review, search and settings, and it talks to the same Worker as the Mac app.
 
 To run it you need a Mac with Xcode 26:
 

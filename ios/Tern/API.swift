@@ -267,8 +267,10 @@ struct API {
         try await call("/api/threads/\(Self.path(id))/actions", method: "POST", json: action.payload)
     }
 
-    func replyInfo(_ id: String, all: Bool) async throws -> ReplyInfo {
-        try await call("/api/threads/\(Self.path(id))/reply", query: all ? [URLQueryItem(name: "all", value: "1")] : [])
+    /// Who a reply goes to. `answering` is an email in the thread to answer instead of the newest.
+    func replyInfo(_ id: String, all: Bool, answering: String? = nil) async throws -> ReplyInfo {
+        try await call("/api/threads/\(Self.path(id))/reply",
+                       query: (all ? [URLQueryItem(name: "all", value: "1")] : []) + (answering.map { [URLQueryItem(name: "message", value: $0)] } ?? []))
     }
 
     /// Cheap enough to ask every few seconds.
@@ -310,10 +312,11 @@ struct API {
 
     func draft(_ id: Int) async throws -> Draft { try await call("/api/drafts/\(id)") }
 
-    func createDraft(threadId: String?, forwardOf: String? = nil, _ fields: DraftWriter.Fields) async throws -> Draft {
+    func createDraft(threadId: String?, forwardOf: String? = nil, answering: String? = nil, _ fields: DraftWriter.Fields) async throws -> Draft {
         var json = fields.json
         if let threadId { json["threadId"] = threadId }
         if let forwardOf { json["forwardOf"] = forwardOf }
+        if let answering { json["answering"] = answering }
         return try await call("/api/drafts", method: "POST", json: json)
     }
 
