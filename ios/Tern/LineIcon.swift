@@ -91,14 +91,14 @@ nonisolated struct LineDrawing: Sendable {
     /// The outline of all of it at `size` points.
     func outline(in size: CGFloat) -> CGPath {
         let scale = size / 24
-        let all = CGMutablePath()
+        // One shape. Added together rather than laid over each other, so where they cross nothing is cut out.
+        var all = Self.path(fill).normalized(using: .winding)
         if !lines.isEmpty {
-            all.addPath(Self.path(lines).copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10))
+            let drawn = Self.path(lines).copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+            all = drawn.normalized(using: .winding).union(all, using: .winding)
         }
-        if !fill.isEmpty { all.addPath(Self.path(fill)) }
         var place = CGAffineTransform(scaleX: scale, y: scale)
-        // One shape, so where lines cross nothing is cut out.
-        return all.normalized(using: .winding).copy(using: &place) ?? all
+        return all.copy(using: &place) ?? all
     }
 
     static func named(_ name: String) -> LineDrawing? { all[name] ?? also[name].flatMap { all[$0] } }
