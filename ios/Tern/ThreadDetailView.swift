@@ -265,18 +265,18 @@ struct MessageCard: View {
                     Spacer()
                     Text(Fmt.long(message.date))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .fixedSize()
                 }
                 Text(message.fromEmail)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let recipients = message.recipients {
                     Text(recipients)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(2)
                 }
             }
@@ -291,7 +291,7 @@ struct MessageCard: View {
             if let status = message.readStatus {
                 Text(status.label)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
         }
         .padding(.horizontal, Look.margin)

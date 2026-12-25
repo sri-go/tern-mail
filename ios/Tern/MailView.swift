@@ -356,7 +356,7 @@ struct ThreadRow: View {
                         .lineLimit(1)
                     if thread.messageCount > 1 {
                         Text("\(thread.messageCount)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 8)
                     if thread.starred {
@@ -364,17 +364,17 @@ struct ThreadRow: View {
                             .accessibilityLabel("Starred")
                     }
                     Text(Fmt.short(thread.lastMessageAt))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .monospacedDigit()
                         .fixedSize()
                 }
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places?.subjects[thread.id] = $0 }
                 if let found, !thread.snippet.isEmpty {
                     Text(Found.around(found, in: thread.snippet))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
             }

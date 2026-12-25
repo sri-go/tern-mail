@@ -292,7 +292,7 @@ struct SplitTabBar: View {
                     .foregroundStyle(on || held ? .primary : .secondary)
                 if tab.count > 0 {
                     Text(tab.count.formatted())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .monospacedDigit()
                 }
             }
@@ -518,7 +518,7 @@ struct SplitsEditor: View {
                             Text(draft.name.isEmpty ? "Untitled" : draft.name)
                             Text(summary(draft))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.softer)
                                 .lineLimit(1)
                         }
                     }

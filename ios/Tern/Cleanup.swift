@@ -155,11 +155,11 @@ struct CleanupView: View {
                             HStack(spacing: 10) {
                                 ProgressView().controlSize(.small)
                                 Text("Going through who emails you. This takes a while the first time.")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.softer)
                             }
                         } else {
                             Text(cleanup.decided.isEmpty ? "Nothing to clean up. Senders you never open show up here." : "All clean.")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.softer)
                         }
                     }
                 }
@@ -365,7 +365,7 @@ private struct CleanupRow: View {
     private var about: some View {
         Text(sender.choice == nil ? sender.opened : sender.outcome)
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
     }
 
     @ViewBuilder
@@ -373,7 +373,7 @@ private struct CleanupRow: View {
         if sender.title != sender.email {
             Text(sender.email)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -472,7 +472,7 @@ private struct CleanupMailView: View {
                 Section {
                     if mail.threads.isEmpty {
                         Text("Nothing from them in the last six months.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     ForEach(mail.threads) { row($0, stays: mail.spared.contains($0.id)) }
                 } header: {
@@ -512,11 +512,11 @@ private struct CleanupMailView: View {
                         Text(Fmt.short(thread.lastMessageAt))
                             .font(.caption)
                             .fixedSize()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     Text(thread.snippet)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(2)
                     if stays {
                         // Not a Label, which a form sets apart like a row's icon.
@@ -568,7 +568,7 @@ private struct CleanupEmailView: View {
                                     .font(.subheadline)
                                 Text(Fmt.long(message.date))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.softer)
                             }
                             MessageBodyView(message: message)
                             AttachmentList(message: message)
@@ -603,6 +603,11 @@ private struct CleanupEmailView: View {
 
 /// Above the inbox while `AppModel.offersCleanup`.
 struct CleanupHint: View {
+    #if os(iOS)
+    private static let font = Font.footnote
+    #else
+    private static let font = Font.system(size: 13)
+    #endif
     @Environment(AppModel.self) private var model
     let open: () -> Void
 
@@ -610,8 +615,8 @@ struct CleanupHint: View {
         let count = model.cleanupCount ?? 0
         HStack(spacing: 8) {
             Text("You often skip mail from \(count == 1 ? "1 sender" : "\(count.formatted()) senders")")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(CleanupHint.font)
+                .foregroundStyle(.softer)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Clean Up", action: open)
                 .buttonStyle(.square(small: true))

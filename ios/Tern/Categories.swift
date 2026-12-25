@@ -127,13 +127,13 @@ struct LessonsPage: View {
                 Text(lesson.fromName.isEmpty ? lesson.fromEmail : lesson.fromName)
                 Text(lesson.subject.isEmpty ? "(no subject)" : lesson.subject)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             .lineLimit(1)
             Spacer(minLength: 8)
             Text(lesson.category.name)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .fixedSize()
             Button {
                 Task { await model.forget(lesson) }

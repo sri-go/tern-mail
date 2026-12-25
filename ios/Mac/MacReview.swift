@@ -85,7 +85,7 @@ struct MacReviewList: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
             .padding(.horizontal, Look.margin)
             .padding(.vertical, 6)
     }
@@ -103,12 +103,12 @@ struct MacReviewList: View {
                     Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
                         .lineLimit(1)
                     Text(draft.recipients)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                     let note = draft.isMine ? draft.body : draft.reason
                     if !note.isEmpty {
                         Text(note)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                             .lineLimit(2)
                     }
                     SendProblem(draft: draft)
@@ -130,20 +130,20 @@ struct MacReviewList: View {
                 Text(action.verb)
                 if let subject = action.threadSubject, !subject.isEmpty {
                     Text(subject)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
                 if !action.reason.isEmpty {
                     Text(action.reason)
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
             if action.undoneAt != nil {
                 Text("Undone")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             } else if action.canUndo {
                 Button("Undo") {
                     Task { await model.undo(action.id) }

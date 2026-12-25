@@ -100,7 +100,7 @@ struct AttachmentList: View {
                             .truncationMode(.middle)
                         Text(AttachmentFile.size(file.size))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 0)
                 }
@@ -184,7 +184,7 @@ struct DraftFiles: View {
         let words = bad ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(spacing: 8))
         return HStack(spacing: 8) {
             LineIcon(icon)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             words {
                 Text(name)
                     .lineLimit(1)
@@ -204,7 +204,7 @@ struct DraftFiles: View {
                     #endif
             }
                 .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .accessibilityLabel("Remove \(name)")
         }
         .font(.callout)
@@ -220,17 +220,17 @@ struct DraftExtras: View {
         if draft.signature == true, model.signature?.isBlank == false {
             Label("Your signature goes below this", icon: "signature")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
         if draft.forwardOfMessageId != nil {
             Label("The forwarded email goes below this", icon: "arrowshape.turn.up.right")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
         if let files = draft.attachments, !files.isEmpty {
             Label(files.map(\.filename).joined(separator: ", "), icon: "paperclip")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(2)
         }
     }

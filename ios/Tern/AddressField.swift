@@ -96,6 +96,7 @@ struct AddressField<Trailing: View>: View {
         #if os(macOS)
         HStack(spacing: 12) {
             Text(label)
+                .foregroundStyle(.softer)
                 .onTapGesture { focused = true }
                 .accessibilityHidden(true)
             TextField("", text: $text)
@@ -133,7 +134,7 @@ struct AddressField<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Text(label)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .frame(minWidth: PhoneCompose.labels, alignment: .leading)
                     .accessibilityHidden(true)
                 TextField("", text: $text)
@@ -160,7 +161,7 @@ struct AddressField<Trailing: View>: View {
                         if !contact.name.isEmpty {
                             Text(contact.email)
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.softer)
                                 .truncationMode(.middle)
                         }
                     }

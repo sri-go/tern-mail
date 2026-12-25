@@ -11,12 +11,12 @@ struct SignaturePreview: View {
             if writer.fields.signature {
                 HStack(alignment: .top, spacing: 8) {
                     Text(signature.attributed)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { writer.fields.signature = false } label: { LineIcon("xmark", size: 18) }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .help("Leave your signature off this email")
                         .accessibilityLabel("Leave your signature off this email")
                 }
@@ -49,7 +49,7 @@ struct SignatureEditor: View {
                     if saved != nil, content.text.isEmpty {
                         Text("Write your signature")
                             .font(.system(size: 14))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.softer)
                             .padding(.leading, 5)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -65,10 +65,8 @@ struct SignatureEditor: View {
                         .onTapGesture { control.focus() }
                 }
             MacFormatBar(control: control)
-                .padding(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.05), in: .rect)
-                .padding(.horizontal, -11)
+                .padding(.horizontal, -6)
             #else
             RichTextEditor(content: $content, control: control, minHeight: 120)
                 .disabled(saved == nil)

@@ -172,7 +172,7 @@ private struct MacSnoozeSheet: View {
                 Text(option.label)
                 Spacer()
                 Text(option.date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
         }
         .buttonStyle(MacRowButtonStyle())
@@ -216,7 +216,7 @@ private struct MacCategorySheet: View {
                         Text(category.name)
                         Spacer(minLength: 8)
                         Text("\(i + 1)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                             .monospacedDigit()
                     }
                 }
@@ -232,12 +232,13 @@ private struct MacCategorySheet: View {
 
 /// A row in a list of choices, filled while the pointer is on it.
 struct MacRowButtonStyle: ButtonStyle {
+    var side = Look.margin
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, Look.margin)
+            .padding(.horizontal, side)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .chosenRow(hovering || configuration.isPressed)
             .opacity(enabled ? 1 : 0.35)
@@ -558,10 +559,10 @@ struct MacWritingRow: View {
     }
 
     private func status(_ writer: DraftWriter) -> Text {
-        if writer.sending { return Text("Sending…").foregroundStyle(.secondary) }
+        if writer.sending { return Text("Sending…").foregroundStyle(.softer) }
         if let error = writer.error { return Text(error).foregroundStyle(Color.problem) }
         let recipients = Recipients.line(to: Addresses.trimmed(writer.fields.to), cc: Addresses.trimmed(writer.fields.cc), bcc: Addresses.trimmed(writer.fields.bcc))
-        return Text(recipients ?? "No recipients yet").foregroundStyle(.secondary)
+        return Text(recipients ?? "No recipients yet").foregroundStyle(.softer)
     }
 }
 
@@ -596,11 +597,11 @@ struct MacThreadRow: View {
                         .lineLimit(1)
                     if stackCount > 1 {
                         Text("\(stackCount.formatted()) emails")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                             .fixedSize()
                     } else if thread.messageCount > 1 {
                         Text("\(thread.messageCount)")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 4)
                     if thread.starred {
@@ -610,14 +611,14 @@ struct MacThreadRow: View {
                     Text(Fmt.short(thread.lastMessageAt))
                         .monospacedDigit()
                         .fixedSize()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
                 Text(stack.count > 1 ? stack.map(title).joined(separator: " · ") : title(thread))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 if let found, !thread.snippet.isEmpty {
                     Text(Found.around(found, in: thread.snippet))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
             }

@@ -231,7 +231,7 @@ struct TravelHint: View {
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
                     LineIcon("chevron.right", size: 16)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, Look.margin)

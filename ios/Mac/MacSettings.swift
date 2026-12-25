@@ -139,6 +139,7 @@ struct MacSettingsView: View {
                         // Each page starts at its top.
                         ScrollView { current }
                             .scrollBounceBehavior(.basedOnSize)
+                            .scrollEdgeEffectHidden(true, for: .all)
                             .id(page)
                             .environment(\.foundSetting, lit)
                             .task(id: jump?.count) { await point(scroller) }
@@ -148,6 +149,7 @@ struct MacSettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { Color.paper.ignoresSafeArea() }
         }
         .frame(width: 840, height: 600)
         .background { Color.paper.ignoresSafeArea() }
@@ -226,7 +228,7 @@ struct MacSettingsView: View {
         if found.isEmpty {
             Text("No settings found")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .padding(.top, 12)
             Spacer(minLength: 0)
         } else {
@@ -242,7 +244,7 @@ struct MacSettingsView: View {
                                             .font(.system(size: 13))
                                         Text(setting.page.title)
                                             .font(.system(size: 11))
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(.softer)
                                     }
                                     Spacer(minLength: 0)
                                 }
@@ -311,7 +313,7 @@ struct MacSettingsView: View {
                 if page != .account, let email = model.sendsFrom {
                     Text(email)
                         .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
             }
@@ -569,7 +571,7 @@ private struct AgentsPage: View {
                             .truncationMode(.middle)
                         Text("Copy it now. It shows only once.")
                             .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 0)
                     // A new one hasn't been copied yet.
@@ -580,7 +582,7 @@ private struct AgentsPage: View {
         }
         Text("Agents can read, sort and draft. Only you can send.")
             .font(.system(size: 12.5))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
             .padding(.horizontal, SettingsCard<EmptyView>.side)
             .padding(.top, 4)
     }
@@ -632,7 +634,7 @@ private struct SettingsRow<Control: View>: View {
                     .overlay(alignment: .bottom) { FoundLine(setting: setting) }
                 Text(detail)
                     .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .textSelection(.enabled)
                 if let problem {
                     Text(problem)
@@ -751,7 +753,7 @@ struct MacSignInView: View {
             VStack(alignment: .leading, spacing: 18) {
                 TernName(height: 84)
                 Text("Your agents sort and draft. Only you send.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             TextField("Server", text: $model.serverURL)
                 .textFieldStyle(.plain)

@@ -36,7 +36,7 @@ struct PassesPage: View {
             Text(trip.name)
                 .heading()
             Text(trip.dates)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             Spacer(minLength: 0)
         }
         .lineLimit(1)

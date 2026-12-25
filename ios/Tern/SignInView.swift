@@ -15,7 +15,7 @@ struct SignInView: View {
             Spacer()
             TernName(height: 104)
             Text("Your agents sort and draft. Only you send.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             Spacer()
             if let error {
                 Text(error)

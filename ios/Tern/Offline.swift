@@ -413,7 +413,7 @@ struct OfflineNote: View {
             let count = model.waitingCount
             Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", icon: "wifi.slash")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(1)
                 .padding(.horizontal, Look.margin)
                 .padding(.vertical, 10)
@@ -448,7 +448,7 @@ struct WaitingEmailRow: View {
                 Text(email.subject.isEmpty ? "(no subject)" : email.subject)
                     .lineLimit(1)
                 Text(email.recipients)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 Label(status, icon: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
                     .font(.caption)
@@ -484,7 +484,7 @@ struct KeptHereNote: View {
         if writer.keptHere {
             Label("Offline. Saved on this device.", icon: "wifi.slash")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
     }
 }

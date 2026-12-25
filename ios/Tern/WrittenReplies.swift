@@ -25,12 +25,12 @@ struct WriteForMe: View {
                 .fixedSize()
                 if writer.isWritten {
                     Button("Put back") { writer.putBack() }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .help("Go back to what was here before")
                         .fixedSize()
                 } else if !writer.drafting {
                     Text(writer.fields.body.isEmpty ? "Or first type what it should say, in a few words." : "From what you've typed.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(2)
                 }
             }

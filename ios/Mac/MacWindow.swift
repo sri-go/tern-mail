@@ -57,13 +57,13 @@ struct MacTopBar: View {
                             .frame(maxWidth: 260, alignment: .trailing)
                             .fixedSize(horizontal: true, vertical: false)
                         Text(status.detail)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                             .fixedSize()
                     }
                 }
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .frame(height: 24)
+                .frame(height: 30)
                 .padding(.trailing, Look.margin)
                 .allowsHitTesting(ui.columns != .all && updater.ready != nil)
             }
@@ -149,7 +149,7 @@ struct MacColumnHeader: View {
                 .frame(height: 48)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -246,7 +246,7 @@ private struct MacSearchBar: View {
             if focused, !recent.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text("Recent").foregroundStyle(.secondary)
+                        Text("Recent").foregroundStyle(.softer)
                         Spacer()
                         Button("Clear") { model.forget() }
                             .buttonStyle(.quiet)

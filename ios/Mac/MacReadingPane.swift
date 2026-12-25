@@ -405,12 +405,12 @@ struct MacCollapsedMessage: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Text(message.snippet)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text(Fmt.short(message.date))
                     .fixedSize()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 LineIcon("chevron.down", size: 16)
             }
             .font(.system(size: 14))
@@ -438,7 +438,7 @@ struct MacMessageCard: View {
                         Text(message.sender)
                         Text(message.fromEmail)
                             .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(message.fromEmail)
@@ -446,7 +446,7 @@ struct MacMessageCard: View {
                     Spacer()
                     Text(Fmt.long(message.date))
                         .fixedSize()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                     if let collapse {
                         Button(action: collapse) {
                             LineIcon("chevron.up", size: 16)
@@ -467,7 +467,7 @@ struct MacMessageCard: View {
                 if let recipients = message.recipients {
                     Text(recipients)
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
@@ -476,6 +476,7 @@ struct MacMessageCard: View {
                 if message.hasInvitation { InvitationCard(message: message) }
                 if !message.hasHTML {
                     MessageBodyView(message: message)
+                        .padding(.top, 14)
                 }
             }
             .font(.system(size: 14))
@@ -493,7 +494,7 @@ struct MacMessageCard: View {
             if let status = message.readStatus {
                 Label(status.label, icon: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .padding(.horizontal, MacReadingPane.side)
                     .padding(.vertical, 16)
             }
@@ -522,7 +523,7 @@ struct MacDraftCard: View {
             }
             Text(draft.recipients)
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             Text(draft.content.attributed)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -530,7 +531,7 @@ struct MacDraftCard: View {
             if !draft.reason.isEmpty {
                 Text(draft.reason)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             DraftExtras(draft: draft)
             SendProblem(draft: draft)
@@ -588,7 +589,7 @@ struct MacInlineReply: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(recipients)
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: ui.leaveReply)
@@ -645,7 +646,7 @@ struct MacInlineReply: View {
                 ViewThatFits(in: .horizontal) {
                     Text("Esc to go back")
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.softer)
                         .fixedSize()
                     Color.clear.frame(width: 0, height: 1)
                 }

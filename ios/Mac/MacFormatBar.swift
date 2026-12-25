@@ -55,7 +55,7 @@ struct MacFormatBar: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 LineIcon("chevron.down", size: 12)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             .padding(.horizontal, 6)
             .frame(width: width, height: 26)
@@ -107,14 +107,14 @@ struct MacFormatBar: View {
         }
         return VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(22), spacing: 10), count: 5), alignment: .leading, spacing: 10) {
                 dot(usual, on: chosen == nil) { pick(nil) } fill: {
                     if style == .color {
                         Rectangle().fill(Color.ink)
                     } else {
                         LineIcon("circle.slash", size: 22)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                 }
                 ForEach(all) { choice in

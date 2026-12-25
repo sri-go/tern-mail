@@ -7,6 +7,11 @@ struct MessageBodyView: View {
     let message: Message
     /// The HTML's corner radius; 0 where it runs edge to edge.
     var cornerRadius: CGFloat = 8
+    #if os(iOS)
+    private static let font = Font.body
+    #else
+    private static let font = Font.system(size: 14)
+    #endif
 
     var body: some View {
         if message.hasHTML {
@@ -14,7 +19,7 @@ struct MessageBodyView: View {
                 .clipShape(.rect(cornerRadius: cornerRadius))
         } else {
             Text(MailLinkPolicy.linked(message.displayBody))
-                .font(.body)
+                .font(Self.font)
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 // All of it, whatever else on the page is still finding its height.

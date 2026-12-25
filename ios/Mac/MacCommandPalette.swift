@@ -102,7 +102,7 @@ struct MacCommandPalette: View {
                         if grouped && (i == 0 || shown[i - 1].group != command.group) {
                             header(command.group)
                                 .font(.system(size: 13))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.softer)
                                 .lineLimit(1)
                                 .padding(.horizontal, 32)
                                 .padding(.top, i == 0 ? 18 : 22)
@@ -141,7 +141,7 @@ struct MacCommandPalette: View {
             Spacer(minLength: 16)
             Text(command.shortcut)
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
         .padding(.horizontal, 32)
         .frame(height: 42)

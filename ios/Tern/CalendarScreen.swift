@@ -96,7 +96,7 @@ struct CalendarScreen: View {
                             }
                             if agenda.events.isEmpty {
                                 Text("Nothing planned")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.softer)
                                     .padding(.horizontal, Look.margin)
                                     .padding(.vertical, 8)
                             }
@@ -201,7 +201,7 @@ private struct WeekStrip: View {
                     VStack(spacing: 4) {
                         Text(day.formatted(.dateTime.weekday(.narrow)))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                         Text(day.formatted(.dateTime.day()))
                             .foregroundStyle(today ? Color.onBlock : .ink)
                             .frame(width: 44, height: 44)

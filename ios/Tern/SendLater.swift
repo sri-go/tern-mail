@@ -220,7 +220,7 @@ struct ScheduledRow: View {
                     .lineLimit(1)
                 Text(draft.recipients)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 if let at = draft.sendAt {
                     Label("Sends \(SendLater.time(at.serverDate))", icon: "clock")

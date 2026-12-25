@@ -7,20 +7,23 @@ import AppKit
 func macSnapshotIfAsked() async {
     #if DEBUG
     guard let path = UserDefaults.standard.string(forKey: "snapshotTo") else { return }
-    if UserDefaults.standard.bool(forKey: "snapshotDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
     NSApp.activate()
     let width = UserDefaults.standard.double(forKey: "snapshotWidth")
+    if width == 0 { try? await Task.sleep(for: .seconds(3)) }
     if width > 0 {
         try? await Task.sleep(for: .seconds(6))
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) {
             window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: width, height: window.frame.height)), display: true)
         }
     }
-    try? await Task.sleep(for: .seconds(width > 0 ? 8 : 15))
+    // Only now, since the app sets its own as its window opens.
+    if UserDefaults.standard.bool(forKey: "snapshotDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+    try? await Task.sleep(for: .seconds(width > 0 ? 8 : 12))
     let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil }
     // With `-startTab settings`, that window rather than the mail behind it.
     let settings = debugStartScreen() == "settings" ? windows.first { $0.identifier?.rawValue.contains("settings") == true } : nil
-    guard let window = settings ?? windows.first,
+    let front = settings ?? windows.first
+    guard let window = front?.attachedSheet ?? front,
           let view = window.contentView?.superview ?? window.contentView,
           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
     else {

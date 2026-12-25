@@ -47,7 +47,7 @@ struct MacCalendarSide: View {
                             .padding(.bottom, 6)
                         if agenda.events.isEmpty {
                             Text("Nothing planned")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.softer)
                                 .padding(.horizontal, Look.margin)
                         }
                         ForEach(agenda.events) { event in
@@ -94,14 +94,14 @@ private struct MacNewEvent: View {
                     .focused($focus, equals: .location)
                     .onSubmit { add(draft.wrappedValue) }
             } icon: {
-                LineIcon("mappin.and.ellipse").foregroundStyle(.secondary)
+                LineIcon("mappin.and.ellipse").foregroundStyle(.softer)
             }
             Label {
                 TextField("Notes", text: draft.notes, axis: .vertical)
                     .lineLimit(1...12)
                     .focused($focus, equals: .notes)
             } icon: {
-                LineIcon("text.alignleft").foregroundStyle(.secondary)
+                LineIcon("text.alignleft").foregroundStyle(.softer)
             }
             if calendar.canAnswer {
                 Button { add(draft.wrappedValue) } label: { BusyLabel(title: "Add Event", busy: busy) }
@@ -138,6 +138,7 @@ private struct MacNewEvent: View {
             row("All day") {
                 Toggle("All day", isOn: draft.allDay)
                     .fixedSize()
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             }
             row("Starts") { DatePicker("Starts", selection: draft.start, displayedComponents: parts).tint(.control) }
             row("Ends") { DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts).tint(.control) }
@@ -158,7 +159,7 @@ private struct MacNewEvent: View {
     private func row(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
         GridRow {
             Text(title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .accessibilityHidden(true)
             control().labelsHidden()
         }
@@ -205,7 +206,7 @@ private struct MacMonth: View {
             HStack(spacing: 4) {
                 Text(calendar.month.formatted(.dateTime.month(.wide)))
                 Text(calendar.month.formatted(.dateTime.year()))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 Spacer()
                 arrow("Last month", "chevron.left", -1)
                 arrow("Next month", "chevron.right", 1)
@@ -220,7 +221,7 @@ private struct MacMonth: View {
                 }
             }
             .font(.system(size: 12))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
             .accessibilityHidden(true)
             ForEach(calendar.monthWeeks, id: \.self) { week in
                 HStack(spacing: 0) {
@@ -337,7 +338,7 @@ struct MacCalendarPane: View {
             HStack(spacing: 7) {
                 Text(calendar.monthTitle.month)
                 Text(calendar.monthTitle.year)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             .bigTitle()
             .lineLimit(1)
@@ -480,7 +481,7 @@ struct MacCalendarPane: View {
                             // Left out where the time now would cover it.
                             if hour > 0, abs((clock ?? -1) - CGFloat(hour)) > 0.25 {
                                 gutterLabel(label(hour))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.softer)
                             }
                         }
                         .frame(height: Self.hour, alignment: .top)
@@ -600,7 +601,11 @@ private struct MacEventBlock: View {
                 .background(filled ? Color.block : picked ? Color.wash : Color.paper)
                 .overlay {
                     if !filled {
-                        edge(event.unanswered ? Color.needsYou : Color.line, 2)
+                        if event.isPlan {
+                            Rectangle().strokeBorder(Color.ink, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                        } else {
+                            edge(event.waitsForYou ? Color.needsYou : Color.line, 2)
+                        }
                     }
                     if picked { edge(filled ? Color.onBlock : Color.ink, 2).padding(3) }
                 }
@@ -653,15 +658,4 @@ private struct MacEventBlock: View {
         }
     }
 
-}
-
-private extension Date {
-    /// "2:30", without AM or PM, which the hours beside the week already say. Leaving those out of
-    /// the system's own format gives "02:30".
-    var clock: String {
-        guard [.oneToTwelve, .zeroToEleven].contains(Locale.current.hourCycle) else { return formatted(.dateTime.hour().minute()) }
-        let time = Calendar.current.dateComponents([.hour, .minute], from: self)
-        let hour = (time.hour ?? 0) % 12
-        return "\(hour == 0 ? 12 : hour):\(String(format: "%02d", time.minute ?? 0))"
-    }
 }

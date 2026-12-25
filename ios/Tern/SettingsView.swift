@@ -18,7 +18,7 @@ struct SettingsView: View {
                     if model.account?.demo == true {
                         Text("This is the demo: a made-up inbox. Nothing you send leaves it.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     } else {
                         LabeledContent("Gmail", value: model.account?.gmailConnected == true ? "Connected" : "Not connected")
                         if let at = model.account?.lastSyncAt {

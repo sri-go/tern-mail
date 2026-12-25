@@ -40,7 +40,7 @@ struct MacComposePage<Form: View, Buttons: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(title)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 buttons
@@ -98,7 +98,7 @@ struct MacDraftForm: View {
                         if writer.fields.body.isEmpty {
                             Text("Write your message")
                                 .font(.system(size: 14))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.softer)
                                 .padding(.leading, 5)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
@@ -121,8 +121,8 @@ struct MacDraftForm: View {
                 KeptHereNote(writer: writer)
                 if writer.forwardOf != nil {
                     Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.softer)
                 }
                 if !writer.files.isEmpty || !writer.uploads.isEmpty {
                     // As tall as its files, up to about four; more scroll, so there's always room to write.
@@ -133,7 +133,7 @@ struct MacDraftForm: View {
                 }
                 if let error = writer.error {
                     Text(error)
-                        .font(.caption)
+                        .font(.system(size: 12))
                         .foregroundStyle(Color.problem)
                 }
                 if formatting {
@@ -171,6 +171,7 @@ struct MacDraftForm: View {
         HStack(spacing: 8) {
             Button { send() } label: { BusyLabel(title: "Send", busy: writer.sending) }
             .buttonStyle(.filled)
+            .fixedSize()
             .keyboardShortcut(hasKeys ? .send : nil)
             .disabled(!writer.canSend)
             .help("Send (⌘Return)")
@@ -181,13 +182,14 @@ struct MacDraftForm: View {
             Spacer(minLength: 0)
             // With several accounts, which one this goes out from.
             if let note = note ?? model.sendsFrom.map({ "From \($0)" }) {
+                // In a narrow window both ends of the address still show, and all of it on hover.
                 Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
-                    // In a narrow window both ends of the address still show, and all of it on hover.
                     .truncationMode(.middle)
                     .help(note)
+                    .padding(.trailing, 8)
             }
             Button { formatting.toggle() } label: {
                 Text("Aa")

@@ -27,6 +27,22 @@ extension Color {
     static let control = Looks.ColorChoice("control", 0x000000, 0x7C7873).shown
 }
 
+/// Words that matter less, wherever they are: gray on the page, and nearly as light as the rest on a filled row.
+/// `.secondary` can't do it, since `Text` fades the color it's in instead of using the one set for it.
+struct SofterInk: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.onFilledRow ? Color.onBlock.opacity(0.78) : Color.soft
+    }
+}
+
+extension ShapeStyle where Self == SofterInk {
+    static var softer: SofterInk { SofterInk() }
+}
+
+extension EnvironmentValues {
+    @Entry var onFilledRow = false
+}
+
 enum Look {
     /// How thick the lines are.
     static let line: CGFloat = 3
@@ -55,8 +71,8 @@ extension View {
     /// The title of a screen.
     func bigTitle(_ size: CGFloat = TypeSize.big) -> some View { modifier(LargeType(size: size)) }
     /// The heading of a part of a screen.
-    func heading() -> some View { font(.system(size: TypeSize.heading)).tracking(-0.012 * TypeSize.heading) }
-    func smallHeading() -> some View { font(.system(size: TypeSize.smallHeading)).tracking(-0.012 * TypeSize.smallHeading) }
+    func heading() -> some View { font(.system(size: TypeSize.heading)).tracking(-0.004 * TypeSize.heading) }
+    func smallHeading() -> some View { font(.system(size: TypeSize.smallHeading)).tracking(-0.004 * TypeSize.smallHeading) }
 }
 
 enum TypeSize {
@@ -83,7 +99,7 @@ private struct LargeType: ViewModifier {
         let points = size * (1 + (grown / 100 - 1) * 0.4)
         content
             .font(.system(size: points))
-            .tracking(-0.018 * points)
+            .tracking(-0.006 * points)
     }
 }
 
@@ -319,7 +335,9 @@ struct MailMark: View {
     var size: CGFloat = 18
 
     var body: some View {
-        Group {
+        // Keeps its room when there's nothing in it, so every row starts at the same place.
+        ZStack {
+            Color.clear
             if needsYou {
                 LineIcon("needs", size: size).foregroundStyle(Color.needsYou)
             } else if unread {
@@ -369,7 +387,8 @@ extension EmptyNote where Actions == EmptyView {
 extension View {
     /// The row of a list that you're on, filled from side to side.
     func chosenRow(_ on: Bool) -> some View {
-        foregroundStyle(on ? Color.onBlock : Color.ink, on ? Color.onBlock.opacity(0.75) : Color.soft)
+        environment(\.onFilledRow, on)
+            .foregroundStyle(on ? Color.onBlock : Color.ink, on ? Color.onBlock.opacity(0.78) : Color.soft)
             .background(on ? Color.chosen : Color.clear)
             .contentShape(.rect)
     }
@@ -380,6 +399,7 @@ struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
+            .environment(\.onFilledRow, pressed)
             .foregroundStyle(pressed ? Color.onBlock : Color.ink, pressed ? Color.onBlock : Color.soft)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(pressed ? Color.block : Color.clear)

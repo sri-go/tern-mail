@@ -130,7 +130,7 @@ struct Pile: ViewModifier {
                         Rectangle().frame(width: 30, height: 2)
                         Rectangle().frame(width: 18, height: 2)
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .padding(.leading, Look.margin + MacThreadRow.mark)
                     .padding(.bottom, 3)
                     .accessibilityHidden(true)
@@ -159,11 +159,11 @@ struct MacStackHeader: View {
                 Text(threads[0].sender)
                     .lineLimit(1)
                 Text("\(count ?? threads.count) emails")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .padding(.leading, 8)
                 Spacer(minLength: 4)
                 Text("Fold")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             .font(.system(size: 14))
             .padding(.horizontal, Look.margin)
@@ -237,10 +237,10 @@ struct MacConversationMessageRow: View {
                 Text(Fmt.short(message.date))
                     .monospacedDigit()
                     .fixedSize()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             Text(message.snippet)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(1)
         }
         .font(.system(size: 14))

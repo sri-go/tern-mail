@@ -242,7 +242,7 @@ struct PackingSlip: View {
                 if let reference {
                     Text(reference)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
@@ -265,7 +265,7 @@ struct PackingSlip: View {
             if let time = step.time {
                 Text(time)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                     .fixedSize()
             }

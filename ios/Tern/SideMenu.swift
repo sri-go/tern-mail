@@ -166,7 +166,7 @@ private struct SideMenuPanel: View {
                     Spacer(minLength: 4)
                     LineIcon("chevron.up.chevron.down")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
                 .contentShape(.rect)
             }
@@ -182,7 +182,7 @@ private struct SideMenuPanel: View {
             if accounts.several, let account = accounts.all.first(where: { $0.id == accounts.openId }) { AccountBadge(account: account, size: 28) }
             Text(model.email ?? "Tern")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -192,7 +192,7 @@ private struct SideMenuPanel: View {
     private func heading(_ title: String) -> some View {
         Text(title)
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
             .padding(EdgeInsets(top: 18, leading: Look.margin, bottom: 4, trailing: 12))
             .accessibilityAddTraits(.isHeader)
     }

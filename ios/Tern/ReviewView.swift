@@ -137,13 +137,13 @@ struct DraftRow: View {
                 Spacer(minLength: 0)
                 Text(Fmt.short(draft.updatedAt))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .fixedSize()
             }
             // Everyone it goes to, in full: Send is right below.
             Text(draft.recipients)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             Text(draft.content.attributed)
@@ -157,7 +157,7 @@ struct DraftRow: View {
                 if !draft.reason.isEmpty {
                     Text(draft.reason)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
             }
             .padding(.top, 12)
@@ -185,18 +185,18 @@ struct AgentActionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(action.verb)
                 Text(action.threadSubject ?? "A thread")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 Text([action.reason, Fmt.relative(action.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if action.undoneAt != nil {
                 Text("Undone")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             } else if action.canUndo {
                 Button("Undo") {
                     Task { await model.undo(action.id) }

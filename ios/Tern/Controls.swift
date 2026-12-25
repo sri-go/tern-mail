@@ -21,7 +21,7 @@ struct LabelChips: View {
             }
             if shown.count < names.count {
                 Text("+\(names.count - shown.count)")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .fixedSize()
                     .accessibilityLabel("and \(names.count - shown.count) more labels")
             }

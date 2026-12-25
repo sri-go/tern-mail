@@ -124,7 +124,7 @@ private struct AppleCalendarRefused: View {
     var body: some View {
         Text(Self.words)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
         if let url = Self.settings { Link("Open Settings", destination: url) }
     }
 }
@@ -154,7 +154,7 @@ struct CalendarChoices: View {
             } footer: {
                 Text("Read on \(Self.device) and never sent anywhere, not even to your Tern server. An event that's also in Google Calendar shows once.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             if apple.isOn {
                 ForEach(apple.accounts) { account in
@@ -188,7 +188,7 @@ struct CalendarChoices: View {
             if let url { Link("Open Google Cloud", destination: url) }
         case nil:
             Text(model.calendar.problem ?? "Checking…")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
     }
 }
@@ -201,7 +201,7 @@ struct CalendarNotice: View {
         if let text {
             Label(text, icon: "exclamationmark.triangle")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(1)
                 .help(model.calendar.problem ?? text)
         }
@@ -235,6 +235,23 @@ struct DayTitle: View {
     }
 }
 
+extension Date {
+    /// "2:30", without AM or PM, which the hours beside the week already say. Leaving those out of
+    /// the system's own format gives "02:30".
+    var clock: String {
+        guard [.oneToTwelve, .zeroToEleven].contains(Locale.current.hourCycle) else { return formatted(.dateTime.hour().minute()) }
+        let time = Calendar.current.dateComponents([.hour, .minute], from: self)
+        let hour = (time.hour ?? 0) % 12
+        return "\(hour == 0 ? 12 : hour):\(String(format: "%02d", time.minute ?? 0))"
+    }
+}
+
+extension CalendarEvent {
+    /// An invitation you haven't answered. The event you're planning isn't one, though it looks unanswered too.
+    var waitsForYou: Bool { unanswered && !isPlan }
+    var isPlan: Bool { id == EventDraft.eventId }
+}
+
 extension CalendarStore {
     /// Whether it's in the calendar you write in, which is drawn filled. The others are outlines.
     func isYours(_ event: CalendarEvent) -> Bool { own.first.map { $0.name == event.calendar } ?? !event.isApple }
@@ -250,7 +267,7 @@ struct EventMark: View {
     var body: some View {
         let yours = model.calendar.isYours(event)
         Group {
-            if event.unanswered {
+            if event.waitsForYou {
                 LineIcon("needs", size: size * 1.6)
                     .foregroundStyle(Color.needsYou)
             } else {
@@ -292,7 +309,7 @@ struct EventRow: View {
                     .strikethrough(event.declined)
                     .lineLimit(2)
                 Text(detail)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -340,13 +357,13 @@ private struct AnswerButtons: View {
                 } else if event.repeats == true {
                     Text("This event repeats. Your answer covers every one.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Google hasn't let Tern answer invitations yet.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 ConnectCalendarButton(allowing: "Allow Answering")
             }
         }
@@ -390,14 +407,14 @@ struct InvitationCard: View {
         if let event = reply?.event {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 10) {
-                    if event.unanswered { EventMark(event: event) }
+                    if event.waitsForYou { EventMark(event: event) }
                     Text(event.title)
                         .smallHeading()
                 }
                 Text(event.when)
                 if !event.location.isEmpty {
                     Text(event.location)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
             }
             if event.answerable == true {
@@ -414,16 +431,16 @@ struct InvitationCard: View {
                 tryAgain
             default:
                 Text("This event isn't on your calendar, so Tern can't answer it. It may have been cancelled, or Google may be waiting because it doesn't know the sender.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 if let url = URL(string: "https://mail.google.com/mail/#all/\(message.threadId)") { Link("Open in Gmail", destination: url) }
             }
         } else if let problem {
             Text("Couldn't look up this event. \(problem)")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             tryAgain
         } else {
             Text("Looking up this event…")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
     }
 
@@ -458,7 +475,7 @@ struct EventDetail: View {
                     .textSelection(.enabled)
                 Text(event.when)
                 Text(event.calendar)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             if event.answerable == true {
                 AnswerButtons(event: event, allowed: model.calendar.canAnswer)
@@ -466,7 +483,7 @@ struct EventDetail: View {
             } else if event.isApple, event.unanswered {
                 // Apple lets no other app answer.
                 Text("Answer this invitation in Apple's Calendar app.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             if let meet = event.meetUrl.flatMap({ URL(string: $0) }) {
                 Link(destination: meet) { Label("Join call", icon: "video") }
@@ -481,7 +498,7 @@ struct EventDetail: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(event.guests.count == 1 ? "1 guest" : "\(event.guests.count) guests")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                     ForEach(event.guests, id: \.self) { guest in
                         Label {
                             Text(guest.isYou ? "\(guest.label) (you)" : guest.label)

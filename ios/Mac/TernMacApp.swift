@@ -4,6 +4,14 @@ import SwiftUI
 /// only you send. Three panes, and the keys from the web app.
 @main
 struct TernMacApp: App {
+    init() {
+        // Scroll bars that float over the mail. With a mouse, macOS keeps a strip beside every list for them, which
+        // would cut the filled rows and thick lines short. Someone who always wants them still gets them.
+        let key = "AppleShowScrollBars"
+        let chosen = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?[key] as? String
+        UserDefaults.standard.set(chosen == "Always" ? nil : "WhenScrolling", forKey: key)
+    }
+
     @State private var accounts = Accounts()
     @StateObject private var updater = MacUpdater()
     /// Set while Settings is in front, where ⌘F searches it instead.

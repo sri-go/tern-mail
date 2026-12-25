@@ -168,7 +168,7 @@ struct MacPickedPane: View {
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(threads.count)))
                 Text(senders(threads))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(2)
             }
             .padding(.horizontal, MacReadingPane.side)
@@ -202,21 +202,16 @@ struct MacPickedPane: View {
             action()
             ui.listFocus += 1
         } label: {
-            HStack(spacing: 10) {
-                LineIcon(icon)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20)
+            HStack(spacing: 14) {
+                LineIcon(icon, size: 19)
                 Text(title)
                 Spacer(minLength: 8)
                 Text(key)
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .contentShape(.rect)
         }
-        .buttonStyle(MacPickedButtonStyle())
+        .buttonStyle(MacRowButtonStyle(side: MacReadingPane.side))
     }
 
     /// "Maya Brooks, Skyway Air and 3 others", so a look is enough to check the selection.
@@ -225,16 +220,5 @@ struct MacPickedPane: View {
         for thread in threads where !names.contains(thread.sender) { names.append(thread.sender) }
         guard names.count > 3 else { return names.formatted(.list(type: .and)) }
         return "\(names[0]), \(names[1]) and \(names.count - 2) others"
-    }
-}
-
-/// A row that lights up under the pointer, like a menu's.
-private struct MacPickedButtonStyle: ButtonStyle {
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Color.primary.opacity(configuration.isPressed ? 0.14 : hovering ? 0.07 : 0), in: .rect)
-            .onHover { hovering = $0 }
     }
 }

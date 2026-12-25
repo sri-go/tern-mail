@@ -101,7 +101,7 @@ struct ComposerView: View {
                 .overlay(alignment: .topLeading) {
                     if writer.fields.body.isEmpty {
                         placeholder
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.softer)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -111,7 +111,7 @@ struct ComposerView: View {
             if writer.forwardOf != nil {
                 Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,7 +152,7 @@ private struct ComposeHeader: View {
                 IconButton("xmark", "Close", action: close)
                     .accessibilityHint("Keeps the draft in Review")
                 Text(writer.title)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Menu {
@@ -173,7 +173,7 @@ private struct ComposeHeader: View {
             if let from = model.sendsFrom {
                 HStack(spacing: 0) {
                     Text("From")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .frame(minWidth: PhoneCompose.labels, alignment: .leading)
                     Text(from)
                         .lineLimit(1)

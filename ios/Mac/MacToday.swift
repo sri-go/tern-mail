@@ -144,7 +144,7 @@ struct MacTodayList: View {
             case .free(let from, let until):
                 DayRow(side: .at(from)) {
                     Text(until.map { "\(DayRoute.length(from: from, to: $0)) free" } ?? "Free")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
             case .event(let id, _):
                 if let event = page.events[id] {

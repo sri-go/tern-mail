@@ -139,7 +139,7 @@ struct TodayView: View {
         case .free(let from, let until):
             DayRow(side: .at(from)) {
                 Text(until.map { "\(DayRoute.length(from: from, to: $0)) free" } ?? "Free")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
         case .event(let id, _):
             if let found = page.events[id] {
@@ -304,7 +304,7 @@ private struct TodayAnswer<Actions: View>: View {
                         Text(thread.correspondent)
                             .lineLimit(1)
                         Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
@@ -313,7 +313,7 @@ private struct TodayAnswer<Actions: View>: View {
                 .accessibilityHint("Folds it up again")
                 Text(Fmt.short(thread.lastMessageAt))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .fixedSize()
                 Menu {
                     Button("Open Email", icon: "envelope.open", action: openEmail)
@@ -382,14 +382,14 @@ private struct TodayReplyBox: View {
             // Everyone it goes to, in full: Send is right below.
             Text(Recipients.line(to: writer.fields.to, cc: writer.fields.cc, bcc: writer.fields.bcc) ?? "Reply")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             RichTextEditor(content: $writer.fields.content, control: control, minHeight: 56)
                 .overlay(alignment: .topLeading) {
                     if writer.fields.body.isEmpty {
                         Text(writer.drafting ? "Writing…" : "Write your reply")
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.softer)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }

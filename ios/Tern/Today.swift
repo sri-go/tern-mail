@@ -197,7 +197,7 @@ struct DayRow<Content: View>: View {
 
     /// "9:30", or "14:30" where that's how it's written. The day is in order, so it doesn't say AM or PM.
     static func clock(_ date: Date) -> String {
-        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        date.clock
     }
 }
 
@@ -299,7 +299,7 @@ struct TodayEventRow: View {
                     Text(event.title.isEmpty ? "(no title)" : event.title)
                         .lineLimit(2)
                     Text(detail)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
                 .multilineTextAlignment(.leading)
@@ -339,12 +339,12 @@ struct TodayMailRow: View {
                 if reply.yours || reply.ready {
                     Text(reply.yours ? "Your draft" : "Draft ready")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .fixedSize()
                 }
             }
             Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -361,7 +361,7 @@ struct TodaySentRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text("Replied to \(thread.sender)")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Button("Undo") {
@@ -395,7 +395,7 @@ struct TodayPackageRow: View {
                 Text("\(package.store) package")
                     .lineLimit(1)
                 Text(when)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -447,7 +447,7 @@ struct TodayFoot: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.softer)
             .padding(.leading, DayRow<EmptyView>.side)
             .padding(.vertical, DayRow<EmptyView>.room)
     }
@@ -460,7 +460,7 @@ struct TodayFoot: View {
                         .lineLimit(1)
                     if !detail.isEmpty {
                         Text(detail)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                             .monospacedDigit()
                             .lineLimit(1)
                     }
