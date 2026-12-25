@@ -143,8 +143,9 @@ struct SwipeListener: UIViewRepresentable {
         }
 
         /// iOS also goes back on a swipe that starts anywhere on the screen. On an email that one waits for this one.
+        /// Not the side menu's, which is on the window and has the edge to itself.
         func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard let list = pan.view, let above = other.view, above !== list, other is UIPanGestureRecognizer else { return false }
+            guard let list = pan.view, let above = other.view, above !== list, !(above is UIWindow), other is UIPanGestureRecognizer else { return false }
             return list.isDescendant(of: above)
         }
     }

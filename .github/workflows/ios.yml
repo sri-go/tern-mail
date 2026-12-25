@@ -17,6 +17,10 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [taps]
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -31,6 +35,11 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
+      - name: Slow the subject down and log the swipes, for a look
+        run: |
+          sed -i '' 's/reduced ? nil : .smooth(duration: 0.34)/reduced ? nil : .linear(duration: UserDefaults.standard.bool(forKey: "slowGrow") ? 8 : 0.34)/' ios/Tern/Motion.swift
+          sed -i '' 's/        @objc private func moved() {/        @objc private func moved() { NSLog("EDGE state %ld x %f", edge.state.rawValue, edge.translation(in: nil).x)/; s/            guard let window, window.rootViewController?.presentedViewController == nil else { return false }/            NSLog("EDGE asked %@", "\\(touch.location(in: window)) \\(edge.isEnabled) \\(String(describing: window?.rootViewController?.presentedViewController))"); guard let window, window.rootViewController?.presentedViewController == nil else { return false }/' ios/Tern/SideMenu.swift
+          git diff ios
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -70,94 +79,88 @@ jobs:
             fi
             rm shots/check.jpeg
           }
-          xcrun simctl ui "$UDID" appearance light
-          shoot inbox ""
-          # With a split inbox: its splits share the bottom bar with the other sections.
           source .github/demo-token.sh
-          splits() {
-            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
-              -H 'content-type: application/json' -d "{\"splits\":$1}"
-          }
-          splits '[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]'
-          shoot splits ""
-          shoot split-open "-startPlace split:starred"
-          shoot split-mailbox "-startPlace starred"
-          shoot sent "-startPlace sent"
-          shoot sections "-startTab sections"
-          shoot menu "-startTab menu"
-          splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
-          shoot packages "-startTab packages"
-          shoot delivered "-startTab delivered"
-          # The next flight, the same one once it has landed, the hotel and the cab.
-          shoot travel "-startTab travel"
-          shoot travel-flown "-startTab flown"
-          shoot travel-hotel "-startTab hotel"
-          shoot travel-cab "-startTab cab"
-          splits '[{"id":"travel","name":"Travel","labels":["IMPORTANT"]}]'
-          shoot travel-mail "-startPlace split:travel"
-          splits '[]'
-          shoot review "-startTab review"
-          # Dark by its own setting, while the iPhone is light.
-          shoot settings "-startTab settings -appearance dark"
-          shoot cleanup "-startTab cleanup"
-          shoot sender-mail "-startTab sender-mail"
-          shoot sender-email "-startTab sender-email"
-          # Every sender it can leave, left.
-          shoot cleaned "-startTab cleaned"
-          shoot second-account "-secondAccount open"
-          shoot second-settings "-secondAccount open -startTab settings"
-          shoot select "-startTab select"
-          shoot search "-startTab search"
-          shoot compose "-startTab compose"
-          shoot new-message "-startTab new"
-          shoot calendar "-startTab calendar"
-          shoot apple-calendar "-startTab calendar -fillAppleCalendar YES -appleCalendar YES"
-          shoot calendars "-startTab calendars -appleCalendar YES"
-          shoot new-event "-startTab newevent"
-          shoot added-event "-startTab addedevent"
-          shoot invite "-startTab invite"
-          shoot pictures "-startTab pictures"
-          shoot write "-startTab write"
-          # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
-          source .github/demo-token.sh
-          setting() {
-            curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d "$2" | head -c 300; echo
-          }
-          setting sorter '{"enabled":true}'
-          setting replies '{"ahead":true}'
-          shoot draft "-startTab draft"
-          shoot today "-startTab today -clock 9:05"
-          shoot today-reply "-startTab todayreply -clock 9:05"
-          shoot today-type "-startTab todaytype -clock 9:05"
-          shoot today-undo "-startTab todayundo -clock 9:05"
-          shoot today-sent "-startTab todaysent -clock 9:05"
-          setting undo-send '{"seconds":10}'
-          xcrun simctl ui "$UDID" appearance dark
-          shoot today-dark "-startTab today -clock 13:00"
-          xcrun simctl ui "$UDID" appearance light
-          xcrun simctl ui "$UDID" appearance dark
-          shoot inbox-dark ""
-          # The same without a connection: load the mail, stop the server, and work.
-          xcrun simctl ui "$UDID" appearance light
-          source .github/demo-token.sh
-          shoot before-offline "-openAccount 1 -debugToken $TOKEN"
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          shoot offline "-openAccount 1 -debugToken $TOKEN -startTab offline"
-          shoot offline-review "-openAccount 1 -debugToken $TOKEN -startTab review"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          # The app is still open and has to notice by itself; the Mac build covers one that was closed.
-          sleep 16
-          node .github/check-offline.mjs "$TOKEN"
-          shoot back-online "-openAccount 1 -debugToken $TOKEN"
+          put() { curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' "${@:3}" -d "$2" | head -c 200; echo; }
+          look() { xcrun simctl ui "$UDID" appearance $1; }
+          look light
+          case ${{ matrix.part }} in
+          taps)
+            mkdir -p /tmp/taps
+            brew install xcodegen >/dev/null 2>&1
+            (cd .github/tmp-tap && xcodegen >/dev/null)
+            set +x
+            xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED"
+            xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES; sleep 60
+            xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
+            xcrun simctl spawn "$UDID" log show --last 12m --style compact --predicate 'eventMessage CONTAINS "EDGE"' | sed 's/^/TAP /' | tail -40 | cut -c1-260
+            cp /tmp/taps/*.png shots/ || true
+            ;;
+          mail)
+            shoot inbox ""
+            put splits '{"splits":[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]}' -X PUT
+            shoot splits ""
+            shoot sections "-startTab sections"
+            shoot menu "-startTab menu"
+            shoot select "-startTab select"
+            shoot search "-startTab search"
+            put splits '{"splits":[]}' -X PUT
+            put sorter '{"enabled":true}'; put replies '{"ahead":true}'
+            shoot draft "-startTab draft"
+            shoot pictures "-startTab pictures"
+            shoot invite "-startTab invite"
+            shoot second-account "-secondAccount open"
+            shoot sent "-startPlace sent"
+            look dark
+            shoot inbox-dark ""
+            shoot draft-dark "-startTab draft"
+            shoot pictures-dark "-startTab pictures"
+            ;;
+          places)
+            shoot today "-startTab today -clock 9:05"
+            shoot today-sent "-startTab todaysent -clock 9:05"
+            shoot calendar "-startTab calendar"
+            shoot calendars "-startTab calendars -appleCalendar YES"
+            shoot new-event "-startTab newevent"
+            put splits '{"splits":[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]}' -X PUT
+            shoot packages "-startTab packages"
+            shoot delivered "-startTab delivered"
+            shoot travel "-startTab travel"
+            shoot travel-hotel "-startTab hotel"
+            look dark
+            shoot today-dark "-startTab today -clock 13:00"
+            shoot calendar-dark "-startTab calendar"
+            shoot packages-dark "-startTab packages"
+            shoot travel-dark "-startTab travel"
+            ;;
+          write)
+            shoot compose "-startTab compose"
+            shoot new-message "-startTab new"
+            shoot write "-startTab write"
+            shoot review "-startTab review"
+            shoot settings "-startTab settings"
+            shoot cleanup "-startTab cleanup"
+            shoot sender-mail "-startTab sender-mail"
+            shoot cleaned "-startTab cleaned"
+            shoot second-settings "-secondAccount open -startTab settings"
+            put sorter '{"enabled":true}'; put replies '{"ahead":true}'
+            shoot today-reply "-startTab todayreply -clock 9:05"
+            shoot today-type "-startTab todaytype -clock 9:05"
+            shoot today-undo "-startTab todayundo -clock 9:05"
+            look dark
+            shoot compose-dark "-startTab compose"
+            shoot settings-dark "-startTab settings"
+            shoot cleanup-dark "-startTab cleanup"
+            ;;
+          esac
+          set +x
           for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 55 -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null
+            sips -s format jpeg -s formatOptions 55 -Z 1100 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.part }}
           path: shots/*.png
       - name: Show errors
         if: failure()

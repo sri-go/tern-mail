@@ -62,14 +62,16 @@ jobs:
           case ${{ matrix.part }} in
           *)
             swiftc .github/tmp-tap/look.swift -o /tmp/look 2>&1 | grep error || true
+            shoot second "-secondAccount open"
+            shoot draft "-startTab draft"
             for n in 1 2 3; do
-              "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/again$n.png" > look$n.log 2>&1 &
+              "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -openAccount $([ $n = 2 ] && echo 2 || echo 1) -snapshotTo "$PWD/shots/again$n.png" > look$n.log 2>&1 &
               PID=$!
               sleep 10
               screencapture -x shots/look$n.png
-              /tmp/look $PID | cut -c1-160
+              /tmp/look $PID | cut -c1-160 || true
               for i in $(seq 1 20); do [ -f "shots/again$n.png" ] && break; sleep 1; done
-              kill $PID; sleep 1
+              kill $PID 2>/dev/null || true; sleep 1
             done
             shoot cleanup "-startTab cleanup"
             shoot sender-email "-startTab sender-email"
