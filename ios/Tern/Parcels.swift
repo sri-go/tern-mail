@@ -60,14 +60,8 @@ struct ParcelBox: View {
     }
 
     var body: some View {
-        // A box that has come is empty.
-        let full = package.status != .delivered
         ZStack {
-            if full {
-                Flap().fill(Color.sand)
-            } else {
-                Flap().stroke(Color.line, lineWidth: Look.line)
-            }
+            Flap().fill(Color.sand)
             VStack(alignment: .leading, spacing: 0) {
                 Text(day)
                     .bigTitle(40)
@@ -89,15 +83,14 @@ struct ParcelBox: View {
                         .frame(width: Self.size.width * 0.32, alignment: .trailing)
                 }
             }
-            .foregroundStyle(full ? Color.onSand : Color.ink)
+            .foregroundStyle(Color.onSand)
             .padding(18)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(full ? Color.paleSand : Color.paper)
-        .overlay { if !full { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) } }
+        .background(Color.paleSand)
         // The box doesn't grow, so its words stop too.
         .dynamicTypeSize(...DynamicTypeSize.large)
-        .stamped(full ? nil : Stamp(id: package.id, text: "Delivered"), current: current,
+        .stamped(package.status != .delivered ? nil : Stamp(id: package.id, text: "Delivered"), current: current,
                  inset: EdgeInsets(top: 0, leading: 0, bottom: 18, trailing: 18))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([package.store, package.day(), package.progress].compactMap(\.self).joined(separator: ", "))
