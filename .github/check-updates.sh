@@ -124,22 +124,11 @@ no_connection() { start 3600; kill "$server"; click; lands_on 2; }
 failed=0
 try() { echo "$2"; ("$1") || failed=1; }
 serve
-cat > "$work/watch.swift" <<'EOF'
-import AppKit
-var last = ""
-let clock = DateFormatter(); clock.dateFormat = "HH:mm:ss.SSS"
-setvbuf(stdout, nil, _IOLBF, 0)
-Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
-    let now = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.tern.mail.mac").map { "\($0.processIdentifier) \($0.bundleURL?.path ?? "no path") done=\($0.isTerminated)" }.joined(separator: " | ")
-    if now != last { last = now; print(clock.string(from: Date()), now.isEmpty ? "none" : now) }
-}
-RunLoop.main.run()
-EOF
-swiftc "$work/watch.swift" -o "$work/watch"
-"$work/watch" > "$work/watch.log" & watcher=$!
-for n in $(seq 1 9); do try while_one_waits "round $n, quit"; try download_fails "round $n"; done
-kill $watcher
-tail -150 "$work/watch.log"
-kill $server
+try nothing_newer "1. Nothing newer is out"
+try just_before_the_click "2. A newer one comes out just before you click"
+try while_one_waits "3. A newer one comes out while one waits, and you quit"
+try download_fails "4. The newer one can't be downloaded at first"
+try no_connection "5. No connection when you click" # last, as it stops the feed
 stop
+[ "$failed" = 0 ] && echo "All five passed."
 exit "$failed"
