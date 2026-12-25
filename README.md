@@ -97,7 +97,9 @@ gh secret set CLOUDFLARE_API_TOKEN      # paste the token when asked
 gh secret set WRANGLER_CONFIG < wrangler.personal.jsonc
 ```
 
-Set `WRANGLER_CONFIG` again whenever that file changes. CI logs of a public repository are public, so the workflow hides the config's values (`scripts/mask-worker-config.mjs`) before Wrangler prints them. Worker secrets such as `GOOGLE_CLIENT_ID` stay on the Worker and aren't touched by a deploy.
+Set `WRANGLER_CONFIG` again whenever that file changes. CI logs of a public repository are public, so the workflow hides the config's values (`scripts/prepare-worker-config.mjs`) before Wrangler prints them. The same script turns off `preview_urls`, so older versions of the Worker don't stay public at their own addresses. Worker secrets such as `GOOGLE_CLIENT_ID` stay on the Worker and aren't touched by a deploy.
+
+A merge to main goes live, so protect the branch: under **Settings → Rules → Rulesets**, require a pull request and the `test` check, and block force pushes and deletion.
 
 A cron trigger syncs Gmail, sends scheduled mail and wakes snoozed threads every two minutes. Only one sync runs at a time: a push or refresh that arrives while one is running is picked up by that run when it finishes. Cloudflare limits how many requests one run can make, so the first sync brings in your recent mail over a few runs.
 
