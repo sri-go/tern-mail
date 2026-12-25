@@ -11,12 +11,8 @@ struct SubjectTitle: View {
     let row: CGRect?
     /// Where this is on the screen, once it's known.
     let placed: (CGRect) -> Void
-    @State private var place = Place()
-
-    /// Where it is on the screen. Held by reference, so scrolling doesn't draw it again.
-    private final class Place {
-        var frame = CGRect.zero
-    }
+    /// Where it is on the screen.
+    @State private var frame = CGRect.zero
 
     /// A long subject is set smaller, so it still leaves room for the email.
     private var size: CGFloat { subject.count > 70 ? 28 : subject.count > 34 ? 36 : TypeSize.subject }
@@ -26,12 +22,13 @@ struct SubjectTitle: View {
             .bigTitle(size)
             .lineSpacing(-2)
             .fixedSize(horizontal: false, vertical: true)
-            .textRenderer(WordFlight(grown: row == nil ? 1 : grown, starts: starts, scale: UIFont.preferredFont(forTextStyle: .body).pointSize / size))
+            .textRenderer(WordFlight(grown: row == nil ? 1 : grown, starts: starts, space: (" " as NSString).size(withAttributes: rowFont).width,
+                                     scale: UIFont.preferredFont(forTextStyle: .body).pointSize / size))
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 // Before the page is put on the screen, it's measured around the screen's corner.
                 guard $0.minX >= 0 else { return }
-                place.frame = $0
+                frame = $0
                 placed($0)
             }
             .accessibilityAddTraits(.isHeader)
@@ -45,14 +42,14 @@ struct SubjectTitle: View {
         }
     }
 
+    private var rowFont: [NSAttributedString.Key: Any] { [.font: UIFont.preferredFont(forTextStyle: .body)] }
+
     /// The left end and the middle of each word on the row, from this title's own corner.
     private var starts: [CGPoint] {
-        let frame = place.frame
         guard let row, frame != .zero else { return [] }
-        let font = [NSAttributedString.Key.font: UIFont.preferredFont(forTextStyle: .body)]
         var before = ""
         return subject.split(separator: " ", omittingEmptySubsequences: true).map { word in
-            let x = (before as NSString).size(withAttributes: font).width
+            let x = (before as NSString).size(withAttributes: rowFont).width
             before += before.isEmpty ? String(word) : " " + word
             // What didn't fit on the row comes from the end of it.
             return CGPoint(x: row.minX - frame.minX + min(x, row.width), y: row.midY - frame.minY)
@@ -67,6 +64,8 @@ private struct WordNumber: TextAttribute {
 private struct WordFlight: TextRenderer, Animatable {
     var grown: CGFloat
     let starts: [CGPoint]
+    /// How wide a space is on the row.
+    let space: CGFloat
     let scale: CGFloat
 
     var animatableData: CGFloat {
@@ -81,12 +80,15 @@ private struct WordFlight: TextRenderer, Animatable {
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
-            for run in line {
+            for (i, run) in line.enumerated() {
                 guard grown < 1, let word = run[WordNumber.self], starts.indices.contains(word.number) else {
                     context.draw(run)
                     continue
                 }
-                let home = run.typographicBounds.rect, start = starts[word.number]
+                let home = run.typographicBounds.rect
+                var start = starts[word.number]
+                // A word comes with the space before it, but one that starts a line has left it on the line above.
+                if i == 0, word.number > 0 { start.x += space }
                 let left = 1 - grown, size = scale + (1 - scale) * grown
                 var place = context
                 place.translateBy(x: home.minX + (start.x - home.minX) * left, y: home.midY + (start.y - home.midY) * left)

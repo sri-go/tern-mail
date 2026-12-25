@@ -156,6 +156,13 @@ struct AddressField<Trailing: View>: View {
                         .submitLabel(.next)
                         .onSubmit { if !accept(matches) { onNext() } }
                         .onAppear { if startsFocused { focused = true } }
+                        // A tap would put the cursor in the middle of an address. The line takes it instead, and the
+                        // cursor starts at the end, ready for the next person.
+                        .allowsHitTesting(focused)
+                        .onChange(of: focused) {
+                            let done = Addresses.trimmed(text)
+                            text = focused && !done.isEmpty ? done + ", " : done
+                        }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 trailing

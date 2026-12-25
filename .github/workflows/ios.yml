@@ -37,8 +37,7 @@ jobs:
           xcrun simctl boot "$UDID"
       - name: Slow the subject down and log the swipes, for a look
         run: |
-          sed -i '' 's/reduced ? nil : .smooth(duration: 0.34)/reduced ? nil : .linear(duration: UserDefaults.standard.bool(forKey: "slowGrow") ? 8 : 0.34)/' ios/Tern/Motion.swift
-          sed -i '' 's/            guard let stack = navigationController else { return false }/            NSLog("EDGE begins %@", "\\(navigationController?.viewControllers.count ?? 0) \\(String(describing: type(of: navigationController?.interactivePopGestureRecognizer))) \\(navigationController?.interactivePopGestureRecognizer is UIScreenEdgePanGestureRecognizer)"); guard let stack = navigationController else { return false }/' ios/Tern/Header.swift
+          python3 .github/tmp-tap/probe.py
           git diff ios
       - name: Build for the simulator
         run: |
@@ -92,7 +91,7 @@ jobs:
             xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED"
             xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES; sleep 60
             xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
-            xcrun simctl spawn "$UDID" log show --last 12m --style compact --predicate 'eventMessage CONTAINS "EDGE"' | sed 's/^/TAP /' | tail -40 | cut -c1-260
+            xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'eventMessage BEGINSWITH "EDGE" AND process == "Tern"' | sed 's/^/TAP /' | tail -260 | cut -c1-260
             cp /tmp/taps/*.png shots/ || true
             ;;
           mail)

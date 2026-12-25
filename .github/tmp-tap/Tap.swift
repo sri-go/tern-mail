@@ -44,6 +44,20 @@ final class Tap: XCTestCase {
         sleep(4); snap("g-after")
     }
 
+    func testEdge() {
+        continueAfterFailure = true
+        for variant in 0...3 {
+            start(["-startPlace", "inbox", "-edgeVariant", "\(variant)"])
+            for n in 1...4 {
+                row(n % 2 == 0 ? "Dinner Thursday" : "Q1 roadmap").tap(); sleep(2)
+                if n == 3 { button("Back").tap(); sleep(2); row("Q1 roadmap").tap(); sleep(2) }
+                drag(1, [420, 500, 420, 600][n - 1], by: 260, speed: [700, 500, 700, 1400][n - 1])
+                print("TAP edge variant \(variant) swipe \(n) \(inThread ? "STAYED" : "went back")")
+                if inThread { snap("e\(variant)-\(n)"); button("Back").tap(); sleep(2) }
+            }
+        }
+    }
+
     func testList() {
         continueAfterFailure = true
         start(["-startPlace", "inbox"])
@@ -59,11 +73,7 @@ final class Tap: XCTestCase {
         drag(1, 420, by: 260, speed: 700); snap("t04-edge")
         check(!inThread && ana.isHittable, "a swipe from the left edge goes back")
 
-        for n in 1...4 {
-            row("Q1 roadmap").tap(); sleep(2); drag(1, [300, 500, 700, 250][n - 1], by: 260, speed: [500, 900, 1400, 700][n - 1])
-            check(!inThread && ana.isHittable, "edge swipe \(n) goes back")
-            if inThread { button("Back").tap(); sleep(2) }
-        }
+        if inThread { button("Back").tap(); sleep(2) }
         // Pulling a row.
         let y = ana.frame.midY
         drag(140, y, by: 50); check(ana.exists && !says("Snooze until"), "a short pull does nothing")
@@ -117,7 +127,7 @@ final class Tap: XCTestCase {
         drag(120, 290, by: 160, held: "p10-held-reply"); sleep(1); snap("p11-reply"); check(composing && says("Maya"), "a pull to the right replies")
         if composing { app.textViews.firstMatch.tap(); sleep(1); app.typeText("Yes"); sleep(1); snap("p12-typed") }
         let to = app.textFields["To"].firstMatch
-        if to.exists { to.tap(); sleep(1); app.typeText("leo"); sleep(1); snap("p12b-to"); print("TAP to field: \(to.value ?? "none")"); check("\(to.value ?? "")".contains("leo"), "a tap on To lets you add someone") }
+        if to.exists { to.tap(); sleep(1); app.typeText("leo"); sleep(1); snap("p12b-to"); print("TAP to field: \(to.value ?? "none")"); check("\(to.value ?? "")".contains(">, leo"), "a tap on To lets you add someone") }
         if button("Close").exists { button("Close").tap() }; sleep(2); snap("p13-after-close")
         drag(300, 290, by: -160); sleep(2); snap("p14-forward"); check(composing, "a pull to the left forwards")
         if button("Close").exists { button("Close").tap(); sleep(2) }

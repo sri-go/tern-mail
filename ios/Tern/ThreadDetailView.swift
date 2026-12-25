@@ -176,7 +176,10 @@ struct ThreadDetailView: View {
     private func start() {
         guard row != nil, !started else { return }
         started = true
-        withAnimation(Motion.grow) { grown = 1 }
+        // A moment later, so they've been drawn on the row first. Else they'd set off from here.
+        DispatchQueue.main.async {
+            withAnimation(Motion.grow) { grown = 1 }
+        }
     }
 
     /// Back to the list. The subject returns to its row, if both are on the screen.
