@@ -79,7 +79,8 @@ final class MacUI {
     /// Whether the draft open in Review has changes that aren't saved yet.
     var draftEdited = false
     /// Relaunching would lose this text, in whichever account it is, so Relaunch to update waits for it.
-    var hasUnsentText: Bool { Self.all.values.contains(where: \.isWriting) }
+    static var anyUnsentText: Bool { all.values.contains(where: \.isWriting) }
+    var hasUnsentText: Bool { Self.anyUnsentText }
     private var isWriting: Bool { writing || docked || compose?.unsaved == true || compose?.sending == true || draftEdited || !(inlineReply?.fields.body ?? "").isEmpty || inlineReply?.busy == true }
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
