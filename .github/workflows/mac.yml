@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [phone, mail, write, places]
+        part: [phone, clicks, mail, write, places]
     steps:
       - uses: actions/checkout@v4
       - name: Compile
@@ -57,6 +57,18 @@ jobs:
           source .github/demo-token.sh
           put() { curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' "${@:3}" -d "$2" | head -c 200; echo; }
           case ${{ matrix.part }} in
+          clicks)
+            swiftc .github/tmp-tap/click.swift -o /tmp/click 2>&1 | grep error || true
+            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+            "$APP" -serverURL http://localhost:8787 -demoSignIn YES > clicks.log 2>&1 &
+            PID=$!
+            sleep 12
+            osascript -e 'tell application "Tern" to activate' || true
+            sleep 1
+            /tmp/click $PID 2>&1 | head -300 || true
+            kill -0 $PID && echo "still running" || tail -20 clicks.log
+            kill $PID || true
+            ;;
           mail)
             shoot inbox "-sidebarShown YES"
             shoot inbox-dark "-appearance dark -sidebarShown YES"
