@@ -137,7 +137,7 @@ RunLoop.main.run()
 EOF
 swiftc "$work/watch.swift" -o "$work/watch"
 "$work/watch" > "$work/watch.log" & watcher=$!
-for n in $(seq 1 16); do try download_fails "round $n"; done
+for n in $(seq 1 9); do try while_one_waits "round $n, quit"; try download_fails "round $n"; done
 kill $watcher
 tail -150 "$work/watch.log"
 kill $server
