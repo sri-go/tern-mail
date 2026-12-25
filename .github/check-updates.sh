@@ -31,8 +31,10 @@ for n in 1 2 3; do
   ditto -c -k --sequesterRsrc --keepParent "$copy" "$work/$n.zip"
 done
 
-server=
-serve() { python3 -m http.server 8099 --directory "$work/feed" >> "$work/server.log" 2>&1 & server=$!; }
+serve() {
+  python3 -m http.server 8099 --directory "$work/feed" >> "$work/server.log" 2>&1 & server=$!
+  curl -s --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:8099/
+}
 publish() { # publish <build> [without its download]
   local attrs; attrs=$(printf '%s' "$private" | "$sparkle/sign_update" --ed-key-file - "$work/$1.zip")
   [ -n "${2:-}" ] || cp "$work/$1.zip" "$work/feed/$1.zip"
@@ -62,7 +64,7 @@ fail() {
   screencapture -x "$here/update-failed.png" || true
   osascript -e 'tell application "System Events" to tell process "Tern" to get name of every menu item of menu 1 of menu bar item 2 of menu bar 1' || true
   tail -20 "$work/server.log"
-  log show --last 3m --style compact --predicate 'process == "Tern" OR process == "Autoupdate" OR process == "Updater"' | grep -iE "sparkle|update|error" | tail -60
+  log show --last 3m --style compact --predicate 'process == "Tern" OR process == "Autoupdate" OR process == "Updater"' | grep -iE "sparkle|update|error" | grep -v appintents | cut -c1-300 | tail -30
   exit 1
 }
 click() { before=$(pid); item click 'Relaunch to Update' >/dev/null; }
@@ -81,39 +83,48 @@ lands_on() {
 }
 stop() { [ -z "$(pid)" ] || kill $(pid); while [ -n "$(pid)" ]; do sleep 0.2; done; sleep 3; }
 start() { # start <seconds between checks>: build 1 is open and build 2 is ready
-  stop; [ -z "$server" ] || kill "$server" 2>/dev/null || true
+  stop
   rm -rf "$app" "$work"/feed/* "$HOME/Library/Caches/$id"; ditto "$work/1/Tern.app" "$app"
   defaults delete "$id" >/dev/null 2>&1 || true
   defaults write "$id" checkForUpdatesEvery -float "$1"
-  serve; publish 2; sleep 1; open "$app"
+  publish 2; open "$app"
   until_ 90 "build 2 downloads and is offered" ready 2
 }
 
-echo "1. Nothing newer is out"
-start 3600; click; lands_on 2
+nothing_newer() { start 3600; click; lands_on 2; }
 
-echo "2. A newer one comes out just before you click"
-start 3600; publish 3; click; lands_on 3
+just_before_the_click() { start 3600; publish 3; click; lands_on 3; }
 
-echo "3. A newer one comes out while one waits, and you quit"
-start 10; before=$(pid); publish 3
-for _ in $(seq 1 80); do offered || fail "the button stays while the newer one downloads"; [ "$(staged)" = 3 ] && break; sleep 0.5; done
-until_ 10 "build 3 takes its place" ready 3
-[ "$(pid)" = "$before" ] || fail "Tern stays open meanwhile"
-osascript -e 'tell application "Tern" to quit'
+while_one_waits() {
+  start 10; before=$(pid); publish 3
+  for _ in $(seq 1 80); do offered || fail "the button stays while the newer one downloads"; [ "$(staged)" = 3 ] && break; sleep 0.5; done
+  until_ 10 "build 3 takes its place" ready 3
+  [ "$(pid)" = "$before" ] || fail "Tern stays open meanwhile"
+  osascript -e 'tell application "Tern" to quit'
+  until_ 30 "quitting installs build 3" installed 3
+}
 installed() { [ "$(number "$app")" = "$1" ]; }
-until_ 30 "quitting installs build 3" installed 3
 
-echo "4. No connection when you click"
-start 3600; kill "$server"; click; lands_on 2
-
-echo "5. The newer one can't be downloaded at first"
-start 10; before=$(pid); publish 3 "no download"
+download_fails() {
+  start 10; before=$(pid); publish 3 "no download"
+  until_ 60 "nothing is offered once that failed" gone
+  [ "$(number "$app")" = 1 ] && [ "$(pid)" = "$before" ] || fail "Tern stays open as it was"
+  publish 3
+  until_ 60 "build 3 arrives later" ready 3
+  click; lands_on 3
+}
 gone() { ! offered; }
-until_ 60 "nothing is offered once that failed" gone
-[ "$(number "$app")" = 1 ] && [ "$(pid)" = "$before" ] || fail "Tern stays open as it was"
-publish 3
-until_ 60 "build 3 arrives later" ready 3
-click; lands_on 3
+
+no_connection() { start 3600; kill "$server"; click; lands_on 2; }
+
+failed=0
+try() { echo "$2"; ("$1") || failed=1; }
+serve
+try nothing_newer "1. Nothing newer is out"
+try just_before_the_click "2. A newer one comes out just before you click"
+try while_one_waits "3. A newer one comes out while one waits, and you quit"
+try download_fails "4. The newer one can't be downloaded at first"
+try no_connection "5. No connection when you click" # last, as it stops the feed
 stop
-echo "All five passed."
+[ "$failed" = 0 ] && echo "All five passed."
+exit "$failed"
