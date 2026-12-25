@@ -91,15 +91,26 @@ struct PassCard: View {
     static let size = CGSize(width: 296, height: 224)
     #endif
     private static let stub: CGFloat = 74
+    /// Two of the widest codes, such as MDW, fit side by side with the bill between them.
+    #if os(iOS)
+    private static let code: CGFloat = 44
+    #else
+    private static let code: CGFloat = 38
+    #endif
 
     var body: some View {
         let torn = booking.started(now)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
-                    Text(booking.company)
+                    Text(travels ? [booking.company, booking.number].compactMap(\.self).joined(separator: " ") : booking.company)
+                        .minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
-                    if let number = booking.number { Text(number) }
+                    if travels {
+                        Text(Booking.dayName(booking.day, now: now)).fixedSize()
+                    } else if let number = booking.number {
+                        Text(number)
+                    }
                 }
                 Spacer(minLength: 0)
                 switch booking.kind {
@@ -140,7 +151,8 @@ struct PassCard: View {
         // A pass doesn't grow, so its words stop too.
         .dynamicTypeSize(...DynamicTypeSize.large)
         .frame(width: Self.size.width, height: Self.size.height)
-        .stamped(stamp, current: current, inset: EdgeInsets(top: 0, leading: 0, bottom: Self.stub + 14, trailing: 14))
+        // Both corners over the stub say a time when it's a trip, so the stamp hangs off the end of it instead.
+        .stamped(stamp, current: current, inset: EdgeInsets(top: 0, leading: 0, bottom: travels ? -14 : Self.stub + 14, trailing: 14))
         // Where the stub hangs once it's torn.
         .padding(.bottom, torn ? 20 : 0)
         .accessibilityElement(children: .ignore)
@@ -151,16 +163,16 @@ struct PassCard: View {
 
     private var route: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 end(booking.from)
                 Spacer(minLength: 0)
                 Way()
                     .fill(Color.onSea)
-                    .frame(width: 38, height: 22)
+                    .frame(width: 26, height: 15)
                 Spacer(minLength: 0)
                 end(booking.to)
             }
-            .frame(height: 54)
+            .frame(height: 50)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let was = Booking.clock(booking.wasTime) {
                     Text(was)
@@ -170,7 +182,14 @@ struct PassCard: View {
                 Text(Booking.clock(booking.time) ?? "")
                     .contentTransition(.numericText())
                 Spacer(minLength: 0)
-                Text(Booking.dayName(booking.day, now: now))
+                if let lands = Booking.clock(booking.endTime) {
+                    Text(lands)
+                        .contentTransition(.numericText())
+                    if let later = booking.daysLater {
+                        Text("+\(later)")
+                            .foregroundStyle(Color.onSea.opacity(0.7))
+                    }
+                }
             }
         }
     }
@@ -178,8 +197,10 @@ struct PassCard: View {
     @ViewBuilder
     private func end(_ place: Booking.Place?) -> some View {
         if let code = place?.code {
+            // Every letter, however wide: a cut-off code says nothing.
             Text(code)
-                .bigTitle(46)
+                .bigTitle(Self.code)
+                .fixedSize()
         } else {
             Text(place?.name ?? "")
                 .heading()
@@ -238,7 +259,8 @@ struct PassCard: View {
         let seat = booking.seat.map { "seat \($0)" }
         let gate = booking.gate.map { "gate \($0)" }
         let state = booking.status == .booked ? nil : booking.status.rawValue
-        return [booking.company, booking.number, route, booking.when(now: now), state, seat, gate].compactMap(\.self).joined(separator: ", ")
+        let lands = travels ? Booking.clock(booking.endTime).map { "arrives \($0)" + (booking.daysLater.map { ", \($0) \($0 == 1 ? "day" : "days") later" } ?? "") } : nil
+        return [booking.company, booking.number, route, booking.when(now: now), lands, state, seat, gate].compactMap(\.self).joined(separator: ", ")
     }
 
     /// The bird's bill, which points the way.

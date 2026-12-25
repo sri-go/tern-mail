@@ -126,6 +126,13 @@ nonisolated extension Booking {
         return [Self.on(leaving ? endDay ?? day : day, now: now), Self.clock(leaving ? endTime : time)].compactMap(\.self).joined(separator: ", ")
     }
 
+    /// How many days after it leaves it arrives, when that isn't the same day.
+    var daysLater: Int? {
+        guard let start = Package.date(day), let end = endDay.flatMap(Package.date),
+              let days = Calendar(identifier: .gregorian).dateComponents([.day], from: start, to: end).day, days > 0 else { return nil }
+        return days
+    }
+
     var nights: Int? {
         guard kind == .stay, let start = Package.date(day), let end = endDay.flatMap(Package.date) else { return nil }
         return Calendar(identifier: .gregorian).dateComponents([.day], from: start, to: end).day

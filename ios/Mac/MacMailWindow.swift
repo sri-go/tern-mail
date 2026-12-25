@@ -80,7 +80,7 @@ private struct MacMiddle: View {
                     .safeAreaInset(edge: .top, spacing: 0) { top() }
             } else if ui.sidebar == AppModel.todayPlace {
                 MacTodayList()
-                    .safeAreaInset(edge: .top, spacing: 0) { top(tabs: true) }
+                    .safeAreaInset(edge: .top, spacing: 0) { top() }
             } else if ui.sidebar == AppModel.packagesPlace {
                 MacPackageList()
                     .safeAreaInset(edge: .top, spacing: 0) { top() }

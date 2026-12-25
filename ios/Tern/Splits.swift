@@ -240,12 +240,9 @@ struct SplitTabBar: View {
         }
     }
 
-    private var chosen: String { ui.sidebar == AppModel.todayPlace ? ui.sidebar : model.activeSplit }
+    private var chosen: String { model.activeSplit }
 
-    /// Today, then the splits.
-    private var tabs: [SplitTab] {
-        [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
-    }
+    private var tabs: [SplitTab] { model.visibleSplits }
 
     /// The splits that can move, in order: all but Inbox, which stays first.
     private var movable: [String] { model.visibleSplits.filter { !$0.isOther }.map(\.id) }
@@ -278,8 +275,6 @@ struct SplitTabBar: View {
     }
 
     private func open(_ tab: SplitTab) {
-        guard tab.id != AppModel.todayPlace else { return ui.choose(tab.id, model: model) }
-        if ui.sidebar == AppModel.todayPlace { ui.choose("inbox", model: model) }
         Task { await model.select(split: tab.id) }
     }
 
