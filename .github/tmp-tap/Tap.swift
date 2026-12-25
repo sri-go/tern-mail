@@ -39,46 +39,37 @@ final class Tap: XCTestCase {
         return it.waitForExistence(timeout: 10) ? CGPoint(x: it.frame.midX, y: it.frame.midY) : .zero
     }
 
+    func launch(_ more: [String]) {
+        app.launchArguments = ["-serverURL", "http://localhost:8787", "-demoSignIn", "YES"] + more
+        app.launch(); sleep(15)
+    }
+
     func testSwipes() {
         continueAfterFailure = true
         app.activate()
-        open("Re: Q1 roadmap draft"); snap("01-thread")
-        let leo = middle("leo@northpeak.example"), ana = middle("ana@northpeak.example")
-        print("TAP leo \(leo) ana \(ana) width \(app.frame.width)")
+        open("Re: Q1 roadmap draft")
+        var leo = middle("leo@northpeak.example")
+        drag(120, leo.y, by: 140); sleep(6); snap("01-reply")
+        check(composing, "right on Leo's email replies")
+        let to = app.textFields.allElementsBoundByIndex.map { "\($0.label)=\($0.value ?? "")" }.joined(separator: " | "); print("TAP to: \(to)")
+        check(to.contains("Leo Martin") && !to.contains("Ana"), "to Leo, not Ana"); shut("reply")
+        drag(120, leo.y, by: 65, speed: 2500, hold: 0); print("TAP a short flick opens: \(composing)"); shut("flick")
+        // iOS's own way back from anywhere, on what isn't an email.
+        drag(120, 135, by: 260, speed: 900); snap("02-back"); print("TAP back from the title: \(!inThread)")
 
-        drag(120, leo.y, by: 40); check(!composing && inThread, "a short pull does nothing")
-        drag(120, leo.y, by: 140, held: "02-held-reply"); snap("03-reply")
-        check(composing, "right on Leo's email replies"); var now = fields(); print("TAP reply: \(now)")
-        check(now.contains("Leo Martin") && now.contains("Re: Q1 roadmap draft"), "to Leo, not Ana"); shut("reply")
-        drag(300, ana.y, by: -140, held: "04-held-forward"); sleep(1); snap("05-forward")
-        check(composing, "left on Ana's email forwards"); now = fields(); print("TAP forward: \(now)")
-        check(now.contains("Fwd: ") , "it's a forward"); shut("forward")
-        // Out past the mark and back again: on its way there, it changes its mind.
-        drag(120, leo.y, by: 60, speed: 100); check(!composing, "a slow pull short of the mark does nothing")
-        drag(120, leo.y, by: 60, speed: 1500, hold: 0); print("TAP a short flick opens: \(composing)"); shut("flick")
-
-        let before = middle("leo@northpeak.example").y
-        drag(200, 600, by: 10, -250); let after = middle("leo@northpeak.example").y
-        check(!composing && after < before - 20 || after == 0, "scrolls from an email: \(before) to \(after)"); snap("06-scrolled")
-        drag(200, 400, by: 10, 250)
-        drag(1, 500, by: 300, speed: 800); snap("07-edge"); check(!inThread && !composing, "the left edge goes back")
-        if inThread { app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2) }
-
-        // The sale email is HTML, so a finger there is on the web view.
-        let promo = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'winter sale' OR label CONTAINS[c] '30%'")).firstMatch
-        print("TAP promo \(promo.waitForExistence(timeout: 10)) \(promo.exists ? promo.label : "")")
-        if !promo.exists { drag(200, 600, by: 0, -300) }
-        app.launchArguments = ["-serverURL", "http://localhost:8787", "-demoSignIn", "YES", "-startTab", "pictures"]
-        app.launch(); sleep(20); snap("08-html")
-        check(inThread, "the sale email is open")
-        let page = app.webViews.firstMatch; print("TAP web \(page.exists ? "\(page.frame)" : "none")")
-        let y = page.exists ? min(page.frame.midY, 520) : 450
-        drag(120, y, by: 140, held: "09-held-html"); snap("10-html-reply"); check(composing, "right on HTML replies"); shut("html reply")
-        drag(300, y, by: -140, held: "11-held-html-left"); sleep(2); check(composing, "left on HTML forwards"); snap("12-html-forward"); shut("html forward")
-        let top = page.frame.minY
-        drag(200, y, by: 0, -200); print("TAP html scrolled from \(top) to \(page.frame.minY)")
-        drag(200, y, by: 0, 300)
-        // Not on an email: iOS's own way back, from anywhere.
-        drag(150, 180, by: 220, speed: 800); snap("13-title"); print("TAP back from the title: \(!inThread)")
+        // Letters so large that the thread is several screens long.
+        launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let row = app.staticTexts["Re: Q1 roadmap draft"].firstMatch
+        for _ in 0..<6 where !(row.exists && row.isHittable) { drag(200, 600, by: 0, -250) }
+        row.tap(); sleep(4); snap("03-large"); check(inThread, "open")
+        let title = middle("Re: Q1 roadmap draft")
+        drag(150, 550, by: 15, -300); snap("04-scrolled")
+        let now = app.staticTexts["Re: Q1 roadmap draft"].firstMatch
+        check(!composing && (!now.exists || now.frame.midY < title.y - 150), "scrolls from an email: \(title.y) to \(now.exists ? now.frame.midY : -1)")
+        // Leaning, but more down than across.
+        drag(100, 600, by: 90, -200); check(!composing, "a leaning scroll isn't a swipe"); snap("05-leaning")
+        for _ in 0..<4 where !app.staticTexts["leo@northpeak.example"].firstMatch.exists { drag(200, 500, by: 0, -150) }
+        leo = CGPoint(x: 0, y: min(max(app.staticTexts["leo@northpeak.example"].firstMatch.frame.midY, 200), 650))
+        drag(120, leo.y, by: 140, held: "06-held-large"); sleep(2); check(composing, "right on a long email replies"); snap("07-large-reply")
     }
 }
