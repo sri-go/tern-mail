@@ -35,10 +35,6 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[x for r,v in d.items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')]; c.sort(key=lambda x: ('Pro' not in x['name'], x['name'])); print(c[0]['udid'])")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
-      - name: Slow the subject down and log the swipes, for a look
-        run: |
-          python3 .github/tmp-tap/probe.py
-          git diff ios
       - name: Build for the simulator
         run: |
           set -o pipefail
@@ -91,7 +87,6 @@ jobs:
             xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED"
             xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES; sleep 60
             xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
-            xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'eventMessage BEGINSWITH "EDGE" AND process == "Tern"' | sed 's/^/TAP /' | tail -260 | cut -c1-260
             cp /tmp/taps/*.png shots/ || true
             ;;
           mail)
