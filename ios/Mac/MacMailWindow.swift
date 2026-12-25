@@ -1,121 +1,39 @@
 import SwiftUI
 
-/// The main window: sections on the left, the mail list in the middle, the thread on the right.
+/// The main window: the day along the top, and under it the sections, the mail and the open email side by side
+/// with a thick line between them.
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
-    @Environment(Accounts.self) private var accounts
     @Environment(MacUI.self) private var ui
-    @EnvironmentObject private var updater: MacUpdater
-    @FocusState private var searchFocused: Bool
-    @State private var suggesting = false
-    /// The date on Today, and which account it is when there are several.
-    private var subtitle: String {
-        let date = ui.sidebar == AppModel.todayPlace ? debugClock(.now).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) : nil
-        return [date, model.sendsFrom].compactMap(\.self).joined(separator: " · ")
-    }
+    @AppStorage("listWidth") private var listWidth = 380.0
 
     var body: some View {
         @Bindable var ui = ui
-        NavigationSplitView(columnVisibility: $ui.columns) {
-            MacSidebar()
-                .safeAreaInset(edge: .bottom, spacing: 0) { MacRelaunchRow() }
-                .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
-        } content: {
-            Group {
-                if ui.sidebar == "review" {
-                    // An email being written is already among your drafts here.
-                    MacReviewList()
-                        .safeAreaInset(edge: .top, spacing: 0) { OfflineNote().background(.background) }
-                } else if ui.sidebar == "calendar" {
-                    MacCalendarSide()
-                        .safeAreaInset(edge: .top, spacing: 0) { MacWritingRow() }
-                } else if ui.sidebar == AppModel.todayPlace {
-                    MacTodayList()
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            VStack(spacing: 0) {
-                                OfflineNote().background(.background)
-                                SplitTabBar()
-                                MacWritingRow()
-                            }
-                        }
-                } else if ui.sidebar == AppModel.packagesPlace {
-                    MacPackageList()
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            VStack(spacing: 0) {
-                                OfflineNote().background(.background)
-                                MacWritingRow()
-                            }
-                        }
-                } else if ui.sidebar == AppModel.travelPlace {
-                    MacTravelList()
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            VStack(spacing: 0) {
-                                OfflineNote().background(.background)
-                                MacWritingRow()
-                            }
-                        }
-                } else {
-                    MacThreadList(threads: ui.visible(model))
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            VStack(spacing: 0) {
-                                OfflineNote().background(.background)
-                                if ui.searchResults == nil { SplitTabBar() }
-                                MacWritingRow()
-                                if model.offersCleanup, ui.searchResults == nil, ui.sidebar == "inbox", model.splits.isEmpty || model.activeSplit == "other" {
-                                    CleanupHint { ui.cleaning = true }
-                                        .background(.background)
-                                        .overlay(alignment: .bottom) { Divider() }
-                                }
-                                if ui.searchResults == nil, !model.comingBookings.isEmpty, model.isTravelMail(ui.sidebar == "inbox" ? "split:\(model.activeSplit)" : ui.sidebar) {
-                                    TravelHint { ui.choose(AppModel.travelPlace, model: model) }
-                                        .background(.background)
-                                        .overlay(alignment: .bottom) { Divider() }
-                                }
-                            }
-                        }
+        VStack(spacing: 0) {
+            MacTopBar()
+                .zIndex(1)
+            HStack(spacing: 0) {
+                if ui.columns == .all {
+                    HStack(spacing: 0) {
+                        MacSidebar()
+                            .frame(width: MacSidebar.width)
+                        Upright()
+                    }
+                    .transition(.move(edge: .leading))
                 }
+                MacMiddle()
+                    .frame(width: listWidth)
+                MacColumnHandle(width: $listWidth)
+                    .zIndex(1)
+                MacDetail()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             }
-            .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 560)
-            .navigationTitle(ui.title(model: model))
-            .navigationSubtitle(subtitle)
-        } detail: {
-            MacDetail()
+            .overlay(alignment: .leading) { MacHoverSidebar() }
+            .clipped()
         }
-        .searchable(text: $ui.query, placement: .toolbar, prompt: "Search mail")
-        .searchSuggestions { if suggesting { MacSearchSuggestions() } }
-        .searchFocused($searchFocused)
-        .task(id: searchFocused) {
-            guard searchFocused else { return suggesting = false }
-            // In a narrow window the field widens first, and the menu would open where it was before.
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            suggesting = true
-            await model.loadSearchHelp()
-        }
-        .onChange(of: ui.searchFocus) { searchFocused = true }
-        .onSubmit(of: .search) { ui.runSearch(model: model) }
-        .onChange(of: ui.query) {
-            if ui.query.isEmpty { ui.endSearch() }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    ui.write(model: model)
-                } label: {
-                    Label("New Message", icon: "square.and.pencil")
-                }
-                .help("New message (C)")
-            }
-            if accounts.several { MacAccountsMenu(accounts: accounts) }
-            // The sidebar has this at its foot; it starts hidden, so show it here then.
-            if ui.columns != .all, updater.ready != nil {
-                ToolbarItem(placement: .primaryAction) {
-                    Button(updater.relaunching ? "Updating…" : "Relaunch to update", action: updater.relaunch)
-                        .disabled(ui.hasUnsentText)
-                        .help(ui.relaunchHelp)
-                }
-            }
-        }
+        .background(Color.paper)
+        .ignoresSafeArea(.container, edges: .top)
         .onChange(of: model.reopened?.id) {
             guard let taken = model.reopened else { return }
             model.reopened = nil
@@ -127,16 +45,17 @@ struct MacMailWindow: View {
         }
         .sheet(item: $ui.snoozing) { thread in
             MacSnoozeSheet { date in ui.act({ _ in .snooze(date) }, on: ui.targets(thread, model: model), model: model) }
+                .ternLook()
         }
         .sheet(item: $ui.filing) { thread in
             let threads = ui.targets(thread, model: model)
             MacCategorySheet(current: model.category(of: threads)) { category in
                 ui.act({ _ in model.filing(under: category) }, on: threads, model: model)
             }
+            .ternLook()
         }
-        .sheet(isPresented: $ui.cleaning) { MacCleanupSheet() }
+        .sheet(isPresented: $ui.cleaning) { MacCleanupSheet().ternLook() }
         .background { MacPaneKeys() }
-        .overlay(alignment: .leading) { MacHoverSidebar() }
         .overlay {
             if ui.docked, let writer = ui.compose { MacDockedComposer(writer: writer).id(writer.id) }
         }
@@ -148,57 +67,60 @@ struct MacMailWindow: View {
     }
 }
 
-/// Which account you're in, and the others, with how much is unread there.
-private struct MacAccountsMenu: ToolbarContent {
-    let accounts: Accounts
-
-    var body: some ToolbarContent {
-        let unread = accounts.unreadElsewhere
-        ToolbarItem(placement: .navigation) {
-            Menu {
-                AccountChoices()
-            } label: {
-                Label("Accounts", icon: "person.crop.circle")
-            }
-            .help(unread > 0 ? "Switch account. \(unread.formatted()) unread in the others." : "Switch account")
-            .badge(unread)
-        }
-    }
-}
-
-/// Under the search field: your last searches and the common filters, or what the word you're typing
-/// could be the start of. The arrows and Return choose one.
-private struct MacSearchSuggestions: View {
+/// The middle column: a title over the mail, the day, the packages or whatever else is chosen.
+private struct MacMiddle: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        let recent = SearchSuggestion.recent(model.recentSearches, for: ui.query, limit: ui.query.isEmpty ? 5 : 3)
-        let filters = ui.query.isEmpty || ui.query.last == " "
-            ? SearchSuggestion.filters(for: ui.query)
-            : SearchSuggestion.matches(ui.query, people: model.contacts, labels: model.labels, limit: 6)
-        if !recent.isEmpty {
-            Section("Recent") {
-                rows(recent)
-                if ui.query.isEmpty {
-                    Button("Clear Recent Searches") { model.forget() }
-                }
+        Group {
+            if ui.sidebar == "review" {
+                // An email being written is already among your drafts here.
+                MacReviewList()
+                    .safeAreaInset(edge: .top, spacing: 0) { top(writing: false) }
+            } else if ui.sidebar == "calendar" {
+                MacCalendarSide()
+                    .safeAreaInset(edge: .top, spacing: 0) { top() }
+            } else if ui.sidebar == AppModel.todayPlace {
+                MacTodayList()
+                    .safeAreaInset(edge: .top, spacing: 0) { top(tabs: true) }
+            } else if ui.sidebar == AppModel.packagesPlace {
+                MacPackageList()
+                    .safeAreaInset(edge: .top, spacing: 0) { top() }
+            } else if ui.sidebar == AppModel.travelPlace {
+                MacTravelList()
+                    .safeAreaInset(edge: .top, spacing: 0) { top() }
+            } else {
+                MacThreadList(threads: ui.visible(model))
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        VStack(spacing: 0) {
+                            top(tabs: ui.searchResults == nil)
+                            if model.offersCleanup, ui.searchResults == nil, ui.sidebar == "inbox", model.splits.isEmpty || model.activeSplit == "other" {
+                                CleanupHint { ui.cleaning = true }
+                                Rule()
+                            }
+                            if ui.searchResults == nil, !model.comingBookings.isEmpty, model.isTravelMail(ui.sidebar == "inbox" ? "split:\(model.activeSplit)" : ui.sidebar) {
+                                TravelHint { ui.choose(AppModel.travelPlace, model: model) }
+                                Rule()
+                            }
+                        }
+                        .background(Color.paper)
+                    }
             }
         }
-        if !filters.isEmpty {
-            Section("Search by") { rows(filters) }
-        }
+        .scrollEdgeEffectHidden(true, for: .all)
+        .background(Color.paper)
     }
 
-    private func rows(_ suggestions: [SearchSuggestion]) -> some View {
-        ForEach(suggestions) { suggestion in
-            Label {
-                Text(suggestion.title) + Text(suggestion.detail.isEmpty ? "" : "  \(suggestion.detail)").foregroundStyle(.secondary)
-            } icon: {
-                LineIcon(suggestion.icon)
-            }
-            .searchCompletion(suggestion.text)
+    private func top(tabs: Bool = false, writing: Bool = true) -> some View {
+        VStack(spacing: 0) {
+            MacColumnHeader()
+            if tabs { SplitTabBar() }
+            Rule()
+            OfflineNote()
+            if writing { MacWritingRow() }
         }
+        .background(Color.paper)
     }
 }
 
@@ -215,7 +137,8 @@ struct MacCleanupSheet: View {
                     }
                 }
         }
-        .frame(width: 640, height: 540)
+        .frame(width: 680, height: 580)
+        .background(Color.paper)
     }
 }
 
@@ -227,29 +150,17 @@ private struct MacSnoozeSheet: View {
 
     var body: some View {
         let options = Snooze.options()
-        VStack(spacing: 8) {
-            Text("Snooze until")
-                .font(.body)
-                .padding(.bottom, 6)
+        VStack(alignment: .leading, spacing: 0) {
+            MacChoiceTitle(title: "Snooze until") { dismiss() }
             ForEach(options) { option in
                 // Return takes the first.
-                if option.id == options.first?.id {
-                    button(option)
-                        .buttonStyle(.filled)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    button(option)
-                }
+                button(option)
+                    .keyboardShortcut(option.id == options.first?.id ? .defaultAction : nil)
             }
-            Button(role: .cancel) { dismiss() } label: {
-                Text("Cancel").frame(maxWidth: .infinity)
-            }
-            .keyboardShortcut(.cancelAction)
-            .padding(.top, 6)
         }
-        .controlSize(.large)
-        .padding(20)
-        .frame(width: 240)
+        .padding(.bottom, 12)
+        .frame(width: 320)
+        .background(Color.paper)
     }
 
     private func button(_ option: SnoozeOption) -> some View {
@@ -257,8 +168,32 @@ private struct MacSnoozeSheet: View {
             dismiss()
             snooze(option.date)
         } label: {
-            Text(option.label).frame(maxWidth: .infinity)
+            HStack {
+                Text(option.label)
+                Spacer()
+                Text(option.date.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                    .foregroundStyle(.secondary)
+            }
         }
+        .buttonStyle(MacRowButtonStyle())
+    }
+}
+
+/// The top of a sheet that asks one thing. Esc closes it.
+private struct MacChoiceTitle: View {
+    let title: String
+    let close: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title).heading()
+            Spacer()
+            IconButton("xmark", "Cancel", action: close)
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, Look.margin)
+        .padding(.top, 20)
+        .padding(.bottom, 12)
     }
 }
 
@@ -269,18 +204,15 @@ private struct MacCategorySheet: View {
     let choose: (SortCategory) -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text("Sort mail like this as")
-                .font(.body)
-                .padding(.bottom, 6)
+        VStack(alignment: .leading, spacing: 0) {
+            MacChoiceTitle(title: "Sort mail like this as") { dismiss() }
             ForEach(Array(SortCategory.allCases.enumerated()), id: \.element) { i, category in
                 Button {
                     dismiss()
                     if category != current { choose(category) }
                 } label: {
-                    HStack(spacing: 8) {
-                        LineIcon(category == current ? "checkmark" : category.icon)
-                            .frame(width: 20)
+                    HStack(spacing: 12) {
+                        LineIcon(category == current ? "checkmark" : category.icon, size: 18)
                         Text(category.name)
                         Spacer(minLength: 8)
                         Text("\(i + 1)")
@@ -288,17 +220,28 @@ private struct MacCategorySheet: View {
                             .monospacedDigit()
                     }
                 }
+                .buttonStyle(MacRowButtonStyle())
                 .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [])
             }
-            Button(role: .cancel) { dismiss() } label: {
-                Text("Cancel").frame(maxWidth: .infinity)
-            }
-            .keyboardShortcut(.cancelAction)
-            .padding(.top, 6)
         }
-        .controlSize(.large)
-        .padding(20)
-        .frame(width: 240)
+        .padding(.bottom, 12)
+        .frame(width: 320)
+        .background(Color.paper)
+    }
+}
+
+/// A row in a list of choices, filled while the pointer is on it.
+struct MacRowButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, Look.margin)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .chosenRow(hovering || configuration.isPressed)
+            .opacity(enabled ? 1 : 0.35)
+            .onHover { hovering = $0 }
     }
 }
 
@@ -333,55 +276,82 @@ private struct MacDetail: View {
 // ---------- sidebar ----------
 
 struct MacSidebar: View {
+    static let width: CGFloat = 206
+
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
 
     var body: some View {
-        List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
-            // Always all six, also when there's nothing in one, so the sidebar is the same in every view.
-            Label("Today", icon: "sun.max")
-                .badge(ui.todayStops(model).count)
-                .tag(AppModel.todayPlace)
-            Label("Calendar", icon: "calendar")
-                .tag("calendar")
-            Label("Packages", icon: "shippingbox")
-                .badge(model.comingPackages.count)
-                .tag(AppModel.packagesPlace)
-            Label("Travel", icon: "airplane.departure")
-                .badge(model.comingBookings.count)
-                .tag(AppModel.travelPlace)
-            Label("Clean Up", icon: "archivebox")
-                .badge(model.cleanupCount ?? 0)
-                .tag(AppModel.cleanupPlace)
-            Label("Review", icon: "text.bubble")
-                .badge(model.pendingCount)
-                .tag("review")
-
-            Section("Mail") {
-                ForEach(MacUI.mailboxes, id: \.id) { box in
-                    Label(box.name, icon: box.icon)
-                        .badge(count(box.id))
-                        .tag(box.id)
-                }
-            }
-
-            // With splits, the tabs above the list already hold this mail. ⌘K still goes to a label.
-            if model.splits.isEmpty, !ui.sortedLabels.isEmpty {
-                Section("Sorted") {
-                    ForEach(ui.sortedLabels) { label in
-                        Label(label.name, icon: MailLabel.icon(for: label.name))
-                            .badge(count("label:\(label.id)"))
-                            .tag("label:\(label.id)")
+        VStack(alignment: .leading, spacing: 0) {
+            TernName(height: 30)
+                .padding(.leading, Look.margin)
+                .padding(.top, 34)
+                .padding(.bottom, 22)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Always all six, also when there's nothing in one, so the sidebar is the same in every view.
+                    row(AppModel.todayPlace, "Today", icon: "today", count: ui.todayStops(model).count)
+                    row("calendar", "Calendar", icon: "calendar")
+                    row(AppModel.packagesPlace, "Packages", icon: "shippingbox", count: model.comingPackages.count)
+                    row(AppModel.travelPlace, "Travel", icon: "airplane.departure", count: model.comingBookings.count)
+                    row(AppModel.cleanupPlace, "Clean Up", icon: "archivebox", count: model.cleanupCount ?? 0)
+                    row("review", "Review", icon: "text.bubble", count: model.pendingCount)
+                    Color.clear.frame(height: 22)
+                    ForEach(MacUI.mailboxes, id: \.id) { box in
+                        row(box.id, box.name, icon: box.icon, count: count(box.id))
+                    }
+                    // With splits, the tabs above the list already hold this mail. ⌘K still goes to a label.
+                    if model.splits.isEmpty, !ui.sortedLabels.isEmpty {
+                        Color.clear.frame(height: 22)
+                        ForEach(ui.sortedLabels) { label in
+                            row("label:\(label.id)", label.name, icon: MailLabel.icon(for: label.name), count: count("label:\(label.id)"))
+                        }
                     }
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollEdgeEffectHidden(true, for: .all)
+            MacRelaunchRow()
         }
-        .listStyle(.sidebar)
+        .background(Color.paper)
+    }
+
+    private func row(_ id: String, _ title: String, icon: String, count: Int = 0) -> some View {
+        let on = ui.sidebar == id
+        return Button { ui.choose(id, model: model) } label: {
+            HStack(spacing: 12) {
+                LineIcon(icon, size: 19)
+                Text(title)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if count > 0 {
+                    Text(count.formatted())
+                        .monospacedDigit()
+                }
+            }
+        }
+        .buttonStyle(MacSidebarButton(on: on))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func count(_ id: String) -> Int {
         guard id == "inbox" || id.hasPrefix("label:") else { return 0 }
         return model.sections.first { $0.id == id }?.count ?? 0
+    }
+}
+
+private struct MacSidebarButton: ButtonStyle {
+    let on: Bool
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14))
+            .padding(.horizontal, Look.margin - 1)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .background(hovering && !on ? Color.wash : .clear)
+            .chosenRow(on || configuration.isPressed)
+            .onHover { hovering = $0 }
     }
 }
 
@@ -394,44 +364,41 @@ struct MacThreadList: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let selection = Binding(get: { ui.highlighted(in: threads) }, set: { ui.highlight($0, in: threads) })
+        let lit = ui.highlighted(in: threads)
         ScrollViewReader { scroller in
-        List(selection: selection) {
-            ForEach(MailStacks.group(threads), id: \.[0].id) { group in
-                if group.count > 1 && !ui.openStacks.contains(group[0].id) {
-                    MacStackRow(threads: group)
-                        .tag(group[0].id)
-                        .contextMenu { menu(for: group[0], acting: group) }
-                        // A second click on a selected stack opens it, as Return does.
-                        .modifier(StackClick(on: true) { clicked(group[0].id) })
-                } else if group.count == 1, MailStacks.oneSender(group[0]), ui.openStacks.contains(group[0].id) {
-                    MacConversationRows(thread: group[0], cached: model.cachedDetail(group[0].id))
-                } else {
-                    if group.count > 1 {
-                        MacStackHeader(threads: group)
-                    }
-                    ForEach(group) { thread in
-                        MacThreadRow(thread: thread)
-                            .modifier(PaperStack(on: group.count == 1 && MailStacks.oneSender(thread)))
-                            // As with a stack of threads, a second click on a selected one opens it.
-                            .modifier(StackClick(on: group.count == 1 && MailStacks.oneSender(thread)) { clicked(thread.id) })
-                            .padding(.leading, group.count > 1 ? 10 : 0)
-                            .overlay(alignment: .leading) {
-                                if group.count > 1 {
-                                    Capsule().fill(Color(nsColor: .separatorColor)).frame(width: 2)
-                                }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(MailStacks.group(threads), id: \.[0].id) { group in
+                    if group.count > 1 && !ui.openStacks.contains(group[0].id) {
+                        row(group[0], in: group, lit: lit) { MacStackRow(threads: group) }
+                    } else if group.count == 1, MailStacks.oneSender(group[0]), ui.openStacks.contains(group[0].id) {
+                        MacConversationRows(thread: group[0], cached: model.cachedDetail(group[0].id))
+                    } else {
+                        if group.count > 1 {
+                            MacStackHeader(threads: group)
+                        }
+                        ForEach(group) { thread in
+                            row(thread, in: [thread], lit: lit) {
+                                MacThreadRow(thread: thread, found: ui.searchResults == nil ? nil : ui.query)
+                                    .modifier(Pile(on: group.count == 1 && MailStacks.oneSender(thread)))
                             }
-                            .tag(thread.id)
-                            .contextMenu { menu(for: thread, acting: [thread]) }
+                            .overlay(alignment: .leading) { if group.count > 1 { Upright() } }
+                        }
                     }
                 }
             }
+            .padding(.vertical, 6)
         }
-        .listStyle(.inset)
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(keys: ["a"], phases: .down) { press in
+            guard press.modifiers == .command else { return .ignored }
+            ui.pickAll(model: model)
+            return .handled
+        }
+        .onCommand(#selector(NSResponder.selectAll(_:))) { ui.pickAll(model: model) }
         .focused($focused)
-        // The arrows move like J and K. The list's own arrow keys lose their place in an open stack
-        // and jump to the top, and can't select the emails of an open conversation at all. With ⇧
-        // they select as they go.
+        // The arrows move like J and K. With ⇧ they select as they go.
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
             guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
             let delta = press.key == .downArrow ? 1 : -1
@@ -487,9 +454,21 @@ struct MacThreadList: View {
         if !ui.writing, MacPaneKeys.reading(in: NSApp.keyWindow) { focused = true }
     }
 
-    /// A click on a stack, which the list doesn't see: the first selects it and the next opens it,
-    /// with ⌘ and ⇧ selecting several as on any other row.
-    private func clicked(_ id: String) {
+    /// A row you can click, for one email or a folded stack of them.
+    private func row<Content: View>(_ thread: ThreadSummary, in group: [ThreadSummary], lit: Set<String>, @ViewBuilder content: () -> Content) -> some View {
+        let on = lit.contains(thread.id)
+        return content()
+            .chosenRow(on)
+            .onTapGesture { clicked(thread.id, stack: group.count > 1 || MailStacks.oneSender(thread)) }
+            .contextMenu { menu(for: thread, acting: group) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            .id(thread.id)
+            .transition(.opacity)
+    }
+
+    /// A click selects the email. The next one opens it if it's a stack, as Return does. With ⌘ and ⇧ it selects several.
+    private func clicked(_ id: String, stack: Bool) {
         focused = true
         let wasWriting = ui.writing
         ui.leaveWriting()
@@ -501,7 +480,7 @@ struct MacThreadList: View {
         } else if ui.picking || wasWriting || ui.selectedThread != id {
             ui.picked = []
             ui.selectedThread = id
-        } else {
+        } else if stack {
             withAnimation(Motion.move) { _ = ui.openStacks.insert(id) }
         }
     }
@@ -549,33 +528,30 @@ struct MacWritingRow: View {
 
     var body: some View {
         if let writer = ui.compose, !ui.docked {
-            row(writer, lit: ui.writing) { ui.resumeWriting() }
-                .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.background)
-                .overlay(alignment: .bottom) { Divider() }
+            VStack(spacing: 0) {
+                row(writer, lit: ui.writing) { ui.resumeWriting() }
+                    .help(ui.writing ? "The email you're writing" : "Go back to the email you're writing")
+                Rule()
+            }
         }
     }
 
     private func row(_ writer: DraftWriter, lit: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                LineIcon("square.and.pencil")
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 18)
+            HStack(alignment: .top, spacing: 0) {
+                LineIcon("square.and.pencil", size: 18)
+                    .frame(width: MacThreadRow.mark, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(writer.fields.subject.isEmpty ? writer.title : writer.fields.subject)
                     status(writer)
-                        .font(.callout)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(lit ? Color.primary.opacity(0.09) : .clear, in: .rect)
-            .contentShape(.rect)
+            .font(.system(size: 14))
+            .padding(.horizontal, Look.margin)
+            .padding(.vertical, 12)
+            .chosenRow(lit)
         }
         .buttonStyle(PressStyle())
         .accessibilityAddTraits(lit ? .isSelected : [])
@@ -589,88 +565,77 @@ struct MacWritingRow: View {
     }
 }
 
-/// Clicks on a stack's row. Only stacks have this: a tap gesture on a row takes clicks on its text
-/// away from the list, so on any other row they'd select nothing.
-private struct StackClick: ViewModifier {
-    let on: Bool
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        if on { content.contentShape(.rect).onTapGesture(perform: action) } else { content }
-    }
-}
-
+/// Who wrote and what about, with a red mark in front when it waits for your answer.
 struct MacThreadRow: View {
+    static let mark: CGFloat = 28
+
+    @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     let thread: ThreadSummary
     /// The whole stack, newest first, when this row stands for one.
     var stack: [ThreadSummary] = []
+    /// What was searched for. The row then also shows the words around it.
+    var found: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            // Selected with others, the row has a check where the unread dot goes.
-            Circle()
-                .fill(unread && !picked ? Color.ink : Color.clear)
-                .frame(width: 7, height: 7)
-                .overlay {
-                    if picked {
-                        LineIcon("checkmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.primary)
-                            .fixedSize()
-                            .accessibilityLabel("Selected")
-                    }
+        HStack(alignment: .top, spacing: 0) {
+            Group {
+                // Selected with others, the row has a check where its mark goes.
+                if picked {
+                    LineIcon("checkmark", size: 16)
+                        .accessibilityLabel("Selected")
+                } else {
+                    MailMark(needsYou: thread.inInbox && model.category(of: thread) == .needsReply, unread: unread, size: 16)
                 }
-                .padding(.top, 6)
+            }
+            .frame(width: Self.mark, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(thread.sender)
                         .fontWeight(unread ? .semibold : .regular)
                         .lineLimit(1)
                     if stackCount > 1 {
-                        Text("· \(stackCount.formatted()) emails")
-                            .font(.caption)
+                        Text("\(stackCount.formatted()) emails")
                             .foregroundStyle(.secondary)
+                            .fixedSize()
                     } else if thread.messageCount > 1 {
                         Text("\(thread.messageCount)")
-                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
                     if thread.starred {
-                        LineIcon("star.fill")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
+                        LineIcon("star.fill", size: 13)
+                            .accessibilityLabel("Starred")
                     }
                     Text(Fmt.short(thread.lastMessageAt))
-                        .font(.caption)
+                        .monospacedDigit()
                         .fixedSize()
                         .foregroundStyle(.secondary)
                 }
-                Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .fontWeight(thread.unread ? .medium : .regular)
-                    .lineLimit(1)
-                Text(stack.count > 1 ? stack.dropFirst().map { $0.subject.isEmpty ? "(no subject)" : $0.subject }.joined(separator: " · ") : thread.snippet)
-                    .font(.callout)
+                Text(stack.count > 1 ? stack.map(title).joined(separator: " · ") : title(thread))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                let names = thread.labels.compactMap { ui.labelName($0) }
-                if !names.isEmpty {
-                    LabelChips(names: names)
-                        .padding(.top, 2)
+                    .lineLimit(1)
+                if let found, !thread.snippet.isEmpty {
+                    Text(Found.around(found, in: thread.snippet))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
         }
-        .padding(.vertical, 4)
-        // While several are selected, the highlight shows those, so where J and K are needs its own mark.
+        .font(.system(size: 14))
+        .padding(.horizontal, Look.margin)
+        .padding(.vertical, 11)
+        // While several are selected they're all filled, so where J and K are needs its own mark.
         .overlay {
             if ui.picking, ui.selectedThread == thread.id {
                 Rectangle()
-                    .strokeBorder(Color.primary.opacity(0.3))
-                    .padding(.horizontal, -5)
+                    .strokeBorder(Color.onBlock, lineWidth: 2)
+                    .padding(4)
             }
         }
     }
+
+    private func title(_ thread: ThreadSummary) -> String { thread.subject.isEmpty ? "(no subject)" : thread.subject }
 
     private var picked: Bool {
         stack.isEmpty ? ui.picked.contains(thread.id) : stack.contains { ui.picked.contains($0.id) }

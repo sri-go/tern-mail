@@ -201,6 +201,31 @@ struct DayRow<Content: View>: View {
     }
 }
 
+/// Whether you're free at a time of today, or what you're in, and until when.
+struct DayStatus {
+    let title: String
+    let detail: String
+    /// What's under way.
+    var event: CalendarEvent?
+
+    init(_ model: AppModel, at time: Date, now: Date) {
+        let events = model.calendar.events(on: Calendar.current.startOfDay(for: now)).filter { !$0.declined && !$0.isBanner }
+        if let current = events.filter({ $0.from <= time && $0.to > time }).max(by: { $0.from < $1.from }) {
+            event = current
+            title = current.title.isEmpty ? "(no title)" : current.title
+            detail = "until \(DayRow<EmptyView>.clock(current.to))"
+        } else if let next = events.filter({ $0.from > time }).min(by: { $0.from < $1.from }) {
+            title = "\(DayRoute.length(from: time, to: next.from)) free"
+            detail = "until \(DayRow<EmptyView>.clock(next.from))"
+        } else if model.calendar.knowsToday {
+            (title, detail) = ("Free", "for the rest of the day")
+        } else {
+            // Without a calendar there's no telling whether it's free.
+            (title, detail) = ("Now", "")
+        }
+    }
+}
+
 /// How the day stands: "25 min free", until when, and a way into a call that's on.
 struct DayHeadline: View {
     @Environment(AppModel.self) private var model
@@ -212,40 +237,28 @@ struct DayHeadline: View {
     let open: (CalendarEvent) -> Void
 
     var body: some View {
-        let time = at ?? now
-        let events = model.calendar.events(on: Calendar.current.startOfDay(for: now)).filter { !$0.declined && !$0.isBanner }
-        let current = events.filter { $0.from <= time && $0.to > time }.max { $0.from < $1.from }
-        let next = events.filter { $0.from > time }.min { $0.from < $1.from }
+        let status = DayStatus(model, at: at ?? now, now: now)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if let current {
-                        Button { open(current) } label: {
-                            Text(current.title.isEmpty ? "(no title)" : current.title)
+                    if let event = status.event {
+                        Button { open(event) } label: {
+                            Text(status.title)
                                 .heading()
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                         }
                         .buttonStyle(PressStyle())
                         .accessibilityHint("Shows the event")
-                        words("until \(clock(current.to))")
-                    } else if let next {
-                        Text("\(DayRoute.length(from: time, to: next.from)) free")
-                            .heading()
-                        words("until \(clock(next.from))")
-                    } else if page.knowsDay {
-                        Text("Free")
-                            .heading()
-                        words("for the rest of the day")
                     } else {
-                        // Without a calendar there's no telling whether it's free.
-                        Text("Now")
+                        Text(status.title)
                             .heading()
                     }
+                    if !status.detail.isEmpty { words(status.detail) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                if at == nil, let current, page.joinable == current.id, let call = current.meetUrl.flatMap({ URL(string: $0) }) {
+                if at == nil, let event = status.event, page.joinable == event.id, let call = event.meetUrl.flatMap({ URL(string: $0) }) {
                     Spacer(minLength: 0)
                     Button("Join") { openURL(call) }
                         .buttonStyle(.filled)
@@ -264,8 +277,6 @@ struct DayHeadline: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(nil, value: at)
     }
-
-    private func clock(_ date: Date) -> String { DayRow<EmptyView>.clock(date) }
 
     private func words(_ text: String) -> some View {
         Text(text).foregroundStyle(Color.soft)

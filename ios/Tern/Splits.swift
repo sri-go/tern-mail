@@ -206,7 +206,7 @@ struct SplitTabBar: View {
     /// The split being moved.
     @State private var lift: SplitLift?
     private static let gap: CGFloat = 18
-    private static let margin: CGFloat = 16
+    private static let margin = Look.margin
 
     var body: some View {
         let tabs = tabs
@@ -231,11 +231,9 @@ struct SplitTabBar: View {
                     withAnimation(Motion.quick) { proxy.scrollTo(chosen, anchor: .center) }
                 }
             }
-            .overlay(alignment: .bottom) { Divider() }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
             .animation(Motion.quick, value: chosen)
-            .font(.callout)
-            .background(.background)
+            .font(.system(size: 14))
         }
     }
 
@@ -290,14 +288,8 @@ struct SplitTabBar: View {
             open(tab)
         } label: {
             HStack(spacing: 4) {
-                // The semibold copy holds the width, so tabs don't shift when the bold one moves.
                 Text(tab.name)
-                    .hidden()
-                    .overlay {
-                        // Two copies that crossfade: a weight change can't animate smoothly.
-                        Text(tab.name).opacity(on ? 1 : 0)
-                        Text(tab.name).foregroundStyle(held ? .primary : .secondary).opacity(on ? 0 : 1)
-                    }
+                    .foregroundStyle(on || held ? .primary : .secondary)
                 if tab.count > 0 {
                     Text(tab.count.formatted())
                         .foregroundStyle(.secondary)
@@ -310,7 +302,7 @@ struct SplitTabBar: View {
                 if on {
                     Rectangle()
                         .fill(Color.ink)
-                        .frame(height: 2)
+                        .frame(height: Look.line)
                         .matchedGeometryEffect(id: "underline", in: underline)
                 }
             }
@@ -334,8 +326,8 @@ private struct Lifted: ViewModifier {
         content
             .background {
                 Rectangle()
-                    .fill(.background)
-                    .shadow(color: .black.opacity(0.22), radius: 4, y: 1)
+                    .fill(Color.paper)
+                    .strokeBorder(Color.line, lineWidth: Look.edge)
                     .padding(.horizontal, -8)
                     .padding(.vertical, 3)
                     .opacity(up ? 1 : 0)

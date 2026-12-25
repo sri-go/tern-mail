@@ -204,7 +204,7 @@ private struct DayLine: View {
                 ForEach(events) { event in
                     let from = x(hour(event.from)), to = x(hour(event.to))
                     Rectangle()
-                        .fill(Color.block)
+                        .fill(Color.ink)
                         .frame(width: max(4, to - from), height: lit(event) ? 17 : 9)
                         .offset(x: from, y: line + Look.line)
                         .animation(Motion.quick, value: lit(event))

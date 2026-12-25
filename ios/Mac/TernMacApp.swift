@@ -18,6 +18,8 @@ struct TernMacApp: App {
                     .frame(minWidth: 960, minHeight: 600)
             }
         }
+        // The day along the top is the window's title bar.
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 780)
         .commands {
             // View → Show/Hide Sidebar, on ⌘B like Superhuman and most editors.
@@ -166,6 +168,7 @@ struct MacRootView: View {
             }
         }
         .animation(Motion.move, value: model.signedIn)
+        .ternLook()
         .onChange(of: model.signedIn) { if !model.signedIn { MacUI.forgetAll() } }
         // The sidebar is the window's, not an account's.
         .onChange(of: accounts.openId) { last, now in MacUI.of(now).columns = MacUI.of(last).columns }
@@ -177,53 +180,40 @@ struct MacRootView: View {
     }
 }
 
-/// The undo bar: a small dark card in the bottom-left corner for a few seconds, with an accent
-/// edge, what just happened, Undo (or Z) and a close button. It changes its words when the next
-/// change comes, rather than two bars passing each other.
+/// The undo bar: a square in the bottom-left corner for a few seconds, with what just happened, Undo (or Z)
+/// and a close button. It changes its words when the next change comes, rather than two bars passing each other.
 struct MacToast: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let toast = model.toast {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Text(toast.text)
-                    .font(.callout)
                     .lineLimit(2)
                     .contentTransition(.opacity)
                 if toast.canUndo {
                     Button("Undo") {
                         Task { await model.undoToast() }
                     }
-                    .buttonStyle(PressStyle())
-                    .font(.callout)
-                    .foregroundStyle(Color.ink)
+                    .buttonStyle(.square(small: true))
                     .help("Undo (Z)")
                 }
-                Button {
+                IconButton("xmark", "Dismiss", size: 16) {
                     withAnimation(Motion.bar) { model.toast = nil }
-                } label: {
-                    LineIcon("xmark")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(.rect)
                 }
-                .buttonStyle(PressStyle())
-                .help("Dismiss")
-                .accessibilityLabel("Dismiss")
             }
             .padding(.leading, 18)
-            .padding(.trailing, 8)
-            .padding(.vertical, 8)
-            // On the card alone: a shadow around everything is redrawn from the text and buttons too.
-            .background(Color(nsColor: .controlBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 3)), in: .rect)
-            .overlay(alignment: .leading) {
-                UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6)
-                    .fill(Color.ink)
-                    .frame(width: 3)
+            .padding(.trailing, 10)
+            .padding(.vertical, 10)
+            .background(Color.paper)
+            .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) }
+            .overlay(alignment: .topLeading) {
+                // What needed you, on its way off. It leaves when the time to undo is over.
+                if let held = toast.heldDraft {
+                    LeavingMark(seconds: Double(model.undoSend?.seconds ?? 10)).id(held)
+                }
             }
-            .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
             .onHover { model.holdingToast = $0 }
             .onDisappear { model.holdingToast = false }
             .padding(20)

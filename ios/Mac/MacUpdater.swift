@@ -236,21 +236,11 @@ struct MacRelaunchRow: View {
 
     var body: some View {
         if updater.ready != nil {
-            Button(action: updater.relaunch) {
-                HStack {
-                    Text(updater.relaunching ? "Updating…" : "Relaunch to update")
-                    Spacer()
-                    LineIcon("arrow.right")
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(.quaternary, in: .rect)
-                .contentShape(.rect)
-            }
-            .buttonStyle(PressStyle())
+            Button(updater.relaunching ? "Updating…" : "Relaunch to update", action: updater.relaunch)
+            .buttonStyle(.square(small: true, wide: true))
             .disabled(ui.hasUnsentText)
             .help(ui.relaunchHelp)
-            .padding(10)
+            .padding(16)
         }
     }
 }

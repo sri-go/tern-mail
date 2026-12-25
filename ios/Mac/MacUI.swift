@@ -49,8 +49,12 @@ final class MacUI {
     /// The reply box opened by itself, on Today, so it leaves the keyboard where it is until you ask for it.
     private(set) var replyWaits = false
     var listFocus = 0
-    /// Bumped by / and ⌘F to put the cursor in the search field.
-    var searchFocus = 0
+    /// Bumped by / and ⌘F to put the cursor in the search field, which opens for it.
+    var searchFocus = 0 { didSet { searchOpen = true } }
+    /// Whether the search field is where the list's title was.
+    private(set) var searchOpen = false
+    /// Bumped to scroll to the draft under the email that's open.
+    var draftFocus = 0
     /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
     var steps = 0
     var selectedDraft: Int?
@@ -108,7 +112,7 @@ final class MacUI {
     /// Whether a search is on its way. Gmail can take a few seconds, so the title says so.
     private(set) var searching = false
     @ObservationIgnored private var search: Task<Void, Never>?
-    /// What's in the toolbar's search field.
+    /// What's in the search field.
     var query = ""
     var paletteOpen = false
     /// Whether the sidebar shows. ⌘B and ⌘K's Toggle sidebar both change it. It starts hidden, since
@@ -175,8 +179,10 @@ final class MacUI {
         if id == AppModel.cleanupPlace { return cleaning = true }
         // Another list of mail can show beside what you're writing. Review and the calendar need the pane.
         if id == "review" || id == "calendar" { leaveWriting() }
-        guard id != sidebar || searchResults != nil || searching else { return }
+        guard id != sidebar || searchResults != nil || searching || searchOpen else { return }
         sidebar = id
+        searchOpen = false
+        query = ""
         endSearch()
         selectedThread = nil
         selectedDraft = nil
@@ -232,6 +238,14 @@ final class MacUI {
         search?.cancel()
         searching = false
         searchResults = nil
+    }
+
+    /// Closes the search field, and leaves the search.
+    func closeSearch() {
+        searchOpen = false
+        query = ""
+        endSearch()
+        listFocus += 1
     }
 
     /// ⌘B, and Toggle sidebar in ⌘K.

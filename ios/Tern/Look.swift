@@ -15,6 +15,8 @@ extension Color {
     /// What you're on or press, and the events along the day.
     static let block = Looks.ColorChoice("block", 0x000000, 0x4B4844).shown
     static let onBlock = Looks.ColorChoice("on block", 0xFFFFFF, 0xECE9E4).shown
+    /// The row you're on in a list. Gray in the dark, a shade over the page.
+    static let chosen = Looks.ColorChoice("chosen", 0x000000, 0x302E2C).shown
     /// A quiet fill, behind a field or under the pointer.
     static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x302E2C).shown
     /// What waits for you: a reply, a draft to check, an invitation. Nothing else is this red.
@@ -82,6 +84,16 @@ private struct LargeType: ViewModifier {
         content
             .font(.system(size: points))
             .tracking(-0.018 * points)
+    }
+}
+
+/// The thick line, standing between two columns.
+struct Upright: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.line)
+            .frame(width: Look.line)
+            .accessibilityHidden(true)
     }
 }
 
@@ -355,7 +367,7 @@ extension View {
     /// The row of a list that you're on, filled from side to side.
     func chosenRow(_ on: Bool) -> some View {
         foregroundStyle(on ? Color.onBlock : Color.ink, on ? Color.onBlock.opacity(0.75) : Color.soft)
-            .background(on ? Color.block : Color.clear)
+            .background(on ? Color.chosen : Color.clear)
             .contentShape(.rect)
     }
 }
