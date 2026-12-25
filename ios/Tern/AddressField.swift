@@ -137,15 +137,27 @@ struct AddressField<Trailing: View>: View {
                     .foregroundStyle(.softer)
                     .frame(minWidth: PhoneCompose.labels, alignment: .leading)
                     .accessibilityHidden(true)
-                TextField("", text: $text)
-                    .accessibilityLabel(label)
-                    .focused($focused)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
-                    .onSubmit { if !accept(matches) { onNext() } }
-                    .onAppear { if startsFocused { focused = true } }
+                ZStack(alignment: .leading) {
+                    // Everyone it goes to, in full. The field has one line, which would cut them off, so it shows only
+                    // while you type.
+                    if !focused {
+                        Text(Addresses.trimmed(text))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 8)
+                            .accessibilityHidden(true)
+                    }
+                    TextField("", text: $text)
+                        .foregroundStyle(focused ? Color.ink : .clear)
+                        .accessibilityLabel(label)
+                        .focused($focused)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .onSubmit { if !accept(matches) { onNext() } }
+                        .onAppear { if startsFocused { focused = true } }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
             .frame(minHeight: PhoneCompose.line)

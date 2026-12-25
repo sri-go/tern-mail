@@ -102,6 +102,8 @@ final class Tap: XCTestCase {
         row("Dinner Thursday").tap(); sleep(3)
         drag(120, 420, by: 160, held: "p10-held-reply"); sleep(1); snap("p11-reply"); check(composing && says("Maya"), "a pull to the right replies")
         app.typeText("Yes"); sleep(1); snap("p12-typed")
+        let to = app.textFields["To"].firstMatch
+        if to.exists { to.tap(); sleep(1); app.typeText("leo"); sleep(1); snap("p12b-to"); print("TAP to field: \(to.value ?? "none")"); check("\(to.value ?? "")".contains("leo"), "a tap on To lets you add someone") }
         button("Close").tap(); sleep(2); snap("p13-after-close")
         drag(300, 420, by: -160); sleep(2); snap("p14-forward"); check(composing, "a pull to the left forwards")
         if button("Close").exists { button("Close").tap(); sleep(2) }

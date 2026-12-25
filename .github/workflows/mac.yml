@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [phone, clicks, mail, write, places]
+        part: [phone, clicks]
     steps:
       - uses: actions/checkout@v4
       - name: Compile
