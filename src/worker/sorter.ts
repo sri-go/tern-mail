@@ -19,13 +19,10 @@ import type { MailProvider } from "./provider";
  * already put it in, which costs nothing, then by asking the AI model the person picked (ai.ts)
  * about the rest. It goes by what the person taught it (lessons.ts), and leaves a thread they sorted
  * themselves where they put it. A thread the person has answered loses Needs reply, wherever they answered from.
- * Every change it makes is an agent action in the log, with a reason and an undo. Review shows the
- * mail it archives, but not its labels: those are filing, not something to look over.
- * It never drafts (that's replies.ts), sends or deletes anything.
+ * Every change it makes is an agent action in the log, with a reason and an undo. Review leaves them
+ * out: labels are filing, not something to look over.
+ * It never drafts (that's replies.ts), archives (that's cleanup.ts), sends or deletes anything.
  */
-
-/** Mail that can leave the inbox when "Archive the noise" is on. Needs reply never does. */
-const NOISE = new Set<SortCategory>(["newsletters", "notifications", "promos"]);
 
 export interface SortInput {
   from: string;
@@ -88,7 +85,6 @@ export function sortInput(message: Pick<Message, "fromName" | "fromEmail" | "sub
 
 export interface SorterSettings {
   enabled: boolean;
-  archiveNoise: boolean;
   since: number;
   /** The AI the person picked; unset until they do. */
   provider?: AiProviderId;
@@ -107,7 +103,6 @@ export function parseSorterSettings(stored: string | undefined): SorterSettings 
   const parsed = stored ? (JSON.parse(stored) as Partial<SorterSettings>) : {};
   return {
     enabled: Boolean(parsed.enabled),
-    archiveNoise: Boolean(parsed.archiveNoise),
     since: Number(parsed.since ?? 0),
     provider: parsed.provider,
     model: parsed.model,
@@ -117,11 +112,10 @@ export function parseSorterSettings(stored: string | undefined): SorterSettings 
 export async function updateSorterSettings(
   env: Env,
   db: Db,
-  patch: { enabled?: boolean; archiveNoise?: boolean; model?: string },
+  patch: { enabled?: boolean; model?: string },
 ): Promise<SorterSettings> {
   const current = await getSorterSettings(db);
   const next = { ...current };
-  if (patch.archiveNoise !== undefined) next.archiveNoise = Boolean(patch.archiveNoise);
   if (patch.model !== undefined) {
     const provider = PROVIDERS.find((p) => p.models.some((m) => m.id === patch.model));
     if (!provider) throw new SorterError("Tern doesn't know that model.");
@@ -147,7 +141,7 @@ export async function sorterStatus(env: Env, db: Db): Promise<SorterStatus> {
   const ai = isDemo(env) ? "demo" : apiKey ? "connected" : "missing";
   return {
     enabled: settings.enabled,
-    archiveNoise: settings.archiveNoise,
+    archiveNoise: false,
     ai,
     claude: ai,
     provider: provider.id,
@@ -329,7 +323,7 @@ export async function runSorter(
           const ctx: mailbox.Ctx = { db, provider, actor: "agent", sorter: true, reason: "Sorter: You answered this" };
           await mailbox.label(ctx, id, [], [CATEGORY_LABEL.needs_reply]);
         }
-        if (verdict) await file(db, provider, id, verdict, settings.archiveNoise);
+        if (verdict) await file(db, provider, id, verdict);
         // Not when another message arrived meanwhile: the next run looks at that one.
         await db.prepare(`UPDATE threads SET sorted_at = ? WHERE id = ? AND ${ours(db)} AND last_message_at = ?`).bind(Date.now(), id, thread.lastMessageAt).run();
         sorted++;
@@ -387,12 +381,8 @@ export async function readConversation(db: Db, threadId: string): Promise<Conver
   return { thread, latest, mine, answered };
 }
 
-async function file(db: Db, provider: MailProvider, threadId: string, verdict: Verdict, archiveNoise: boolean) {
+async function file(db: Db, provider: MailProvider, threadId: string, verdict: Verdict) {
   if (verdict.category === "other") return;
   const ctx: mailbox.Ctx = { db, provider, actor: "agent", sorter: true, reason: `Sorter: ${verdict.reason}` };
-  const { thread } = await mailbox.label(ctx, threadId, [CATEGORY_LABEL[verdict.category]], []);
-  if (!archiveNoise || !NOISE.has(verdict.category)) return;
-  // An earlier message in the thread may still be waiting for an answer.
-  const needsReply = (await listLabels(db)).find((l) => l.name === CATEGORY_LABEL.needs_reply);
-  if (!thread.starred && !(needsReply && thread.labels.includes(needsReply.id))) await mailbox.archive(ctx, threadId);
+  await mailbox.label(ctx, threadId, [CATEGORY_LABEL[verdict.category]], []);
 }

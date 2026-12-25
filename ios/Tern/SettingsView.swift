@@ -48,13 +48,6 @@ struct SettingsView: View {
                             get: { sorter.enabled },
                             set: { on in Task { await model.setSorter(enabled: on) } }
                         ))
-                        Toggle(isOn: Binding(
-                            get: { sorter.archiveNoise },
-                            set: { on in Task { await model.setSorter(archiveNoise: on) } }
-                        )) {
-                            Text("Archive the noise")
-                            Text("Newsletters, notifications and promos leave the inbox. Starred mail stays.")
-                        }
                         SorterModelPicker()
                         if let lessons = sorter.lessons {
                             NavigationLink {

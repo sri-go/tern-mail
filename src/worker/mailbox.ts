@@ -231,7 +231,7 @@ export const listActions = (db: Db, opts: { limit?: number; actor?: Actor } = {}
 /**
  * What agents did, for the person to look over in Review: not the labels the sorter puts on, which
  * are only filing, nor the replies Tern drafts, which wait in Review themselves. Those stay in the
- * log, and mail the sorter archives does show.
+ * log, and mail Clean Up archives by itself does show.
  */
 export function actionsToReview(db: Db, limit?: number): Ask<ActionRecord[]> {
   return actionsBy(db, { limit, actor: "agent", and: "NOT (a.by_sorter = 1 AND a.kind IN ('label', 'draft', 'discard_draft'))" });

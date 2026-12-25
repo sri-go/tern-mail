@@ -150,8 +150,8 @@ describe("choosing who sorts", () => {
     expect(picked).toMatchObject({ provider: "openai", model: "gpt-6-luna", enabled: false });
     expect(picked.providers.map((p) => [p.id, p.ready])).toEqual([["claude", false], ["openai", true]]);
     expect(JSON.stringify(picked)).not.toContain("sk-very-secret");
-    await call("/api/sorter", { body: { archiveNoise: true } });
-    expect(await call("/api/sorter")).toMatchObject({ model: "gpt-6-luna", archiveNoise: true });
+    await call("/api/sorter", { body: { enabled: true } });
+    expect(await call("/api/sorter")).toMatchObject({ model: "gpt-6-luna", enabled: true });
     await expect(call("/api/sorter", { body: { model: "gpt-nope" } })).rejects.toThrow(/400/);
     expect(await call("/api/sorter")).toMatchObject({ model: "gpt-6-luna" });
   });
