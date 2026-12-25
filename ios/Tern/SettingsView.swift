@@ -83,7 +83,7 @@ struct SettingsView: View {
                             LabeledContent("Clean up", value: count == 0 ? "" : count == 1 ? "1 sender" : "\(count) senders")
                         }
                     } footer: {
-                        Text("Unsubscribe from mail you never open, or have it skip your inbox.")
+                        Text("Unsubscribe from mail you never open, or auto-archive it.")
                     }
                 }
 

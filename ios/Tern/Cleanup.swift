@@ -13,7 +13,7 @@ nonisolated struct CleanupSender: Codable, Identifiable, Hashable {
     /// Their emails in the last six months, and how many of those you never opened.
     var received: Int
     var unopened: Int
-    /// Tern can ask them to stop. Otherwise their mail can only skip the inbox.
+    /// Tern can ask them to stop. Otherwise their mail can only be archived as it comes.
     var canUnsubscribe: Bool
     /// Where to unsubscribe by hand.
     var page: String?
@@ -38,7 +38,7 @@ nonisolated struct CleanupSender: Codable, Identifiable, Hashable {
         case .unsubscribed:
             if stillSending { return "Still sending, so Tern archives it (\(archived.formatted()))" }
             return archived > 0 ? "Unsubscribed, \(archived.formatted()) archived" : "Unsubscribed"
-        case .archive: return archived > 0 ? "Skips your inbox, \(archived.formatted()) archived" : "Skips your inbox"
+        case .archive: return archived > 0 ? "Auto-archived, \(archived.formatted()) so far" : "Auto-archived"
         case .keep, nil: return "Kept"
         }
     }
@@ -124,7 +124,7 @@ struct CleanupView: View {
     /// Whose emails are showing.
     @State private var opened: CleanupSender?
 
-    private static let alsoArchives = "Unsubscribe and Skip Inbox also archive what the sender already has in your inbox."
+    private static let alsoArchives = "Auto-archive keeps their mail out of your inbox and tells them nothing. Unsubscribe also asks them to stop. Both archive what they have in your inbox now."
 
     var body: some View {
         Form {
@@ -235,7 +235,7 @@ struct CleanupView: View {
 
     private func warning(_ senders: [CleanupSender]) -> String {
         let not = senders.filter { !$0.canUnsubscribe }.count
-        let rest = not == 0 ? "" : not == 1 ? " One of them can't be left from an app, so its mail will skip your inbox instead." : " \(not) of them can't be left from an app, so their mail will skip your inbox instead."
+        let rest = not == 0 ? "" : not == 1 ? " One of them can't be left from an app, so its mail will be auto-archived instead." : " \(not) of them can't be left from an app, so their mail will be auto-archived instead."
         return "Tern asks each one to stop. To get their mail again, you'd have to sign up again.\(rest)"
     }
 }
@@ -292,7 +292,7 @@ private final class CleanupDesk {
             }
         }
         if skipped > 0, note == nil {
-            note = "\(skipped) didn't accept the unsubscribe, so \(skipped == 1 ? "its" : "their") mail skips your inbox instead."
+            note = "\(skipped) didn't accept the unsubscribe, so \(skipped == 1 ? "its" : "their") mail is auto-archived instead."
         }
         await model.refreshAll(quietly: true)
     }
@@ -306,7 +306,7 @@ private struct CleanupRefusal: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert("Couldn't unsubscribe", isPresented: Binding(get: { shown && desk.refused != nil }, set: { if !$0 { desk.refused = nil } }), presenting: desk.refused) { refused in
-            Button("Skip Inbox") { Task { await desk.decide(refused.sender, .archive, model: model) } }
+            Button("Auto-archive") { Task { await desk.decide(refused.sender, .archive, model: model) } }
             Button("Cancel", role: .cancel) {}
         } message: { refused in
             Text(refused.why)
@@ -334,13 +334,13 @@ private struct CleanupRow: View {
                     chevron
                 }
                 address
+                about
+                page
                 HStack(spacing: 12) {
-                    about
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 0)
                     buttons
                 }
                 .padding(.top, 4)
-                page
             }
             #else
             HStack(spacing: 12) {
@@ -419,9 +419,14 @@ private struct CleanupRow: View {
                     Button("Keep") { decide(.keep) }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Keep \(sender.title)")
-                    Button(sender.canUnsubscribe ? "Unsubscribe" : "Skip Inbox") { decide(sender.canUnsubscribe ? .unsubscribed : .archive) }
+                    Button("Auto-archive") { decide(.archive) }
                         .buttonStyle(.bordered)
-                        .accessibilityLabel(sender.canUnsubscribe ? "Unsubscribe from \(sender.title)" : "Have mail from \(sender.title) skip the inbox")
+                        .accessibilityLabel("Auto-archive mail from \(sender.title)")
+                    if sender.canUnsubscribe {
+                        Button("Unsubscribe") { decide(.unsubscribed) }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Unsubscribe from \(sender.title)")
+                    }
                 case .unsubscribed:
                     // Nothing takes back what they were told, only what Tern does with their mail.
                     Button("Stop Archiving") { decide(.keep) }
@@ -463,7 +468,7 @@ private struct CleanupMailView: View {
                 if let note = desk.note {
                     Text(note)
                 } else if sender.choice == nil {
-                    Text("Mail like this would skip your inbox. You'd still find it in All mail.")
+                    Text("Auto-archive or Unsubscribe, and mail like this skips your inbox. You'd still find it in All mail.")
                 }
             }
             if let mail {
