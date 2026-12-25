@@ -11,46 +11,49 @@ struct SignInView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 28) {
+        VStack(alignment: .leading, spacing: 24) {
             Spacer()
-            VStack(spacing: 20) {
-                TernName(height: 88)
-                Text("Your agents sort and draft. Only you send.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+            TernName(height: 104)
+            Text("Your agents sort and draft. Only you send.")
+                .foregroundStyle(.secondary)
             Spacer()
             if let error {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(Color.problem)
-                    .multilineTextAlignment(.center)
             }
             Button {
                 Task { await signIn() }
             } label: {
                 BusyLabel(title: "Sign in", busy: busy)
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.filled)
-            .controlSize(.large)
+            .buttonStyle(.square(.filled, wide: true))
             .disabled(busy)
-
-            DisclosureGroup("Server", isExpanded: $showServer) {
-                TextField("https://", text: $model.serverURL)
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(Color(.secondarySystemBackground), in: .rect)
-                    .padding(.top, 8)
+            VStack(alignment: .leading, spacing: 12) {
+                Button { withAnimation(Motion.quick) { showServer.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("Server")
+                        LineIcon(showServer ? "chevron.up" : "chevron.down", size: 18)
+                    }
+                    .frame(minHeight: 32)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                if showServer {
+                    TextField("https://", text: $model.serverURL)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.edge))
+                }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         }
-        .padding(28)
+        .frame(maxWidth: 440)
+        .padding(Look.margin)
+        .frame(maxWidth: .infinity)
+        .background(Color.paper)
     }
 
     private func signIn() async {

@@ -61,7 +61,7 @@ struct ConnectCalendarButton: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 Task { await connect() }
             } label: {
@@ -73,7 +73,6 @@ struct ConnectCalendarButton: View {
                 Text(error)
                     .font(.callout)
                     .foregroundStyle(Color.problem)
-                    .multilineTextAlignment(.center)
             }
         }
     }
@@ -165,17 +164,14 @@ struct CalendarChoices: View {
                                 get: { !apple.hidden.contains(calendar.id) },
                                 set: { on in apple.show(on, calendar: calendar.id) }
                             )) {
-                                HStack(spacing: 8) {
-                                    Circle().fill(Color(hex: calendar.color)).frame(width: 9, height: 9)
-                                    Text(calendar.title)
-                                }
+                                Text(calendar.title)
                             }
                         }
                     }
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.paper)
         // Settings can open before the calendar has.
         .task { if model.calendar.status == nil || apple.isOn { await model.refreshCalendar() } }
     }
@@ -226,51 +222,85 @@ struct DayTitle: View {
     var body: some View {
         let near = Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInTomorrow(day) ? "Tomorrow" : nil
         let date = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(near ?? day.formatted(.dateTime.weekday(.wide)))
+                .heading()
                 // Colors by name: a list's section header fades the plain styles.
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Color.ink)
             Text(day.formatted(near == nil ? date : date.weekday(.abbreviated)))
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(Color.soft)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// An event on one line of a day's list.
+/// In front of an event: filled for the calendar you write in, an outline for the others, and red when an
+/// invitation waits for your answer.
+struct EventMark: View {
+    @Environment(AppModel.self) private var model
+    let event: CalendarEvent
+    var size: CGFloat = 12
+
+    var body: some View {
+        let yours = model.calendar.own.first.map { $0.name == event.calendar } ?? !event.isApple
+        Group {
+            if event.unanswered {
+                LineIcon("needs", size: size * 1.6)
+                    .foregroundStyle(Color.needsYou)
+            } else {
+                Rectangle()
+                    .fill(yours ? Color.ink : Color.clear)
+                    .strokeBorder(Color.ink, lineWidth: size * 0.23)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// An event in a day's list, with its answer when one is wanted.
 struct EventRow: View {
     let event: CalendarEvent
     /// Fades it once it's over.
     var now = Date.now
 
+    #if os(iOS)
+    private static let time: CGFloat = 64
+    #else
+    private static let time: CGFloat = 52
+    #endif
+
     var body: some View {
-        HStack(spacing: 10) {
-            Capsule()
-                .fill(event.tint)
-                .frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(event.isBanner ? "All day" : DayRow<EmptyView>.clock(event.from))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.trailing, 6)
+                .frame(width: Self.time, alignment: .leading)
+            EventMark(event: event)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                .frame(width: 22, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(event.title)
                     .strikethrough(event.declined)
                     .lineLimit(2)
-                if !event.location.isEmpty {
-                    Text(event.location)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(detail)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 8)
-            Text(event.isBanner ? event.time : event.from.formatted(date: .omitted, time: .shortened))
-                .font(.callout)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .opacity(event.declined || event.to <= now ? 0.5 : 1)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Where, or how long it takes.
+    private var detail: String {
+        if let place = event.location.split(separator: "\n").first { return String(place) }
+        return event.isBanner ? event.time : DayRoute.length(from: event.from, to: event.to)
     }
 }
 
@@ -288,14 +318,10 @@ private struct AnswerButtons: View {
         if allowed {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text("Going?")
-                        .foregroundStyle(.secondary)
                     ForEach(InviteAnswer.allCases, id: \.self) { choice in
                         if event.myResponse == choice.rawValue, !wholeSeries {
-                            // The check still shows once the window is in the background and the tint is gone.
-                            Button { answer(choice) } label: { Label(choice.label, icon: "checkmark") }
-                                .labelStyle(.titleAndIcon)
-                                .buttonStyle(.filled)
+                            Button(choice.label) { answer(choice) }
+                                .buttonStyle(.square(.filled, small: true))
                                 .accessibilityAddTraits(.isSelected)
                         } else {
                             Button(choice.label) { answer(choice) }
@@ -342,18 +368,13 @@ struct InvitationCard: View {
         let reply = model.calendar.invitations[message.id]
         Group {
             if reply?.status != "none" {
-                HStack(alignment: .top, spacing: 12) {
-                    Capsule()
-                        .fill(reply?.event?.tint ?? Color.secondary.opacity(0.4))
-                        .frame(width: 4)
-                    VStack(alignment: .leading, spacing: 10) {
-                        content(reply)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 12) {
+                    content(reply)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
-                .background(Color.secondary.opacity(0.1), in: .rect)
+                .padding(16)
+                .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) }
             }
         }
         .task(id: Reading(message: message.id, round: model.calendar.invitationRound)) { await load() }
@@ -363,8 +384,11 @@ struct InvitationCard: View {
     private func content(_ reply: InvitationReply?) -> some View {
         if let event = reply?.event {
             VStack(alignment: .leading, spacing: 3) {
-                Text(event.title)
-                    .font(.body)
+                HStack(spacing: 10) {
+                    if event.unanswered { EventMark(event: event) }
+                    Text(event.title)
+                        .smallHeading()
+                }
                 Text(event.when)
                 if !event.location.isEmpty {
                     Text(event.location)
@@ -425,15 +449,11 @@ struct EventDetail: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(event.title)
-                    .font(.title2)
+                    .heading()
                     .textSelection(.enabled)
                 Text(event.when)
-                HStack(spacing: 6) {
-                    Circle().fill(event.tint).frame(width: 8, height: 8)
-                    Text(event.calendar)
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                Text(event.calendar)
+                    .foregroundStyle(.secondary)
             }
             if event.answerable == true {
                 AnswerButtons(event: event, allowed: model.calendar.canAnswer)
@@ -463,7 +483,7 @@ struct EventDetail: View {
                                 .lineLimit(1)
                         } icon: {
                             LineIcon(icon(guest.response))
-                                .foregroundStyle(guest.response == "accepted" ? Color.green : .secondary)
+                                .foregroundStyle(guest.response == "accepted" ? Color.ink : .soft)
                                 .accessibilityLabel(answer(guest.response))
                         }
                         .help(answer(guest.response))

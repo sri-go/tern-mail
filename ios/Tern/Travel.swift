@@ -222,22 +222,20 @@ struct TravelHint: View {
     var body: some View {
         if let next = model.comingBookings.first {
             Button(action: open) {
-                HStack(spacing: 10) {
-                    LineIcon("airplane.departure")
-                        .foregroundStyle(Color.ink)
+                HStack(spacing: 0) {
+                    LineIcon("airplane.departure", size: 22)
+                        .frame(width: 32, alignment: .leading)
                         .accessibilityHidden(true)
-                    Text("\(Text(next.headline)), \(next.when(now: .now))")
+                    Text("\(next.headline), \(next.when(now: .now))")
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
-                    LineIcon("chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    LineIcon("chevron.right", size: 16)
+                        .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
-                .font(.footnote)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
+                .padding(.horizontal, Look.margin)
+                .padding(.vertical, 14)
                 .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
@@ -261,10 +259,10 @@ struct TravelView: View {
             }
             .padding(.bottom, 24)
         }
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .scrollEdgeEffectHidden(true, for: .all)
         .overlay {
             // The empty page under it can still be pulled down.
-            if model.bookings.isEmpty { PassesPage.none.allowsHitTesting(false) }
+            if model.bookings.isEmpty { PassesPage.none.padding(.top, Header.title).allowsHitTesting(false) }
         }
         .task { await model.refreshAll(quietly: true) }
         .task { if let id = await debugBooking(model) { shown = id } }

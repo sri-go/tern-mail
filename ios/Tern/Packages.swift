@@ -197,10 +197,10 @@ struct PackagesView: View {
             }
             .padding(.bottom, 24)
         }
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .scrollEdgeEffectHidden(true, for: .all)
         .overlay {
             // The empty page under it can still be pulled down.
-            if model.packages.isEmpty { ParcelsPage.none.allowsHitTesting(false) }
+            if model.packages.isEmpty { ParcelsPage.none.padding(.top, Header.title).allowsHitTesting(false) }
         }
         .task { await model.refreshAll(quietly: true) }
         .task {
