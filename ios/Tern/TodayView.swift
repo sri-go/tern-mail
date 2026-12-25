@@ -324,6 +324,8 @@ private struct TodayAnswer<Actions: View>: View {
                 }
                 .buttonStyle(IconButtonStyle(side: 36))
                 .accessibilityLabel("More")
+                // The dots sit level with the name's letters.
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
             }
             if let message {
                 let text = PlainText.withoutHistory(message.displayBody)

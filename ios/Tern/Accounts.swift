@@ -219,9 +219,9 @@ struct OpenAccount<Content: View>: View {
 }
 
 extension MailAccount {
-    /// Two accounts often start with the same letter, so each has a color as well.
-    var color: Color { Self.colors[(id - 1) % Self.colors.count] }
-    private static let colors: [Color] = [.ink, .indigo, .orange, .pink, .teal]
+    /// Two accounts often start with the same letter, so their squares differ as well.
+    enum Square { case filled, outlined, gray }
+    var square: Square { [.filled, .outlined, .gray][(id - 1) % 3] }
 
     /// What to know before switching to it.
     var note: String? {
@@ -230,7 +230,7 @@ extension MailAccount {
     }
 }
 
-/// An account's first letter in its color.
+/// An account's first letter in its square.
 struct AccountBadge: View {
     let account: MailAccount
     var size: CGFloat = 40
@@ -238,10 +238,19 @@ struct AccountBadge: View {
     var body: some View {
         Text(account.email.prefix(1).uppercased())
             .font(.system(size: size * 0.42))
-            .foregroundStyle(account.color == .ink ? Color.paper : .white)
+            .foregroundStyle(account.square == .outlined ? Color.ink : .paper)
             .frame(width: size, height: size)
-            .background(account.color, in: .rect)
+            .background(fill)
+            .overlay { if account.square == .outlined { Rectangle().strokeBorder(Color.ink, lineWidth: Look.edge) } }
             .accessibilityHidden(true)
+    }
+
+    private var fill: Color {
+        switch account.square {
+        case .filled: .ink
+        case .outlined: .paper
+        case .gray: .soft
+        }
     }
 }
 

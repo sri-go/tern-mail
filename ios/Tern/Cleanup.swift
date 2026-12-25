@@ -383,6 +383,7 @@ private struct CleanupRow: View {
         if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
             Link("Unsubscribe on their page", destination: page)
                 .font(.footnote)
+                .padding(.top, 10)
         }
     }
 
