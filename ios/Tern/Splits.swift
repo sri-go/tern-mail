@@ -22,6 +22,46 @@ struct SplitDraft: Identifiable, Hashable {
     var labels: [String]
 }
 
+/// A split picked up to be put somewhere else among the others: a tab along the Mac's row, or a row
+/// down the phone's side menu. The rest make way as it passes their middles.
+nonisolated struct SplitLift: Equatable {
+    let id: String
+    let from: Int
+    /// How long each split is in the direction they're laid out, in their order when it was picked up.
+    let sizes: [CGFloat]
+    let gap: CGFloat
+    /// How far it has been dragged.
+    private(set) var moved: CGFloat = 0
+
+    init(id: String, from: Int, sizes: [CGFloat], gap: CGFloat) {
+        self.id = id
+        self.from = from
+        self.sizes = sizes
+        self.gap = gap
+    }
+
+    /// Follows the pointer or finger, as far as the first and last places.
+    mutating func move(_ distance: CGFloat) {
+        moved = min(max(distance, -length(0 ..< from)), length(from + 1 ..< sizes.count))
+    }
+
+    /// The place it would drop into.
+    var to: Int {
+        if moved > 0 { return (from + 1 ..< sizes.count).last { moved > length(from + 1 ..< $0) + gap + sizes[$0] / 2 } ?? from }
+        return (0 ..< from).first { -moved > length($0 + 1 ..< from) + gap + sizes[$0] / 2 } ?? from
+    }
+
+    /// How far a split is from its own place meanwhile.
+    func offset(_ i: Int) -> CGFloat {
+        if i == from { return moved }
+        if i > from, i <= to { return -(sizes[from] + gap) }
+        if i < from, i >= to { return sizes[from] + gap }
+        return 0
+    }
+
+    private func length(_ range: Range<Int>) -> CGFloat { range.reduce(0) { $0 + sizes[$1] + gap } }
+}
+
 extension MailLabel {
     /// Gmail's own labels a split can use, by the names Gmail shows.
     private static let gmailNames: [String: String] = [
@@ -157,27 +197,36 @@ private extension MailPlace {
 
 #if os(macOS)
 /// The Mac's row of tabs above the inbox list (the phone has them on its bottom bar, `SectionBar`): plain words, the chosen one with a line under it.
-/// Shows nothing when there's only one list to see.
+/// Hold a split and drag it to move it among the others. Shows nothing when there's only one list to see.
 struct SplitTabBar: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
     @Namespace private var underline
     @State private var slide = TabSlide()
+    /// The split being moved.
+    @State private var lift: SplitLift?
+    private static let gap: CGFloat = 18
+    private static let margin: CGFloat = 16
 
     var body: some View {
         let tabs = tabs
         if model.splitsOn, model.visibleSplits.count > 1 {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 18) {
+                    HStack(spacing: Self.gap) {
                         ForEach(tabs) { tab in
                             tabButton(tab, on: tab.id == chosen)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slide.widths[tab.id] = $0 }
+                                .modifier(Lifted(lift: lift, id: tab.id, place: movable.firstIndex(of: tab.id)))
+                                .contextMenu { moves(tab) }
                                 .id(tab.id)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Self.margin)
                 }
-                .modifier(DragToSlide(slide: slide))
+                .modifier(DragTabs(slide: slide, lift: $lift, pick: pick, drop: { model.moveSplit($0.id, to: $0.to) }))
+                // One that comes or goes meanwhile leaves the places wrong, so it's put back.
+                .onChange(of: tabs.map(\.id)) { lift = nil }
                 .onChange(of: chosen) {
                     withAnimation(Motion.quick) { proxy.scrollTo(chosen, anchor: .center) }
                 }
@@ -197,6 +246,36 @@ struct SplitTabBar: View {
         [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
     }
 
+    /// The splits that can move, in order: all but Inbox, which stays first.
+    private var movable: [String] { model.visibleSplits.filter { !$0.isOther }.map(\.id) }
+
+    /// The split at this distance along the row, picked up.
+    private func pick(at x: CGFloat) -> SplitLift? {
+        var end = Self.margin
+        for tab in tabs {
+            let start = end
+            end += slide.widths[tab.id] ?? 0
+            if x >= start - Self.gap / 2, x < end + Self.gap / 2 {
+                let movable = movable
+                guard movable.count > 1, let from = movable.firstIndex(of: tab.id) else { return nil }
+                return SplitLift(id: tab.id, from: from, sizes: movable.map { slide.widths[$0] ?? 0 }, gap: Self.gap)
+            }
+            end += Self.gap
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private func moves(_ tab: SplitTab) -> some View {
+        let movable = movable
+        if movable.count > 1, let at = movable.firstIndex(of: tab.id) {
+            Button("Move Left") { model.moveSplit(tab.id, to: at - 1) }
+                .disabled(at == 0)
+            Button("Move Right") { model.moveSplit(tab.id, to: at + 1) }
+                .disabled(at == movable.count - 1)
+        }
+    }
+
     private func open(_ tab: SplitTab) {
         guard tab.id != AppModel.todayPlace else { return ui.choose(tab.id, model: model) }
         if ui.sidebar == AppModel.todayPlace { ui.choose("inbox", model: model) }
@@ -204,7 +283,8 @@ struct SplitTabBar: View {
     }
 
     private func tabButton(_ tab: SplitTab, on: Bool) -> some View {
-        Button {
+        let held = lift?.id == tab.id
+        return Button {
             // Letting go after dragging the row isn't a click on the tab under the pointer.
             guard !slide.dragging else { return }
             open(tab)
@@ -217,7 +297,7 @@ struct SplitTabBar: View {
                     .overlay {
                         // Two copies that crossfade: a weight change can't animate smoothly.
                         Text(tab.name).fontWeight(.semibold).opacity(on ? 1 : 0)
-                        Text(tab.name).foregroundStyle(.secondary).opacity(on ? 0 : 1)
+                        Text(tab.name).foregroundStyle(held ? .primary : .secondary).opacity(on ? 0 : 1)
                     }
                 if tab.count > 0 {
                     Text(tab.count.formatted())
@@ -237,28 +317,72 @@ struct SplitTabBar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle(dims: !held))
         .accessibilityLabel(tab.count > 0 ? "\(tab.name), \(tab.count)" : tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// Where the row of tabs is. Held by reference, so sliding it doesn't redraw the tabs.
+/// A tab as it's moved, or as it makes way for the one that is.
+private struct Lifted: ViewModifier {
+    let lift: SplitLift?
+    let id: String
+    /// Its place among the splits that can move.
+    let place: Int?
+
+    func body(content: Content) -> some View {
+        let up = lift?.id == id
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(.background)
+                    .shadow(color: .black.opacity(0.22), radius: 4, y: 1)
+                    .padding(.horizontal, -8)
+                    .padding(.vertical, 3)
+                    .opacity(up ? 1 : 0)
+            }
+            .animation(Motion.quick, value: up)
+            .offset(x: place.flatMap { lift?.offset($0) } ?? 0)
+            // The one that's held stays under the pointer.
+            .animation(up ? nil : Motion.move, value: lift?.to)
+            .zIndex(up ? 1 : 0)
+    }
+}
+
+/// Where the row of tabs is, and what the mouse is doing to it. Held by reference, so sliding it doesn't redraw the tabs.
 final class TabSlide {
     var offset: CGFloat = 0
     /// How far it can slide: nothing when all the tabs fit.
     var limit: CGFloat = 0
-    /// Where a drag began.
+    /// How much of it shows.
+    var width: CGFloat = 0
+    /// How wide each tab is, by id.
+    var widths: [String: CGFloat] = [:]
+    /// Where the row was when a drag began to slide it.
     var start: CGFloat?
+    /// The mouse has moved too far for a click.
     var dragging = false
+    /// Where the pointer is over the row, while the button is down.
+    var pointer: CGFloat?
+    /// Where along the row the split was picked up.
+    var grabbed: CGFloat = 0
+    /// Picks up the split under the pointer once it has been held, then keeps the row moving at an edge.
+    var hold: Task<Void, Never>?
 }
 
 /// Slides a row sideways with the mouse, as a swipe does on a trackpad and on the phone: it
 /// follows the pointer, glides on from a flick, and fades out at an edge with more past it.
-private struct DragToSlide: ViewModifier {
+/// Held for a moment first, a split comes along instead, to be put somewhere else. When all the tabs
+/// fit there's nothing to slide, so then it comes along at once.
+private struct DragTabs: ViewModifier {
     let slide: TabSlide
+    @Binding var lift: SplitLift?
+    /// The split at this distance along the row, if it can move.
+    let pick: (CGFloat) -> SplitLift?
+    let drop: (SplitLift) -> Void
     @State private var position = ScrollPosition(edge: .leading)
     @State private var more = More()
+    @GestureState private var pressed = false
 
     private struct More: Equatable {
         var before = false
@@ -269,10 +393,11 @@ private struct DragToSlide: ViewModifier {
         content
             .scrollPosition($position)
             .onScrollGeometryChange(for: [CGFloat].self) { area in
-                [area.contentOffset.x, max(0, area.contentSize.width - area.containerSize.width)]
+                [area.contentOffset.x, max(0, area.contentSize.width - area.containerSize.width), area.containerSize.width]
             } action: { _, now in
                 slide.offset = now[0]
                 slide.limit = now[1]
+                slide.width = now[2]
                 let edges = More(before: now[0] > 1, after: now[0] < now[1] - 1)
                 if more != edges { more = edges }
             }
@@ -286,26 +411,87 @@ private struct DragToSlide: ViewModifier {
                 }
             }
             .simultaneousGesture(
-                // Global, since the row itself moves under the pointer.
-                DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                // In the space of the row's window, since the row itself moves under the pointer.
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("tabs"))
+                    .updating($pressed) { _, on, _ in on = true }
                     .onChanged { drag in
-                        guard slide.limit > 0 else { return }
-                        let start = slide.start ?? slide.offset
-                        slide.start = start
-                        slide.dragging = true
-                        position.scrollTo(x: held(start - drag.translation.width))
+                        if slide.pointer == nil { hold(at: drag.startLocation.x) }
+                        slide.pointer = drag.location.x
+                        if lift != nil { return follow() }
+                        if slide.start == nil {
+                            // Once dragging, it's a split that was put back because the tabs changed.
+                            guard abs(drag.translation.width) > 6, !slide.dragging else { return }
+                            slide.hold?.cancel()
+                            guard slide.limit > 0 else { return pickUp(at: drag.startLocation.x) }
+                            slide.start = slide.offset
+                            slide.dragging = true
+                        }
+                        position.scrollTo(x: held((slide.start ?? 0) - drag.translation.width))
                     }
                     .onEnded { drag in
-                        guard let start = slide.start else { return }
-                        slide.start = nil
-                        withAnimation(Motion.move) { position.scrollTo(x: held(start - drag.predictedEndTranslation.width)) }
-                        // After the click that ends the drag has been and gone.
-                        Task { slide.dragging = false }
+                        if let start = slide.start {
+                            withAnimation(Motion.move) { position.scrollTo(x: held(start - drag.predictedEndTranslation.width)) }
+                        }
+                        letGo()
                     }
             )
+            .coordinateSpace(.named("tabs"))
+            // Also when the system took the mouse away, which ends no drag.
+            .onChange(of: pressed) { if !pressed { letGo() } }
     }
 
     private func held(_ x: CGFloat) -> CGFloat { min(max(x, 0), slide.limit) }
+
+    private func hold(at x: CGFloat) {
+        slide.hold?.cancel()
+        slide.hold = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { pickUp(at: x) }
+        }
+    }
+
+    private func pickUp(at x: CGFloat) {
+        guard lift == nil, let picked = pick(x + slide.offset) else { return }
+        slide.grabbed = x + slide.offset
+        lift = picked
+        follow()
+        slide.hold = Task {
+            while !Task.isCancelled, lift != nil {
+                // Near an edge the row moves on by itself, faster the nearer.
+                if let x = slide.pointer, slide.limit > 0 {
+                    let edge: CGFloat = 32
+                    let push = x < edge ? x - edge : max(0, x - (slide.width - edge))
+                    let next = held(slide.offset + min(max(push / 4, -9), 9))
+                    if next != slide.offset { position.scrollTo(x: next) }
+                    follow()
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    /// Keeps the split under the pointer, wherever the row has gone.
+    private func follow() {
+        guard var now = lift, let x = slide.pointer else { return }
+        now.move(x + slide.offset - slide.grabbed)
+        // Held and let go without moving, it was only a slow click.
+        if abs(now.moved) > 3 { slide.dragging = true }
+        if now != lift { lift = now }
+    }
+
+    private func letGo() {
+        slide.hold?.cancel()
+        slide.pointer = nil
+        slide.start = nil
+        if let lift {
+            withAnimation(Motion.move) {
+                self.lift = nil
+                drop(lift)
+            }
+        }
+        // After the click that ends the drag has been and gone.
+        if slide.dragging { Task { slide.dragging = false } }
+    }
 }
 #endif
 
@@ -321,6 +507,12 @@ struct SplitsEditor: View {
     @State private var problem: String?
     @State private var saving = false
     @State private var loaded = false
+
+    #if os(iOS)
+    private static let moving = "To move one, tap Edit, or hold it in the side menu and drag."
+    #else
+    private static let moving = "To move one, right-click it here, or hold its tab above the inbox and drag."
+    #endif
 
     var body: some View {
         Form {
@@ -339,6 +531,17 @@ struct SplitsEditor: View {
                                 .lineLimit(1)
                         }
                     }
+                    #if os(macOS)
+                    // Dragging a row does nothing in a form on the Mac.
+                    .contextMenu {
+                        if let at = drafts.firstIndex(of: draft), drafts.count > 1 {
+                            Button("Move Up") { withAnimation(Motion.move) { drafts.swapAt(at, at - 1) } }
+                                .disabled(at == 0)
+                            Button("Move Down") { withAnimation(Motion.move) { drafts.swapAt(at, at + 1) } }
+                                .disabled(at == drafts.count - 1)
+                        }
+                    }
+                    #endif
                 }
                 .onMove { drafts.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { drafts.remove(atOffsets: $0) }
@@ -346,7 +549,7 @@ struct SplitsEditor: View {
                     drafts.append(SplitDraft(name: "", labels: []))
                 }
             } footer: {
-                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. A split with no mail stays hidden until some arrives. With no splits, the inbox is one list.")
+                Text("Each split is a tab in your inbox, holding mail with any of its labels. A thread shows in the first split it matches, top to bottom, and the Inbox tab holds the rest. \(Self.moving) A split with no mail stays hidden until some arrives. With no splits, the inbox is one list.")
             }
             if let problem {
                 Section {

@@ -247,6 +247,11 @@ struct API {
         return try await call("/api/splits", method: "PUT", json: ["splits": body])
     }
 
+    /// Puts the splits in this order, by id.
+    func orderSplits(_ ids: [String]) async throws -> [SplitTab] {
+        try await call("/api/splits/order", method: "PUT", json: ["ids": ids])
+    }
+
     /// `localOnly` searches the server's copy without asking Gmail, for results while typing.
     func threads(mailbox: String, query: String? = nil, localOnly: Bool = false) async throws -> [ThreadSummary] {
         var items = [URLQueryItem(name: "mailbox", value: mailbox), URLQueryItem(name: "limit", value: "100")]

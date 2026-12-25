@@ -49,7 +49,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .sortWith: "ai model claude anthropic openai gpt sorter sorting"
         case .lessons: "teach train learn sorter sorting category wrong forget"
         case .cleanup: "unsubscribe never open senders newsletters notifications promos noise auto-archive automatic skip inbox"
-        case .splits: "tabs split inbox labels"
+        case .splits: "tabs split inbox labels order reorder move"
         case .signature: "name footer sign off formatting"
         case .draftAhead: "ai write written answer automatic voice style learn"
         case .writeWith: "ai model claude anthropic openai gpt replies drafts voice"
@@ -464,7 +464,7 @@ private struct InboxPage: View {
         }
         SettingsCard {
             VStack(alignment: .leading, spacing: 0) {
-                SettingsRow(.splits, "Tabs across the top of your inbox, by label. A thread shows in the first one it matches, and the Inbox tab holds the rest.") {
+                SettingsRow(.splits, "Tabs across the top of your inbox, by label. A thread shows in the first one it matches, and the Inbox tab holds the rest. Hold a tab and drag it to move it.") {
                     Button("Edit…") { editingSplits = true }
                         .accessibilityLabel("Edit splits")
                 }

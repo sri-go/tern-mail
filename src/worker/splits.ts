@@ -63,6 +63,17 @@ export async function saveSplits(db: Db, input: unknown): Promise<Split[]> {
   return splits;
 }
 
+/**
+ * Puts the splits in this order, by id, and changes nothing else about them. Any it leaves out, such as one
+ * another device has just added, go last.
+ */
+export async function orderSplits(db: Db, ids: unknown): Promise<void> {
+  if (!Array.isArray(ids)) throw new SplitError("Send the order as a list of ids.");
+  const place = (s: Split) => (ids.includes(s.id) ? ids.indexOf(s.id) : ids.length);
+  const splits = (await getSplits(db)).sort((a, b) => place(a) - place(b));
+  await setSetting(db, SPLITS_KEY, JSON.stringify(splits));
+}
+
 /** SQL that matches a thread carrying any of these labels, with its binds. */
 function anyLabel(labels: string[]): { sql: string; binds: string[] } {
   return {

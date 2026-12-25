@@ -59,12 +59,14 @@ enum Motion {
 /// and springs back on release. Wide rows only dim, since shrinking them shifts their text.
 struct PressStyle: ButtonStyle {
     var shrinks = true
+    /// Off for one that has been picked up, which the pointer or finger still presses.
+    var dims = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(shrinks && !reduceMotion && configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .opacity(dims && configuration.isPressed ? 0.7 : 1)
             .animation(Motion.easeOut(configuration.isPressed ? 0.1 : 0.16), value: configuration.isPressed)
     }
 }
