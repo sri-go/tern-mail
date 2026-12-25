@@ -181,8 +181,8 @@ private struct PaperPage<Trailing: View>: ViewModifier {
         #else
         content
             .environment(\.paperTitle, title)
-            .navigationTitle(title)
-            .toolbar(removing: .title)
+            // The page has its title in big, so the bar above it only holds the way back.
+            .navigationTitle("")
             .toolbar { ToolbarItemGroup(placement: .primaryAction) { trailing } }
             .background(Color.paper)
         #endif

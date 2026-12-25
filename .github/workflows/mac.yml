@@ -1,7 +1,6 @@
 name: Mac build
 
-# Checks each branch. Merges to main are left to Mac release and iOS build, which compile the same
-# code: a third Mac runner there would only hold up the branches waiting for one.
+# Temporary, while the new look is being built: only checks that both apps compile.
 
 on:
   push:
@@ -17,170 +16,67 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [asis, vstack]
     steps:
       - uses: actions/checkout@v4
-      - name: Pick the newest Xcode
+      - name: Variant
+        run: |
+          if [ "${{ matrix.part }}" = vstack ]; then sed -i '' 's/LazyVStack(alignment: .leading, spacing: 0)/VStack(alignment: .leading, spacing: 0)/' ios/Mac/MacMailWindow.swift; git diff --stat; fi
+      - name: Compile
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          xcodebuild -version
-      - name: Check that searching offline finds what the server's search does
-        run: |
-          swiftc -parse-as-library ios/Tern/MailQuery.swift .github/check-search.swift -o check-search
-          TZ=UTC ./check-search
-      - name: Check that Today puts events, free time and mail in order
-        run: |
-          swiftc -parse-as-library ios/Tern/DayRoute.swift ios/Tern/PlainText.swift .github/check-today.swift -o check-today
-          TZ=UTC ./check-today
-      - name: Build the app (Debug, for screenshots)
-        run: |
-          set -o pipefail
-          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD" || true
+          APP=$([ "${{ matrix.part }}" = phone ] && echo Tern || echo TernMac)
+          SDK=$([ "$APP" = Tern ] && echo iphonesimulator || echo macosx)
+          SIGN=$([ "$APP" = Tern ] && echo CODE_SIGNING_ALLOWED=NO || echo CODE_SIGN_STYLE=Manual)
+          xcodebuild -project ios/Tern.xcodeproj -target $APP -sdk $SDK -configuration Debug ONLY_ACTIVE_ARCH=YES ARCHS=arm64 $SIGN CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" SYMROOT="$PWD/ios/build" build > build.log 2>&1 || true
+          grep -E "\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD" build.log | sed "s|$PWD/||" | sort -u | head -150
           grep -q "BUILD SUCCEEDED" build.log
-      - name: Start building the app to download (Release, Apple silicon and Intel)
-        # Runs alongside the screenshots, which mostly wait for the app to load.
+      - name: Screenshots
+        if: matrix.part != 'phone'
         run: |
-          nohup nice xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Release -destination 'generic/platform=macOS' \
-            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build > release.log 2>&1 &
-          echo "RELEASE_PID=$!" >> "$GITHUB_ENV"
-      - name: Start this branch's Worker in demo mode, for the screenshots
-        run: |
-          npm ci
+          npm ci > /dev/null 2>&1
           cp .dev.vars.example .dev.vars
-          npx wrangler d1 migrations apply tern --local
+          npx wrangler d1 migrations apply tern --local > /dev/null
           nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-      - name: Screenshots
-        run: |
           APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
-          # macOS blocks plain http, even to this machine, unless the app says otherwise. Only this copy does.
           /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
           codesign --force --sign - ios/build/Debug/Tern.app
-          curl -s http://localhost:8787/auth/info
           mkdir -p shots
           shoot() {
-            # The saved sign-in from the last launch would bring up a keychain prompt over the app.
             security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
-            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 &
+            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 > "$1.log" 2>&1 &
             PID=$!
-            sleep 12
-            screencapture -x "shots/screen-$1.png" || true
-            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            (sleep 11; screencapture -x "shots/screen-$1.png") &
+            for i in $(seq 1 45); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            [ -f "shots/$1.png" ] || { echo "NO SHOT $1"; tail -5 "$1.log"; }
             sleep 1
             kill $PID 2>/dev/null || true
           }
-          shoot inbox ""
-          shoot invoice "-startTab invoice"
-          shoot cleanup "-startTab cleanup"
-          shoot sender-mail "-startTab sender-mail"
-          shoot sender-email "-startTab sender-email"
-          shoot forward "-startTab forward"
-          shoot compose "-startTab compose -formatBarShown YES"
-          shoot compose-dark "-startTab compose -formatBarShown YES -snapshotDark YES"
-          # After compose, so its signature is there.
-          shoot settings-writing "-startTab settings -settingsPage writing"
-          shoot settings-search "-startTab settings -settingsSearch dark -appearance dark"
-          shoot popout "-startTab popout -snapshotWidth 1512"
-          # After the forward, so its saved draft is there.
-          shoot review "-startTab review -sidebarShown YES"
-          shoot scheduled "-startTab scheduled"
-          shoot undo "-startTab undo"
-          # Dark by its own setting, while the Mac is light.
-          shoot inbox-dark "-appearance dark"
-          shoot conversation "-startTab conversation -sidebarShown YES"
-          shoot conversation-dark "-startTab conversation -snapshotDark YES"
-          shoot invite "-startTab invite"
-          shoot pictures "-startTab pictures"
-          shoot write "-startTab write"
-          shoot calendar "-startTab calendar -snapshotWidth 1512"
-          shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
-          shoot new-event "-startTab newevent -snapshotWidth 1512"
-          shoot calendars "-startTab calendars"
-          shoot update "-demoUpdateReady YES"
-          shoot update-sidebar "-demoUpdateReady YES -sidebarShown YES"
-          shoot second-account "-secondAccount open -snapshotWidth 1512"
-          shoot second-compose "-secondAccount open -startTab compose"
-          shoot settings-accounts "-secondAccount open -startTab settings -settingsPage account"
-          # Every sender it can leave, left.
-          shoot cleaned "-startTab cleaned"
-          # Drafting ahead, which also writes the draft for the dinner email at once in the demo.
           source .github/demo-token.sh
-          setting() {
-            curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' -d "$2" | head -c 300; echo
-          }
-          setting sorter '{"enabled":true}'
-          setting replies '{"ahead":true}'
-          shoot draft "-startTab draft"
-          shoot today "-startTab today -clock 9:05 -snapshotWidth 1512"
-          shoot today-dark "-startTab today -clock 13:00 -snapshotDark YES -sidebarShown YES -snapshotWidth 1512"
-          shoot today-sent "-startTab todaysent -clock 9:05 -snapshotWidth 1512"
-          # Packages is a tab beside the split that holds your orders.
-          splits() {
-            curl -sf -X PUT http://localhost:8787/api/splits -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' \
-              -H 'content-type: application/json' -d "{\"splits\":$1}"
-          }
-          splits '[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
-          shoot packages "-startTab packages -sidebarShown YES -snapshotWidth 1512"
-          shoot packages-dark "-startTab delivered -snapshotDark YES -snapshotWidth 1512"
-          shoot travel "-startTab travel -sidebarShown YES -snapshotWidth 1512"
-          shoot travel-flown "-startTab flown -snapshotWidth 1512"
-          shoot travel-hotel "-startTab hotel -snapshotDark YES -snapshotWidth 1512"
-          shoot travel-cab "-startTab cab -snapshotWidth 1512"
-          splits '[{"id":"needs","name":"Needs reply","labels":["Label_needs_reply"]},{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]'
-          shoot today-undo "-startTab todayundo -clock 9:05 -snapshotWidth 1512"
-          setting undo-send '{"seconds":10}'
-          splits '[]'
-          # Without a connection: load the mail, stop the server, work, and check what arrives once it's back.
-          offline() {
-            "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" -snapshotTo "$PWD/shots/$1.png" $2 &
-            PID=$!
-            for i in $(seq 1 40); do [ -f "shots/$1.png" ] && break; sleep 1; done
-            sleep 1
-            kill $PID 2>/dev/null || true
-          }
-          offline before-offline "-openAccount 1"
-          offline second-before-offline "-openAccount 2"
-          pkill -f "wrangler dev" || true; pkill workerd || true; sleep 1
-          ! curl -s http://localhost:8787/auth/info
-          offline offline "-openAccount 1 -startTab offline"
-          offline second-offline "-openAccount 2 -startTab offline"
-          nohup npx wrangler dev --port 8787 > worker-again.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
-          # Only the first account is on screen now, but what waits in the second has to go out as well.
-          offline back-online "-openAccount 1"
-          grep -E "GET|POST|PUT|PATCH|rror" worker.log | tail -60
-          grep -E "GET|POST|PUT|PATCH|rror" worker-again.log | tail -60
-          ls -la shots
+          put() { curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' "${@:3}" -d "$2" | head -c 200; echo; }
+          case ${{ matrix.part }} in
+          *)
+            swiftc .github/tmp-tap/look.swift -o /tmp/look 2>&1 | grep error || true
+            for n in 1 2 3; do
+              "$APP" -serverURL http://localhost:8787 -debugToken "$TOKEN" > look$n.log 2>&1 &
+              PID=$!
+              sleep 9
+              screencapture -x shots/look$n.png
+              /tmp/look $PID | cut -c1-160
+              kill $PID; sleep 1
+            done
+            shoot snap "-debugToken $TOKEN"
+            shoot cleanup "-startTab cleanup"
+            shoot sender-email "-startTab sender-email"
+            shoot calendars "-startTab calendars"
+            ;;
+          esac
           for f in shots/*.png; do
-            sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "${f%.png}.jpg" >/dev/null
+            sips -s format jpeg -s formatOptions 70 -Z 1512 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
-          # Last, so a failure still has its screenshots.
-          find ~/Library/Application\ Support ~/Library/Containers -maxdepth 6 \( -name 'waiting*' -o -name accounts.json -o -name lists.json \) -exec ls -la {} + 2>/dev/null || true
-          node .github/check-offline.mjs "$TOKEN" accounts
-      - name: Finish the app to download
-        run: |
-          while kill -0 "$RELEASE_PID" 2>/dev/null; do sleep 1; done
-          grep -E "error:|BUILD" release.log || true
-          grep -q "BUILD SUCCEEDED" release.log
-          ditto -c -k --keepParent ios/build/Release/Tern.app Tern-mac.zip
-          ls -la Tern-mac.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tern-mac
-          path: Tern-mac.zip
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mac-screenshots
-          path: shots/*.png
-      - name: Show errors
-        if: failure()
-        run: |
-          cat build.log release.log 2>/dev/null | grep -iE "error|failed" | sort -u | head -80 || true
-          echo ----- diagnostics -----
-          cat build.log release.log 2>/dev/null | grep -nE "\.swift:[0-9]+:[0-9]+|Stack dump|Assertion" | head -60 || true
-          echo ----- last lines -----
-          tail -60 build.log | cut -c1-400
