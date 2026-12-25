@@ -414,14 +414,21 @@ export interface DraftInput {
   replyAll?: boolean;
   /** The id of an email in the thread to pass on below the body. */
   forwardOf?: string | null;
+  /** The id of the email in the thread that a reply answers, when it isn't the newest. */
+  answering?: string | null;
 }
 
-/** Works out who a reply goes to: the last person who wrote, plus everyone else for reply-all. */
-export async function replyRecipients(db: Db, threadId: string, replyAll: boolean) {
+/**
+ * Works out who a reply goes to: the last person who wrote, plus everyone else for reply-all.
+ * `answering` names an earlier email to answer instead. One that has since gone counts as not named.
+ */
+export async function replyRecipients(db: Db, threadId: string, replyAll: boolean, answering?: string | null) {
   const [account, messages] = await ask(db, accountRow(db), messageHeads(db, threadId));
   const me = (account?.email ?? "").toLowerCase();
   if (!messages.length) throw new MailboxError(`No messages in thread ${threadId}`, 404);
-  const last = [...messages].reverse().find((m) => m.fromEmail.toLowerCase() !== me) ?? messages[messages.length - 1]!;
+  const last =
+    (answering && messages.find((m) => m.id === answering)) ||
+    ([...messages].reverse().find((m) => m.fromEmail.toLowerCase() !== me) ?? messages[messages.length - 1]!);
   const fromMe = last.fromEmail.toLowerCase() === me;
   const primary = fromMe ? parseAddressList(last.to) : parseAddressList(last.replyTo || formatAddress({ name: last.fromName, email: last.fromEmail }));
   const seen = new Set<string>([me, ...primary.map((a) => a.email)]);
@@ -452,7 +459,7 @@ export async function createDraft(ctx: Ctx, input: DraftInput): Promise<Draft> {
   let inReplyTo: string | null = null;
   if (input.threadId) {
     const [r] = await Promise.all([
-      replyRecipients(ctx.db, input.threadId, Boolean(input.replyAll)),
+      replyRecipients(ctx.db, input.threadId, Boolean(input.replyAll), input.answering),
       requireThread(ctx.db, input.threadId),
       input.forwardOf ? requireMessage(ctx.db, input.threadId, input.forwardOf, "id") : null,
     ]);

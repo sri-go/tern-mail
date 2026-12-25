@@ -45,7 +45,11 @@ struct ThreadDetailView: View {
                         .padding(.horizontal, 12)
                     }
                     ForEach(detail.messages) { message in
-                        MessageCard(message: message) { Task { await forward(message.id) } }
+                        MessageCard(message: message) {
+                            startReply(all: false, to: message.id)
+                        } forward: {
+                            Task { await forward(message.id) }
+                        }
                     }
                 } else if let error {
                     ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -156,20 +160,21 @@ struct ThreadDetailView: View {
         }
     }
 
-    /// Opens the reply at once, and fills in the recipients when the server answers.
+    /// Opens the reply at once, and fills in the recipients when the server answers. It goes to the newest email
+    /// unless you picked one.
     @discardableResult
-    private func startReply(all: Bool) -> DraftWriter {
+    private func startReply(all: Bool, to messageId: String? = nil) -> DraftWriter {
         // Carry on with a reply you'd started here.
         if let saved = model.savedReply(in: thread.id) {
             let writer = DraftWriter(saved, model: model)
             compose = writer
             return writer
         }
-        let writer = DraftWriter(ComposeContext(threadId: thread.id), model: model)
+        let writer = DraftWriter(ComposeContext(threadId: thread.id, answering: messageId), model: model)
         compose = writer
         Task {
             do {
-                let reply = try await model.replyContext(for: thread.id, all: all)
+                let reply = try await model.replyContext(for: thread.id, all: all, answering: messageId)
                 // Anything typed meanwhile stays.
                 let now = writer.fields
                 writer.address(to: now.to.isEmpty ? reply.to : now.to, cc: now.cc.isEmpty ? reply.cc : now.cc,
@@ -202,6 +207,7 @@ struct ThreadDetailView: View {
 
 struct MessageCard: View {
     let message: Message
+    let reply: () -> Void
     let forward: () -> Void
 
     var body: some View {
@@ -224,6 +230,7 @@ struct MessageCard: View {
             }
             .contentShape(.rect)
             .contextMenu {
+                Button("Reply to this email", systemImage: "arrowshape.turn.up.left", action: reply)
                 Button("Forward this email", systemImage: "arrowshape.turn.up.right", action: forward)
             }
             if let recipients = message.recipients {
@@ -244,5 +251,6 @@ struct MessageCard: View {
         .padding(16)
         .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
         .padding(.horizontal, 12)
+        .swipeToAnswer(reply: reply, forward: forward)
     }
 }
