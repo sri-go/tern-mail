@@ -228,7 +228,8 @@ export interface RepliesStatus {
 /** The built-in sorter: whether it runs, which AI model it asks, and the ones to choose from. */
 export interface SorterStatus {
   enabled: boolean;
-  archiveNoise: boolean;
+  /** Always off, as the switch is gone. Apps from before then can't read the status without it. */
+  archiveNoise: false;
   /** "demo" sorts the made-up inbox with simple rules; "missing" means the chosen model has no API key, so only Gmail's tabs are used. */
   ai: "connected" | "missing" | "demo";
   /** The same as `ai`, for apps from before the choice of model. */

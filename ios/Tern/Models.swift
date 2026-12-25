@@ -305,10 +305,9 @@ nonisolated struct AccountStatus: Codable, Equatable {
     var mcpTokenSet: Bool
 }
 
-/// The built-in sorter's switches, the AI model it asks, and the ones to choose from.
+/// The built-in sorter: whether it runs, the AI model it asks, and the ones to choose from.
 nonisolated struct SorterStatus: Codable {
     var enabled: Bool
-    var archiveNoise: Bool
     /// Whether it can reach the chosen model: "connected", "missing" (no API key) or "demo".
     var claude: String
     var lastRunAt: Double?

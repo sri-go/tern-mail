@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/worker/db";
-import { getMessages, getThreadRow, listLabels, upsertThread } from "../src/worker/db";
+import { getMessages, getThreadRow, listLabels, setSetting, upsertThread } from "../src/worker/db";
 import { seedDemo } from "../src/worker/demo";
 import * as mailbox from "../src/worker/mailbox";
 import { handleRpc } from "../src/worker/mcp";
 import type { ParsedMessage } from "../src/worker/mime";
 import { DemoProvider } from "../src/worker/provider";
 import type { Classifier, SortInput, Verdict } from "../src/worker/sorter";
-import { DemoClassifier, fromGmailTab, parseVerdict, runSorter, updateSorterSettings } from "../src/worker/sorter";
+import { DemoClassifier, fromGmailTab, parseVerdict, runSorter, SORTER_KEY, updateSorterSettings } from "../src/worker/sorter";
 import { signedInApp } from "./api";
 import { makeDb } from "./sqlite-db";
 
@@ -72,25 +72,15 @@ describe("the sorter", () => {
     expect(claude.seen).toHaveLength(calls);
   });
 
-  it("archives the noise only when asked, never what needs a reply or is starred", async () => {
-    await updateSorterSettings(demoEnv, db, { enabled: true, archiveNoise: true });
-    await mailbox.star({ db, provider, actor: "human" }, "demo-security", true);
-    const claude = new FakeClaude((input) =>
-      input.subject.includes("Radiator")
-        ? { category: "needs_reply", reason: "Dan asked about Monday" }
-        : { category: "notifications", reason: "An automated notice" },
-    );
-    await runSorter(db, provider, claude, { limit: 50 });
-    expect((await getThreadRow(db, "demo-promo"))!.inInbox).toBe(false);
-    expect((await getThreadRow(db, "demo-ci"))!.inInbox).toBe(false);
-    expect((await getThreadRow(db, "demo-landlord"))!.inInbox).toBe(true); // needs a reply
-    expect(await labelName("demo-landlord")).toContain("Needs reply");
-    expect((await getThreadRow(db, "demo-security"))!.inInbox).toBe(true); // starred, so it stays
-    expect(await labelName("demo-security")).toContain("Notifications");
-
-    const archived = (await mailbox.listActions(db, { actor: "agent" })).find((a) => a.kind === "archive" && a.threadId === "demo-ci")!;
-    await mailbox.undoAction({ db, provider, actor: "human" }, archived.id);
+  it("labels newsletters, notifications and promos, and leaves them in the inbox", async () => {
+    // Switched on before the "Archive the noise" switch was removed.
+    await setSetting(db, SORTER_KEY, JSON.stringify({ enabled: true, archiveNoise: true, since: 0 }));
+    await runSorter(db, provider, new FakeClaude(() => ({ category: "notifications", reason: "An automated notice" })), { limit: 50 });
+    expect(await labelName("demo-promo")).toContain("Promos");
+    expect(await labelName("demo-ci")).toContain("Notifications");
+    expect((await getThreadRow(db, "demo-promo"))!.inInbox).toBe(true);
     expect((await getThreadRow(db, "demo-ci"))!.inInbox).toBe(true);
+    expect((await mailbox.listActions(db, { actor: "agent" })).filter((a) => a.kind === "archive")).toEqual([]);
   });
 
   it("stops a run when Claude can't be reached and picks the thread up next time", async () => {
@@ -211,12 +201,10 @@ describe("a conversation that goes on", () => {
     expect(await labelName(T)).not.toContain("Needs reply");
   });
 
-  it("keeps an unanswered question when a second message asks nothing, even when archiving the noise", async () => {
-    await updateSorterSettings(demoEnv, db, { archiveNoise: true });
+  it("keeps an unanswered question when a second message asks nothing", async () => {
     await sync([message(1), message(2)]);
     await run(new FakeClaude(() => ({ category: "notifications", reason: "n" })));
     expect(await labelName(T)).toContain("Needs reply");
-    expect((await getThreadRow(db, T))!.inInbox).toBe(true);
   });
 
   it("looks again at a message that arrived while the AI was thinking", async () => {
@@ -261,14 +249,15 @@ describe("the sorter's settings over the API", () => {
     expect(await call("/api/sorter")).toMatchObject({ enabled: false, claude: "demo" });
     const on = await call("/api/sorter", { body: { enabled: true } });
     expect(on).toMatchObject({ enabled: true, archiveNoise: false, lastError: null });
+    // Apps from before the "Archive the noise" switch was removed can still send it.
+    expect(await call("/api/sorter", { body: { archiveNoise: true } })).toMatchObject({ enabled: true, archiveNoise: false });
     const actions = await call<{ reason: string }[]>("/api/actions");
     expect(actions.length).toBeGreaterThan(3);
     expect(actions.every((a) => a.reason.startsWith("Sorter: "))).toBe(true);
   });
 
-  it("keeps its labels out of Review, but not what it archives or what other agents do", async () => {
+  it("keeps its labels out of Review, but not what other agents do", async () => {
     const { env, call } = await signedInApp();
-    await call("/api/sorter", { body: { archiveNoise: true } });
     await call("/api/sorter", { body: { enabled: true } });
     const db = env.DB as Db;
     // An agent writes its own reasons, so posing as the sorter mustn't hide what it did.
@@ -278,7 +267,6 @@ describe("the sorter's settings over the API", () => {
     type Entry = { kind: string; reason: string; threadId: string };
     const review = await call<Entry[]>("/api/actions?actor=agent");
     expect(review.filter((a) => a.kind === "label").map((a) => a.threadId)).toEqual(["demo-dinner"]);
-    expect(review.some((a) => a.kind === "archive" && a.reason.startsWith("Sorter: "))).toBe(true);
     expect((await call<{ agentActions: Entry[] }>("/api/home")).agentActions).toEqual(review);
     expect((await call<Entry[]>("/api/actions")).filter((a) => a.kind === "label").length).toBeGreaterThan(3);
   });

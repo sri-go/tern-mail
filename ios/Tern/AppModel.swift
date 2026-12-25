@@ -1151,9 +1151,9 @@ final class AppModel {
         if let updated = await guarded({ try await api.setReadStatus(on) }) { readStatusOn = updated }
     }
 
-    /// Changes a sorter switch or its AI model, then reloads the mail so new labels and sections show.
-    func setSorter(enabled: Bool? = nil, archiveNoise: Bool? = nil, model: String? = nil) async {
-        if let updated = await guarded({ try await api.setSorter(enabled: enabled, archiveNoise: archiveNoise, model: model) }) {
+    /// Turns the sorter on or off or changes its AI model, then reloads the mail so new labels and sections show.
+    func setSorter(enabled: Bool? = nil, model: String? = nil) async {
+        if let updated = await guarded({ try await api.setSorter(enabled: enabled, model: model) }) {
             sorter = updated
             await refreshAll()
         }

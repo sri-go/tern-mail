@@ -406,7 +406,7 @@ app.post("/api/sync", async (c) => c.json(await syncAndSort(c.env, db(c))));
 app.get("/api/sorter", async (c) => c.json(await sorterStatus(c.env, db(c))));
 
 app.post("/api/sorter", async (c) => {
-  type Patch = { enabled?: boolean; archiveNoise?: boolean; model?: string };
+  type Patch = { enabled?: boolean; model?: string };
   const body = await c.req.json<Patch>().catch(() => ({}) as Patch);
   try {
     const settings = await updateSorterSettings(c.env, db(c), body);

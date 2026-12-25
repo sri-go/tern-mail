@@ -14,7 +14,6 @@ private enum Setting: String, CaseIterable, Identifiable {
     case sorting = "Sort new mail"
     case sortWith = "Sort with"
     case lessons = "Corrections"
-    case noise = "Archive the noise"
     case cleanup = "Clean up"
     case splits = "Splits"
     case signature = "Signature"
@@ -30,7 +29,7 @@ private enum Setting: String, CaseIterable, Identifiable {
     var page: MacSettingsView.Page {
         switch self {
         case .account, .otherAccounts, .removeAccount, .appearance, .appleCalendar, .server, .signOut: .account
-        case .sorting, .sortWith, .lessons, .noise, .cleanup, .splits: .inbox
+        case .sorting, .sortWith, .lessons, .cleanup, .splits: .inbox
         case .signature, .draftAhead, .writeWith, .undoSend, .readStatus: .writing
         case .agentAddress, .agentToken: .agents
         }
@@ -49,8 +48,7 @@ private enum Setting: String, CaseIterable, Identifiable {
         case .sorting: "sorter sorting labels ai needs reply travel receipts newsletters notifications promos"
         case .sortWith: "ai model claude anthropic openai gpt sorter sorting"
         case .lessons: "teach train learn sorter sorting category wrong forget"
-        case .noise: "newsletters notifications promos skip inbox"
-        case .cleanup: "unsubscribe never open senders newsletters auto-archive automatic skip inbox"
+        case .cleanup: "unsubscribe never open senders newsletters notifications promos noise auto-archive automatic skip inbox"
         case .splits: "tabs split inbox labels"
         case .signature: "name footer sign off formatting"
         case .draftAhead: "ai write written answer automatic voice style learn"
@@ -452,12 +450,6 @@ private struct InboxPage: View {
                     Button(lessons.isEmpty ? "None yet" : "Show \(lessons.count)…") { showingLessons = true }
                         .disabled(lessons.isEmpty)
                 }
-            }
-            SettingsRow(.noise, "Newsletters, notifications and promos leave the inbox. Starred mail stays.") {
-                Toggle("Archive the noise", isOn: Binding(
-                    get: { model.sorter?.archiveNoise ?? false },
-                    set: { value in Task { await model.setSorter(archiveNoise: value) } }
-                ))
             }
         }
         .disabled(model.sorter == nil)
