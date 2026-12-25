@@ -51,6 +51,7 @@ jobs:
             security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
             "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 > "$1.log" 2>&1 &
             PID=$!
+            case $1 in settings*) (sleep 11; screencapture -x "shots/screen-$1.png") & ;; esac
             for i in $(seq 1 45); do [ -f "shots/$1.png" ] && break; sleep 1; done
             [ -f "shots/$1.png" ] || { echo "NO SHOT $1"; tail -5 "$1.log"; }
             sleep 1
@@ -75,6 +76,10 @@ jobs:
           shoot travel-dark "-startTab travel -appearance dark"
           shoot calendar-dark "-startTab calendar -snapshotWidth 1512 -appearance dark"
           shoot settings-dark "-startTab settings -appearance dark"
+          shoot settings-inbox "-startTab settings -settingsPage inbox"
+          shoot event "-startTab event -snapshotWidth 1512"
+          shoot palette "-startTab palette"
+          shoot popout "-startTab popout -sidebarShown YES"
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 80 -Z 2000 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"

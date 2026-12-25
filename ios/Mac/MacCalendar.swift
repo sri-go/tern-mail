@@ -587,21 +587,22 @@ private struct MacEventBlock: View {
     var body: some View {
         let picked = model.calendar.selected == event.id
         let filled = model.calendar.isYours(event) && !event.unanswered && !event.isBanner
-        let ground = event.isPlan ? Color.paper : event.waitsForYou ? .paleRed : event.isBanner ? .paleSand : filled ? .pine : .paleSea
+        let faded = event.declined || over
+        let ground = event.isPlan ? Color.paper : event.waitsForYou ? .paleRed : event.isBanner ? .paleSand : !filled ? .paleSea : faded ? .palePine : .pine
+        let ink = faded ? Color.soft : filled ? .onPine : .ink
         Button { model.calendar.selected = event.id } label: {
             words
                 .font(.tern(size: 12))
-                .foregroundStyle(filled ? Color.onPine : Color.ink)
+                .foregroundStyle(ink)
                 .padding(.leading, 7)
                 .padding(.trailing, 4)
                 .padding(.vertical, lines > 1 ? 4 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lines > 1 ? .topLeading : .leading)
-                .background(ground)
+                .background(ground.opacity(faded ? 0.7 : 1))
                 .overlay {
                     if event.isPlan { Rectangle().strokeBorder(Color.brightPine, style: StrokeStyle(lineWidth: Look.line, dash: [5, 3])) }
-                    if picked { edge(filled ? Color.onPine : Color.ink, Look.line).padding(filled ? 2 : 0) }
+                    if picked { edge(filled && !faded ? Color.onPine : Color.ink, Look.line).padding(filled && !faded ? 2 : 0) }
                 }
-                .opacity(event.declined || over ? 0.45 : 1)
                 // Behind it, so the hour lines and any event under a faded one don't show through.
                 .background(Color.paper)
                 .clipped()
