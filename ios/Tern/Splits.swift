@@ -509,9 +509,9 @@ struct SplitsEditor: View {
     @State private var loaded = false
 
     #if os(iOS)
-    private static let moving = "To move one, hold it and drag, here or in the side menu."
+    private static let moving = "To move one, tap Edit, or hold it in the side menu and drag."
     #else
-    private static let moving = "To move one, hold it and drag, here or in the row of tabs."
+    private static let moving = "To move one, right-click it here, or hold its tab above the inbox and drag."
     #endif
 
     var body: some View {
@@ -531,6 +531,8 @@ struct SplitsEditor: View {
                                 .lineLimit(1)
                         }
                     }
+                    #if os(macOS)
+                    // Dragging a row does nothing in a form on the Mac.
                     .contextMenu {
                         if let at = drafts.firstIndex(of: draft), drafts.count > 1 {
                             Button("Move Up") { withAnimation(Motion.move) { drafts.swapAt(at, at - 1) } }
@@ -539,6 +541,7 @@ struct SplitsEditor: View {
                                 .disabled(at == drafts.count - 1)
                         }
                     }
+                    #endif
                 }
                 .onMove { drafts.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { drafts.remove(atOffsets: $0) }
