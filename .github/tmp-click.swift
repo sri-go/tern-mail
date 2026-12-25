@@ -30,10 +30,10 @@ default:
     walk(app, []) { e, p in
         guard hit == nil, text(e).split(separator: "|").contains(where: { $0 == want || $0.hasPrefix(want + ",") }) else { return }
         if kind == "row", let row = p.last(where: { role($0) == "AXRow" }), frame(row).minX < 300, frame(row).width < 300 { hit = frame(row) }
-        if kind == "tab", role(e) == "AXButton" { hit = frame(e) }
+        if kind == "tab" || kind == "right", role(e) == "AXButton" { hit = frame(e) }
     }
     if kind == "drag" { walk(app, []) { e, p in
-        guard hit == nil, text(e).split(separator: "|").contains(where: { $0 == want || $0.hasPrefix(want + ",") }), (role(e) == "AXButton") == (CommandLine.arguments.count < 10) else { return }
+        guard hit == nil, text(e).split(separator: "|").contains(where: { $0 == want || $0.hasPrefix(want + ",") }), role(e) == "AXButton" else { return }
         hit = frame(e) } }
     guard let hit else { print("NOT FOUND", want); exit(1) }
     let at = CGPoint(x: hit.minX + hit.width * x, y: hit.midY)
@@ -47,6 +47,10 @@ default:
         for i in 1...30 { post(.leftMouseDragged, at.x + dx * Double(i) / 30, at.y + dy * Double(i) / 30); usleep(12_000) }
         usleep(rest * 1000)
         post(.leftMouseUp, at.x + dx, at.y + dy); usleep(80_000)
+        exit(0)
+    }
+    if kind == "right" {
+        for type in [CGEventType.mouseMoved, .rightMouseDown, .rightMouseUp] { CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap); usleep(80_000) }
         exit(0)
     }
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {

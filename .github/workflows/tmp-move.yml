@@ -2,7 +2,7 @@ name: Temporary move test
 on:
   push:
     branches: [claude/project-thread-vkn75a]
-concurrency: { group: tmp-move, cancel-in-progress: true }
+concurrency: { group: tmp-move-mac, cancel-in-progress: true }
 jobs:
   mac:
     runs-on: macos-26
@@ -60,9 +60,13 @@ jobs:
           osascript -e 'tell application "System Events" to key code 36'; sleep 2
           screencapture -x shots/13-settings.png
           t click tab "Edit splits"; sleep 2; ./tmp-click $PID dump | grep -iE "Important|Money|Save" || true; screencapture -x shots/14-editor.png
-          # The sheet's rows, by their text.
-          during 15-editor-drag 1.2; t drag drag "Important" 0.5 0 500 800 -60; sleep 2; screencapture -x shots/16-editor-moved.png
-          t click tab "Save"; sleep 2; order editor
+          during 15-editor-drag 1.4; t drag drag "Money, Receipts" 0.3 0 500 1200 70; sleep 2; screencapture -x shots/16-editor-dragged.png; ./tmp-click $PID dump | grep -E "Button (Money|Important), [RI]"
+          t click right "Important, Important" 0.3; sleep 1; screencapture -x shots/17-editor-menu.png
+          osascript -e 'tell application "System Events" to key code 53'; sleep 1
+          t click tab "Save"; sleep 3; order editor
+          osascript -e 'tell application "System Events" to keystroke "w" using command down'; sleep 1
+          t click right "Money" 0.5; sleep 1; screencapture -x shots/18-tab-menu.png
+          for k in 125 125 36; do osascript -e "tell application \"System Events\" to key code $k"; done; sleep 1; state 19-tab-menu-used
           kill $PID
           grep -E "splits" worker.log | tail -20
       - if: always()
@@ -72,6 +76,7 @@ jobs:
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
           done
   phone:
+    if: false
     runs-on: macos-26
     timeout-minutes: 30
     steps:
