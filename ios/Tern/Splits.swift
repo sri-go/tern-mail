@@ -77,6 +77,9 @@ extension MailLabel {
 
     var displayName: String { Self.gmailNames[id] ?? name }
 
+    /// Whether it's one of the sorter's, which have a color each.
+    static func hasColor(_ name: String) -> Bool { SortCategory.allCases.contains { $0.name == name && $0 != .other } }
+
     /// The icon for a label or split by its name: the sorter's own, and Gmail's that have one.
     static func icon(for name: String) -> String {
         switch name {
@@ -233,7 +236,7 @@ struct SplitTabBar: View {
             }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
             .animation(Motion.quick, value: chosen)
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
         }
     }
 
@@ -301,8 +304,8 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
-                        .fill(Color.ink)
-                        .frame(height: Look.line)
+                        .fill(Color.pine)
+                        .frame(height: 2)
                         .matchedGeometryEffect(id: "underline", in: underline)
                 }
             }
@@ -327,7 +330,7 @@ private struct Lifted: ViewModifier {
             .background {
                 Rectangle()
                     .fill(Color.paper)
-                    .strokeBorder(Color.line, lineWidth: Look.edge)
+                    .strokeBorder(Color.line, lineWidth: Look.line)
                     .padding(.horizontal, -8)
                     .padding(.vertical, 3)
                     .opacity(up ? 1 : 0)
@@ -517,7 +520,7 @@ struct SplitsEditor: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(draft.name.isEmpty ? "Untitled" : draft.name)
                             Text(summary(draft))
-                                .font(.caption)
+                                .font(.tern(.caption))
                                 .foregroundStyle(.softer)
                                 .lineLimit(1)
                         }

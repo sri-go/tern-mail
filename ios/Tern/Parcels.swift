@@ -14,10 +14,10 @@ struct ParcelsPage: View {
     let openEmail: (ThreadSummary) -> Void
 
     var body: some View {
-        Belt(items: model.packages, shown: $shown, size: ParcelBox.size) { package, current in
+        Belt(items: model.packages, shown: $shown, size: ParcelBox.size, color: .sand) { package, current in
             ParcelBox(package: package, current: current)
         } slip: { package in
-            PackingSlip(steps: package.steps(), reference: package.reference, action: action(package), reading: reading, openEmail: openEmail)
+            PackingSlip(steps: package.steps(), color: .sand, reference: package.reference, action: action(package), reading: reading, openEmail: openEmail)
         } menu: { package in
             if let page = package.trackingPage {
                 Link(destination: page) { Label("Track Package", icon: "arrow.up.right") }
@@ -63,9 +63,9 @@ struct ParcelBox: View {
         // A box that has come is empty.
         let full = package.status != .delivered
         ZStack {
-            Flap()
-                .fill(full ? Color.block : Color.paper)
-            if !full {
+            if full {
+                Flap().fill(Color.sand)
+            } else {
                 Flap().stroke(Color.line, lineWidth: Look.line)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -89,12 +89,12 @@ struct ParcelBox: View {
                         .frame(width: Self.size.width * 0.32, alignment: .trailing)
                 }
             }
-            .foregroundStyle(full ? Color.onBlock : Color.ink)
+            .foregroundStyle(full ? Color.onSand : Color.ink)
             .padding(18)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(Color.paper)
-        .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) }
+        .background(full ? Color.paleSand : Color.paper)
+        .overlay { if !full { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) } }
         // The box doesn't grow, so its words stop too.
         .dynamicTypeSize(...DynamicTypeSize.large)
         .stamped(full ? nil : Stamp(id: package.id, text: "Delivered"), current: current,

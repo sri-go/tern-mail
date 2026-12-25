@@ -412,7 +412,7 @@ struct OfflineNote: View {
         if Connection.shared.showsOffline {
             let count = model.waitingCount
             Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", icon: "wifi.slash")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(.softer)
                 .lineLimit(1)
                 .padding(.horizontal, Look.margin)
@@ -451,7 +451,7 @@ struct WaitingEmailRow: View {
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                 Label(status, icon: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .foregroundStyle(email.problem == nil ? Color.soft : Color.problem)
             }
             Spacer()
@@ -483,7 +483,7 @@ struct KeptHereNote: View {
     var body: some View {
         if writer.keptHere {
             Label("Offline. Saved on this device.", icon: "wifi.slash")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(.softer)
         }
     }

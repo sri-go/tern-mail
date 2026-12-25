@@ -2,7 +2,7 @@ import SwiftUI
 
 // The Mac window's own frame: the day along the top in place of a title bar, and what's over each column.
 
-/// The thick line across the top is your day: the bird stands on it at the time it is, and what's planned hangs
+/// The line across the top is your day: the bird stands on it at the time it is, and what's planned hangs
 /// under it. It's also what you drag the window by.
 struct MacTopBar: View {
     @Environment(AppModel.self) private var model
@@ -28,7 +28,7 @@ struct MacTopBar: View {
                 ForEach(events(now)) { event in
                     let from = x(event.from, now), to = x(event.to, now)
                     Rectangle()
-                        .fill(Color.ink)
+                        .fill(Color.pine)
                         .frame(width: max(4, to - from), height: 7)
                         .offset(x: from, y: Self.height)
                         .help("\(event.title), \(event.time)")
@@ -61,7 +61,7 @@ struct MacTopBar: View {
                             .fixedSize()
                     }
                 }
-                .font(.system(size: 13))
+                .font(.tern(size: 13))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .frame(height: 30)
                 .padding(.trailing, Look.margin)
@@ -173,7 +173,7 @@ struct MacColumnHeader: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .overlay(alignment: .topTrailing) {
-            if unread > 0 { Rectangle().fill(Color.ink).frame(width: 6, height: 6).allowsHitTesting(false) }
+            if unread > 0 { Rectangle().fill(Color.pine).frame(width: 6, height: 6).allowsHitTesting(false) }
         }
         .help(unread > 0 ? "Switch account. \(unread.formatted()) unread in the others." : "Switch account")
         .accessibilityLabel("Accounts")
@@ -264,7 +264,7 @@ private struct MacSearchBar: View {
                         .buttonStyle(PressStyle())
                     }
                 }
-                .font(.system(size: 14))
+                .font(.tern(size: 14))
                 .padding(.top, 10)
             }
         }

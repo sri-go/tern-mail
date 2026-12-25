@@ -20,10 +20,10 @@ struct PassesPage: View {
             let middle = model.bookings.first { $0.id == shown } ?? model.nextBooking
             VStack(spacing: 0) {
                 if let middle { trip(middle.trip) }
-                Belt(items: model.bookings, shown: Binding(get: { middle?.id }, set: { shown = $0 }), size: PassCard.size) { booking, current in
+                Belt(items: model.bookings, shown: Binding(get: { middle?.id }, set: { shown = $0 }), size: PassCard.size, color: .sea) { booking, current in
                     PassCard(booking: booking, current: current, now: now)
                 } slip: { booking in
-                    PackingSlip(steps: booking.steps(now: now), reference: booking.code, action: action(booking, now: now), reading: reading, openEmail: openEmail)
+                    PackingSlip(steps: booking.steps(now: now), color: .sea, reference: booking.code, action: action(booking, now: now), reading: reading, openEmail: openEmail)
                 } menu: { booking in
                     menu(booking)
                 }
@@ -78,7 +78,7 @@ struct PassesPage: View {
     }
 }
 
-/// One booking as the thing you'd hold: a dark card with a stub, which tears off once it's under way.
+/// One booking as the thing you'd hold: a card with a stub, which tears off once it's under way.
 struct PassCard: View {
     let booking: Booking
     /// It's the one in the middle.
@@ -99,7 +99,7 @@ struct PassCard: View {
                 HStack(spacing: 12) {
                     Text(booking.company)
                     Spacer(minLength: 0)
-                    if let number = booking.number { Text(number).monospacedDigit() }
+                    if let number = booking.number { Text(number) }
                 }
                 Spacer(minLength: 0)
                 switch booking.kind {
@@ -110,17 +110,17 @@ struct PassCard: View {
             }
             .padding(EdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(Color.block)
+            .background(Color.sea)
             Perforation()
-                .stroke(Color.onBlock, style: StrokeStyle(lineWidth: Look.line, dash: [7, 5]))
+                .stroke(Color.onSea, style: StrokeStyle(lineWidth: Look.line, dash: [7, 5]))
                 .frame(height: Look.line)
-                .background(Color.block)
+                .background(Color.sea)
             HStack(alignment: .top, spacing: 18) {
                 ForEach(fields, id: \.0) { name, value in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name)
-                            .font(.footnote)
-                            .foregroundStyle(Color.onBlock.opacity(0.7))
+                            .font(.tern(.footnote))
+                            .foregroundStyle(Color.onSea.opacity(0.7))
                         Text(value)
                             .minimumScaleFactor(0.6)
                     }
@@ -130,12 +130,12 @@ struct PassCard: View {
             .padding(.horizontal, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.stub)
-            .background(Color.block)
+            .background(Color.sea)
             .rotationEffect(.degrees(torn ? 2.5 : 0), anchor: .topLeading)
             .offset(y: torn ? 7 : 0)
             .animation(Motion.move, value: torn)
         }
-        .foregroundStyle(Color.onBlock)
+        .foregroundStyle(Color.onSea)
         .lineLimit(1)
         // A pass doesn't grow, so its words stop too.
         .dynamicTypeSize(...DynamicTypeSize.large)
@@ -155,7 +155,7 @@ struct PassCard: View {
                 end(booking.from)
                 Spacer(minLength: 0)
                 Way()
-                    .fill(Color.onBlock)
+                    .fill(Color.onSea)
                     .frame(width: 38, height: 22)
                 Spacer(minLength: 0)
                 end(booking.to)
@@ -165,14 +165,13 @@ struct PassCard: View {
                 if let was = Booking.clock(booking.wasTime) {
                     Text(was)
                         .strikethrough()
-                        .foregroundStyle(Color.onBlock.opacity(0.7))
+                        .foregroundStyle(Color.onSea.opacity(0.7))
                 }
                 Text(Booking.clock(booking.time) ?? "")
                     .contentTransition(.numericText())
                 Spacer(minLength: 0)
                 Text(Booking.dayName(booking.day, now: now))
             }
-            .monospacedDigit()
         }
     }
 
@@ -207,7 +206,6 @@ struct PassCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(Booking.clock(booking.time) ?? "")
                 .bigTitle(40)
-                .monospacedDigit()
             Text([booking.from?.name, booking.to?.name].compactMap(\.self).joined(separator: " to "))
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)

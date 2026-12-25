@@ -220,8 +220,8 @@ struct OpenAccount<Content: View>: View {
 
 extension MailAccount {
     /// Two accounts often start with the same letter, so their squares differ as well.
-    enum Square { case filled, outlined, gray }
-    var square: Square { [.filled, .outlined, .gray][(id - 1) % 3] }
+    enum Square { case pine, sea, sand }
+    var square: Square { [.pine, .sea, .sand][(id - 1) % 3] }
 
     /// What to know before switching to it.
     var note: String? {
@@ -237,19 +237,18 @@ struct AccountBadge: View {
 
     var body: some View {
         Text(account.email.prefix(1).uppercased())
-            .font(.system(size: size * 0.42))
-            .foregroundStyle(account.square == .outlined ? Color.ink : .paper)
+            .font(.tern(size: size * 0.42))
+            .foregroundStyle(colors.letter)
             .frame(width: size, height: size)
-            .background(fill)
-            .overlay { if account.square == .outlined { Rectangle().strokeBorder(Color.ink, lineWidth: Look.edge) } }
+            .background(colors.square)
             .accessibilityHidden(true)
     }
 
-    private var fill: Color {
+    private var colors: (square: Color, letter: Color) {
         switch account.square {
-        case .filled: .ink
-        case .outlined: .paper
-        case .gray: .soft
+        case .pine: (.pine, .onPine)
+        case .sea: (.sea, .onSea)
+        case .sand: (.sand, .onSand)
         }
     }
 }

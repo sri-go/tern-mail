@@ -224,6 +224,7 @@ struct TravelHint: View {
             Button(action: open) {
                 HStack(spacing: 0) {
                     LineIcon("airplane.departure", size: 22)
+                        .foregroundStyle(Color.sea)
                         .frame(width: 32, alignment: .leading)
                         .accessibilityHidden(true)
                     Text("\(next.headline), \(next.when(now: .now))")

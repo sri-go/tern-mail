@@ -22,6 +22,8 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
     /// The one in the middle. The first when nil.
     @Binding var shown: String?
     let size: CGSize
+    /// What says which one you're on.
+    let color: Color
     /// Draws one, and whether it's the one in the middle.
     @ViewBuilder let face: (Item, Bool) -> Face
     @ViewBuilder let slip: (Item) -> Slip
@@ -102,7 +104,7 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
                 let current = each.id == middle.id
                 Button { withAnimation(Motion.page) { shown = each.id } } label: {
                     Rectangle()
-                        .fill(current ? Color.ink : Color.soft)
+                        .fill(current ? color : Color.soft)
                         .frame(width: current ? 20 : 7, height: 7)
                         .frame(minWidth: 24, minHeight: 32)
                         .contentShape(.rect)
@@ -180,7 +182,7 @@ private struct Stamping: ViewModifier {
 
     private func face(_ stamp: Stamp) -> some View {
         Text(stamp.text)
-            .fontWeight(.medium)
+            .font(.tern(.body, .medium))
             .foregroundStyle(Color.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -221,6 +223,8 @@ struct PackingSlip: View {
     }
 
     let steps: [Package.Step]
+    /// Of the steps that are done.
+    let color: Color
     let reference: String?
     let action: Action
     var reading: String?
@@ -241,9 +245,8 @@ struct PackingSlip: View {
                 Spacer(minLength: 0)
                 if let reference {
                     Text(reference)
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(.softer)
-                        .monospacedDigit()
                         .lineLimit(1)
                 }
             }
@@ -256,7 +259,7 @@ struct PackingSlip: View {
     @ViewBuilder
     private func line(_ step: Package.Step, first: Bool, last: Bool) -> some View {
         let row = HStack(spacing: 14) {
-            StepRail(mark: step.mark, first: first, last: last)
+            StepRail(mark: step.mark, color: color, first: first, last: last)
                 .frame(width: 14)
             Text(step.title)
                 .foregroundStyle(step.mark == .ahead ? .secondary : .primary)
@@ -264,7 +267,7 @@ struct PackingSlip: View {
             Spacer(minLength: 4)
             if let time = step.time {
                 Text(time)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                     .fixedSize()
@@ -294,6 +297,7 @@ struct PackingSlip: View {
 /// The line down the steps: a filled square for each that's done, and an empty one for what's ahead.
 private struct StepRail: View {
     let mark: Package.Step.Mark
+    let color: Color
     let first: Bool
     let last: Bool
 
@@ -301,15 +305,15 @@ private struct StepRail: View {
         Canvas { context, size in
             let x = size.width / 2, y = size.height / 2, side: CGFloat = 14
             func line(_ from: CGFloat, _ to: CGFloat) {
-                context.fill(Path(CGRect(x: x - 1.5, y: from, width: 3, height: to - from)), with: .color(.ink))
+                context.fill(Path(CGRect(x: x - 0.5, y: from, width: Look.line, height: to - from)), with: .color(.soft.opacity(0.4)))
             }
             if !first { line(0, y - side / 2) }
             if !last { line(y + side / 2, size.height) }
             let box = CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side)
             if mark == .ahead {
-                context.stroke(Path(box.insetBy(dx: 1.5, dy: 1.5)), with: .color(.ink), lineWidth: 3)
+                context.stroke(Path(box.insetBy(dx: 0.5, dy: 0.5)), with: .color(.soft.opacity(0.4)), lineWidth: Look.line)
             } else {
-                context.fill(Path(box), with: .color(.ink))
+                context.fill(Path(box), with: .color(color))
             }
         }
         .accessibilityHidden(true)

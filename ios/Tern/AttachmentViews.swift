@@ -79,7 +79,7 @@ struct AttachmentList: View {
                             Button(file.filename) { open(file) }
                         }
                     }
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .fixedSize()
                 }
             }
@@ -95,11 +95,11 @@ struct AttachmentList: View {
                         .foregroundStyle(Color.ink)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(file.filename)
-                            .font(.callout)
+                            .font(.tern(.callout))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text(AttachmentFile.size(file.size))
-                            .font(.caption)
+                            .font(.tern(.caption))
                             .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 0)
@@ -190,7 +190,7 @@ struct DraftFiles: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(detail)
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .monospacedDigit()
                     .foregroundStyle(bad ? Color.problem : Color.soft)
                     .layoutPriority(1)
@@ -207,7 +207,7 @@ struct DraftFiles: View {
                 .foregroundStyle(.softer)
                 .accessibilityLabel("Remove \(name)")
         }
-        .font(.callout)
+        .font(.tern(.callout))
     }
 }
 
@@ -219,17 +219,17 @@ struct DraftExtras: View {
     var body: some View {
         if draft.signature == true, model.signature?.isBlank == false {
             Label("Your signature goes below this", icon: "signature")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(.softer)
         }
         if draft.forwardOfMessageId != nil {
             Label("The forwarded email goes below this", icon: "arrowshape.turn.up.right")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(.softer)
         }
         if let files = draft.attachments, !files.isEmpty {
             Label(files.map(\.filename).joined(separator: ", "), icon: "paperclip")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(.softer)
                 .lineLimit(2)
         }

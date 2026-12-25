@@ -48,7 +48,7 @@ private struct RowSwipe: ViewModifier {
         let far = min(1, abs(pull) / Self.enough)
         let drawn = min(max((far - 0.2) / 0.8, 0), 1)
         return Rectangle()
-            .fill(counts ? Color.block : Color.paper)
+            .fill(counts ? Color.pine : Color.paper)
             .overlay(alignment: pull > 0 ? .leading : .trailing) {
                 Group {
                     if pull > 0 {
@@ -64,7 +64,7 @@ private struct RowSwipe: ViewModifier {
                     }
                 }
                 .frame(width: 32, height: 32)
-                .foregroundStyle(counts ? Color.onBlock : Color.ink)
+                .foregroundStyle(counts ? Color.onPine : Color.ink)
                 .padding(.horizontal, 28)
             }
             .accessibilityHidden(true)

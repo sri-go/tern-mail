@@ -23,7 +23,7 @@ struct SignaturePreview: View {
             } else {
                 Button("Add your signature", icon: "signature") { writer.fields.signature = true }
                     .buttonStyle(.borderless)
-                    .font(.callout)
+                    .font(.tern(.callout))
             }
         }
     }
@@ -48,7 +48,7 @@ struct SignatureEditor: View {
                 .overlay(alignment: .topLeading) {
                     if saved != nil, content.text.isEmpty {
                         Text("Write your signature")
-                            .font(.system(size: 14))
+                            .font(.tern(size: 14))
                             .foregroundStyle(.softer)
                             .padding(.leading, 5)
                             .allowsHitTesting(false)
@@ -73,7 +73,7 @@ struct SignatureEditor: View {
             #endif
             if let problem {
                 Text(problem)
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .foregroundStyle(Color.problem)
             }
         }

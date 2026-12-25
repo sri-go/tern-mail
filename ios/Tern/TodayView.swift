@@ -310,7 +310,7 @@ private struct TodayAnswer<Actions: View>: View {
                 .buttonStyle(PressStyle())
                 .accessibilityHint("Folds it up again")
                 Text(Fmt.short(thread.lastMessageAt))
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
                     .fixedSize()
                 Menu {
@@ -381,7 +381,7 @@ private struct TodayReplyBox: View {
         VStack(alignment: .leading, spacing: 10) {
             // Everyone it goes to, in full: Send is right below.
             Text(Recipients.line(to: writer.fields.to, cc: writer.fields.cc, bcc: writer.fields.bcc) ?? "Reply")
-                .font(.footnote)
+                .font(.tern(.footnote))
                 .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -395,12 +395,12 @@ private struct TodayReplyBox: View {
                     }
                 }
             SignaturePreview(writer: writer)
-                .font(.callout)
+                .font(.tern(.callout))
             KeptHereNote(writer: writer)
             DraftFiles(writer: writer)
             if let error = writer.error {
                 Text(error)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(Color.problem)
             }
             HStack(spacing: 4) {

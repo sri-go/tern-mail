@@ -136,13 +136,13 @@ struct DraftRow: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Text(Fmt.short(draft.updatedAt))
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
                     .fixedSize()
             }
             // Everyone it goes to, in full: Send is right below.
             Text(draft.recipients)
-                .font(.footnote)
+                .font(.tern(.footnote))
                 .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
@@ -156,7 +156,7 @@ struct DraftRow: View {
                 SendProblem(draft: draft)
                 if !draft.reason.isEmpty {
                     Text(draft.reason)
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(.softer)
                 }
             }
@@ -188,14 +188,14 @@ struct AgentActionRow: View {
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                 Text([action.reason, Fmt.relative(action.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
                     .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if action.undoneAt != nil {
                 Text("Undone")
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
             } else if action.canUndo {
                 Button("Undo") {

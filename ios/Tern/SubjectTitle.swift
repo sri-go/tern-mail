@@ -23,7 +23,7 @@ struct SubjectTitle: View {
             .lineSpacing(-2)
             .fixedSize(horizontal: false, vertical: true)
             .textRenderer(WordFlight(grown: row == nil ? 1 : grown, starts: starts, space: (" " as NSString).size(withAttributes: rowFont).width,
-                                     scale: UIFont.preferredFont(forTextStyle: .body).pointSize / size))
+                                     scale: Timeless.body.pointSize / size))
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 // Before the page is put on the screen, it's measured around the screen's corner.
@@ -42,7 +42,7 @@ struct SubjectTitle: View {
         }
     }
 
-    private var rowFont: [NSAttributedString.Key: Any] { [.font: UIFont.preferredFont(forTextStyle: .body)] }
+    private var rowFont: [NSAttributedString.Key: Any] { [.font: Timeless.body] }
 
     /// The left end and the middle of each word on the row, from this title's own corner.
     private var starts: [CGPoint] {

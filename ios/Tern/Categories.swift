@@ -47,6 +47,14 @@ extension AppModel {
         return SortCategory.allCases.first(where: filed.contains) ?? .other
     }
 
+    /// The label to show on an email's row. Not Needs reply, which its red mark says, nor the one whose mail this list is.
+    func tag(on thread: ThreadSummary) -> SortCategory? {
+        let filed = category(of: thread)
+        guard filed != .needsReply, filed != .other else { return nil }
+        let here = splitsOn ? splits.first { $0.id == activeSplit }?.labels ?? [] : [mailbox.replacing("label:", with: "")]
+        return here.count == 1 && categories[here[0]] == filed ? nil : filed
+    }
+
     /// The one they're all filed under, if there is one.
     func category(of threads: [ThreadSummary]) -> SortCategory? {
         let filed = Set(threads.map { category(of: $0) })
@@ -126,13 +134,13 @@ struct LessonsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(lesson.fromName.isEmpty ? lesson.fromEmail : lesson.fromName)
                 Text(lesson.subject.isEmpty ? "(no subject)" : lesson.subject)
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .foregroundStyle(.softer)
             }
             .lineLimit(1)
             Spacer(minLength: 8)
             Text(lesson.category.name)
-                .font(.callout)
+                .font(.tern(.callout))
                 .foregroundStyle(.softer)
                 .fixedSize()
             Button {

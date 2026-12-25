@@ -5,8 +5,9 @@ import SwiftUI
 @main
 struct TernMacApp: App {
     init() {
+        Timeless.load()
         // Scroll bars that float over the mail. With a mouse, macOS keeps a strip beside every list for them, which
-        // would cut the filled rows and thick lines short. Someone who always wants them still gets them.
+        // would cut the filled rows and lines short. Someone who always wants them still gets them.
         let key = "AppleShowScrollBars"
         let chosen = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?[key] as? String
         UserDefaults.standard.set(chosen == "Always" ? nil : "WhenScrolling", forKey: key)

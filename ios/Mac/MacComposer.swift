@@ -53,7 +53,7 @@ struct MacComposePage<Form: View, Buttons: View>: View {
             .padding(.bottom, 12)
             form
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.paper)
     }
@@ -97,7 +97,7 @@ struct MacDraftForm: View {
                     .overlay(alignment: .topLeading) {
                         if writer.fields.body.isEmpty {
                             Text("Write your message")
-                                .font(.system(size: 14))
+                                .font(.tern(size: 14))
                                 .foregroundStyle(.softer)
                                 .padding(.leading, 5)
                                 .allowsHitTesting(false)
@@ -121,7 +121,7 @@ struct MacDraftForm: View {
                 KeptHereNote(writer: writer)
                 if writer.forwardOf != nil {
                     Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
-                        .font(.system(size: 12))
+                        .font(.tern(size: 12))
                         .foregroundStyle(.softer)
                 }
                 if !writer.files.isEmpty || !writer.uploads.isEmpty {
@@ -133,7 +133,7 @@ struct MacDraftForm: View {
                 }
                 if let error = writer.error {
                     Text(error)
-                        .font(.system(size: 12))
+                        .font(.tern(size: 12))
                         .foregroundStyle(Color.problem)
                 }
                 if formatting {
@@ -184,7 +184,7 @@ struct MacDraftForm: View {
                 // With several accounts, which one this goes out from. In a narrow window both ends of the
                 // address still show, and all of it on hover.
                 Text(from)
-                    .font(.system(size: 12))
+                    .font(.tern(size: 12))
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -194,7 +194,7 @@ struct MacDraftForm: View {
                 // Only where there's room for all of it.
                 ViewThatFits(in: .horizontal) {
                     Text(note)
-                        .font(.system(size: 12))
+                        .font(.tern(size: 12))
                         .foregroundStyle(.softer)
                         .fixedSize()
                         .padding(.trailing, 8)
@@ -203,7 +203,7 @@ struct MacDraftForm: View {
             }
             Button { formatting.toggle() } label: {
                 Text("Aa")
-                    .font(.system(size: 15))
+                    .font(.tern(size: 15))
             }
             .buttonStyle(IconButtonStyle(on: formatting))
             .help(formatting ? "Hide the format controls" : "Font, size, color and more")
@@ -223,7 +223,7 @@ struct MacDraftForm: View {
                 }
         }
         .buttonStyle(IconButtonStyle())
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .frame(height: 64)
     }
 

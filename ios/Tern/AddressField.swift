@@ -124,7 +124,7 @@ struct AddressField<Trailing: View>: View {
         }
         .frame(minHeight: 22)
         .overlay(alignment: .topLeading) {
-            if !matches.isEmpty { dropdown(matches).font(.body).offset(x: -13, y: 28) }
+            if !matches.isEmpty { dropdown(matches).font(.tern(.body)).offset(x: -13, y: 28) }
         }
         .onChange(of: text) { choice = 0 }
         .onChange(of: matches.isEmpty) { writer.completing = !self.matches.isEmpty }
@@ -179,7 +179,7 @@ struct AddressField<Trailing: View>: View {
                         Text(contact.name.isEmpty ? contact.email : contact.name)
                         if !contact.name.isEmpty {
                             Text(contact.email)
-                                .font(.footnote)
+                                .font(.tern(.footnote))
                                 .foregroundStyle(.softer)
                                 .truncationMode(.middle)
                         }
@@ -245,7 +245,7 @@ struct AddressField<Trailing: View>: View {
         }
         .frame(width: 400)
         .background(Color.paper)
-        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.edge))
+        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.line))
     }
     #endif
 }
@@ -309,7 +309,7 @@ struct RecipientFields<Buttons: View>: View {
             .zIndex(3)
             if cc {
                 AddressField(label: "Cc", text: $writer.fields.cc, writer: writer) {
-                    if !bcc { bccButton.font(.body) }
+                    if !bcc { bccButton.font(.tern(.body)) }
                 }
                 .zIndex(2)
             }
@@ -322,7 +322,7 @@ struct RecipientFields<Buttons: View>: View {
                 .padding(.top, 2)
                 .accessibilityLabel("Subject")
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .modifier(linesStay)
         #else
         VStack(spacing: 0) {

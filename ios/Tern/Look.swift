@@ -1,51 +1,67 @@
 import SwiftUI
 
-// Tern's look: paper and ink, one red, thick lines and square corners. The type is Apple's, at its regular
-// weight. The icons are in LineIcon.swift and the name in TernMark.swift.
+// Tern's look: paper and ink, fine gray lines and square corners. A few colors say what things are: green for what
+// you can do and where you are, blue for travel and yellow for packages. The font is in Type.swift, the icons are in
+// LineIcon.swift and the name in TernMark.swift.
 
 extension Color {
     /// The page.
     static let paper = Looks.ColorChoice("paper", 0xFFFFFF, 0x1C1B1A).shown
-    /// Words and icons, and what a filled button is made of.
+    /// Words and icons.
     static let ink = Looks.ColorChoice("ink", 0x000000, 0xECE9E4).shown
     /// Words that matter less.
     static let soft = Looks.ColorChoice("soft", 0x5C5C5C, 0xA29E97).shown
-    /// The thick lines, and what's drawn around a button.
-    static let line = Looks.ColorChoice("line", 0x000000, 0x484542).shown
-    /// What you're on or press, and the events along the day.
-    static let block = Looks.ColorChoice("block", 0x000000, 0x4B4844).shown
-    static let onBlock = Looks.ColorChoice("on block", 0xFFFFFF, 0xECE9E4).shown
-    /// The row you're on in a list. Gray in the dark, a shade over the page.
-    static let chosen = Looks.ColorChoice("chosen", 0x000000, 0x302E2C).shown
+    /// The lines, and what's drawn around a button.
+    static let line = Looks.ColorChoice("line", 0xCFCBC4, 0x403D3A).shown
+    /// The lines between hours and days, which there are many of.
+    static let hairline = Looks.ColorChoice("hairline", 0xECEBE9, 0x292725).shown
     /// A quiet fill, behind a field or under the pointer.
     static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x302E2C).shown
+
+    /// The main color: buttons, switches, today, what's new, and events in the calendar you write in.
+    static let pine = Looks.ColorChoice("pine", 0x1F5A41, 0x8CC9AA).shown
+    static let onPine = Looks.ColorChoice("on pine", 0xFFFFFF, 0x0C2018).shown
+    /// The row you're on or press.
+    static let palePine = Looks.ColorChoice("pale pine", 0xE0ECE6, 0x21332A).shown
+    /// Travel, and events in your other calendars.
+    static let sea = Looks.ColorChoice("sea", 0x1F6F9F, 0x82C1E4).shown
+    static let onSea = Looks.ColorChoice("on sea", 0xFFFFFF, 0x0E1E28).shown
+    static let paleSea = Looks.ColorChoice("pale sea", 0xE4F0F6, 0x21323C).shown
+    /// Packages, stars, and what takes a whole day.
+    static let sand = Looks.ColorChoice("sand", 0xEBB04A, 0xDDA648).shown
+    static let onSand = Looks.ColorChoice("on sand", 0x000000, 0x1C1505).shown
+    static let paleSand = Looks.ColorChoice("pale sand", 0xFBF0D9, 0x3A3020).shown
+    /// The same for an icon's thin lines, which would be too faint on white.
+    static let deepSand = Looks.ColorChoice("deep sand", 0xB97A12, 0xDDA648).shown
+
     /// What waits for you: a reply, a draft to check, an invitation. Nothing else is this red.
     static let needsYou = Looks.ColorChoice("needs you", 0xFF2E12, 0xFF5E40).shown
+    static let paleRed = Looks.ColorChoice("pale red", 0xFFECE8, 0x40261F).shown
     /// Something went wrong, or is late. Brown, so it's never taken for what waits for you.
     static let problem = Looks.ColorChoice("problem", 0x9A4A00, 0xE0A15C).shown
     /// For Apple's date pickers and spinners, which put white on it in dark mode too.
-    static let control = Looks.ColorChoice("control", 0x000000, 0x7C7873).shown
-}
+    static let control = Looks.ColorChoice("control", 0x1F5A41, 0x3F8465).shown
 
-/// Words that matter less, wherever they are: gray on the page, and nearly as light as the rest on a filled row.
-/// `.secondary` can't do it, since `Text` fades the color it's in instead of using the one set for it.
-struct SofterInk: ShapeStyle {
-    func resolve(in environment: EnvironmentValues) -> Color {
-        environment.onFilledRow ? Color.onBlock.opacity(0.78) : Color.soft
+    /// The color of a place's icon. The mailboxes stay plain.
+    static func place(_ icon: String) -> Color {
+        switch icon {
+        case "calendar", "archivebox": .pine
+        case "airplane.departure": .sea
+        case "shippingbox", "text.bubble", "star": .deepSand
+        default: .ink
+        }
     }
 }
 
-extension ShapeStyle where Self == SofterInk {
-    static var softer: SofterInk { SofterInk() }
-}
-
-extension EnvironmentValues {
-    @Entry var onFilledRow = false
+extension ShapeStyle where Self == Color {
+    /// Words that matter less. `.secondary` can't do it, since `Text` fades the color it's in instead of using the
+    /// one set for it.
+    static var softer: Color { .soft }
 }
 
 enum Look {
     /// How thick the lines are.
-    static let line: CGFloat = 3
+    static let line: CGFloat = 1
     #if os(iOS)
     static let margin: CGFloat = 24
     static let button: CGFloat = 48
@@ -55,14 +71,13 @@ enum Look {
     static let button: CGFloat = 36
     static let smallButton: CGFloat = 28
     #endif
-    /// Around a button. The Mac's are smaller, so their edges are finer too.
-    static let edge: CGFloat = button > 40 ? 3 : 2
 }
 
 extension View {
-    /// Tern's colors for everything in it. Set on each window and sheet.
+    /// Tern's colors and letters for everything in it. Set on each window and sheet.
     func ternLook() -> some View {
-        foregroundStyle(Color.ink, Color.soft, Color.soft.opacity(0.7))
+        font(.tern(.body))
+            .foregroundStyle(Color.ink, Color.soft, Color.soft.opacity(0.7))
             .backgroundStyle(Color.paper)
             .tint(.ink)
             .toggleStyle(SquareToggleStyle())
@@ -71,8 +86,8 @@ extension View {
     /// The title of a screen.
     func bigTitle(_ size: CGFloat = TypeSize.big) -> some View { modifier(LargeType(size: size)) }
     /// The heading of a part of a screen.
-    func heading() -> some View { font(.system(size: TypeSize.heading)).tracking(-0.004 * TypeSize.heading) }
-    func smallHeading() -> some View { font(.system(size: TypeSize.smallHeading)).tracking(-0.004 * TypeSize.smallHeading) }
+    func heading() -> some View { font(.tern(size: TypeSize.heading)).tracking(-0.004 * TypeSize.heading) }
+    func smallHeading() -> some View { font(.tern(size: TypeSize.smallHeading)).tracking(-0.004 * TypeSize.smallHeading) }
 }
 
 enum TypeSize {
@@ -98,12 +113,12 @@ private struct LargeType: ViewModifier {
         // Big already, so it grows less than the rest when you ask for larger text.
         let points = size * (1 + (grown / 100 - 1) * 0.4)
         content
-            .font(.system(size: points))
+            .font(.tern(size: points))
             .tracking(-0.006 * points)
     }
 }
 
-/// The thick line, standing between two columns.
+/// The line, standing between two columns.
 struct Upright: View {
     var body: some View {
         Rectangle()
@@ -113,7 +128,7 @@ struct Upright: View {
     }
 }
 
-/// The thick line.
+/// The line across.
 struct Rule: View {
     var body: some View {
         Rectangle()
@@ -125,7 +140,7 @@ struct Rule: View {
 
 // ---------- buttons ----------
 
-/// A square button. It flips its colors when you press it, and shrinks for nobody.
+/// A square button. A filled one flips its colors when you press it, and shrinks for nobody.
 struct SquareButton: ButtonStyle {
     enum Kind { case filled, outlined, quiet }
 
@@ -149,7 +164,7 @@ struct SquareButton: ButtonStyle {
             .frame(minHeight: small ? Look.smallButton : Look.button)
             .background { Rectangle().fill(fill(pressed)) }
             .overlay {
-                if kind == .outlined || filled && pressed { Rectangle().strokeBorder(filled ? Color.ink : Color.line, lineWidth: Look.edge) }
+                if kind == .outlined || filled && pressed { Rectangle().strokeBorder(filled ? Color.pine : Color.line, lineWidth: Look.line) }
             }
             .contentShape(.rect)
             .opacity(enabled ? 1 : 0.35)
@@ -160,24 +175,24 @@ struct SquareButton: ButtonStyle {
 
     private var font: Font {
         #if os(iOS)
-        .system(small ? .subheadline : .body, weight: .medium)
+        .tern(small ? .subheadline : .body, .medium)
         #else
-        .system(size: small ? 12 : 13, weight: .medium)
+        .tern(size: small ? 12 : 13, .medium)
         #endif
     }
 
     private func words(_ pressed: Bool) -> Color {
         switch kind {
-        case .filled: pressed ? .ink : .paper
-        case .outlined: pressed ? .onBlock : .ink
+        case .filled: pressed ? .pine : .onPine
+        case .outlined: .ink
         case .quiet: pressed || hovering ? .ink : .soft
         }
     }
 
     private func fill(_ pressed: Bool) -> Color {
         switch kind {
-        case .filled: pressed ? .paper : .ink
-        case .outlined: pressed ? .block : hovering ? .wash : .paper
+        case .filled: pressed ? .paper : .pine
+        case .outlined: pressed ? .palePine : hovering ? .wash : .paper
         case .quiet: .clear
         }
     }
@@ -214,16 +229,16 @@ struct IconButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let lit = on || configuration.isPressed
+        let pressed = configuration.isPressed
         configuration.label
             .labelStyle(.iconOnly)
-            .foregroundStyle(lit ? Color.onBlock : Color.ink)
+            .foregroundStyle(Color.ink)
             .frame(minWidth: side, minHeight: side)
-            .background(lit ? Color.block : hovering ? Color.wash : Color.clear)
+            .background(pressed ? Color.palePine : on || hovering ? Color.wash : Color.clear)
             .contentShape(.rect)
             .opacity(enabled ? 1 : 0.35)
             .onHover { hovering = $0 }
-            .animation(lit ? nil : Motion.easeOut(0.16), value: lit)
+            .animation(pressed ? nil : Motion.easeOut(0.16), value: pressed)
     }
 }
 
@@ -246,7 +261,7 @@ struct IconButton: View {
     }
 
     var body: some View {
-        Button(action: action) { LineIcon(icon, size: size) }
+        Button(action: action) { LineIcon(icon, size: size).foregroundStyle(Color.place(icon)) }
             .buttonStyle(IconButtonStyle())
             .accessibilityLabel(label)
             .help(label)
@@ -285,11 +300,11 @@ struct SquareToggleStyle: ToggleStyle {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Rectangle()
-                    .fill(on ? Color.ink : Color.paper)
-                    .strokeBorder(on ? Color.ink : Color.line, lineWidth: Look.edge)
+                    .fill(on ? Color.pine : Color.paper)
+                    .strokeBorder(on ? Color.pine : Color.line, lineWidth: Look.line)
                     .overlay(alignment: on ? .trailing : .leading) {
                         Rectangle()
-                            .fill(on ? Color.paper : Color.ink)
+                            .fill(on ? Color.onPine : Color.soft)
                             .frame(width: Self.size.height - gap * 2, height: Self.size.height - gap * 2)
                             .padding(.horizontal, gap)
                     }
@@ -311,17 +326,17 @@ struct SquareChoices<Value: Hashable>: View {
     let choices: [(value: Value, name: String)]
 
     var body: some View {
-        HStack(spacing: -Look.edge) {
+        HStack(spacing: -Look.line) {
             ForEach(choices, id: \.value) { choice in
                 let on = choice.value == selection
                 Button { selection = choice.value } label: {
                     Text(choice.name)
-                        .font(.system(.subheadline, weight: .medium))
+                        .font(.tern(.subheadline, .medium))
                         .lineLimit(1)
-                        .foregroundStyle(on ? Color.onBlock : Color.ink)
+                        .foregroundStyle(on ? Color.onPine : Color.ink)
                         .padding(.horizontal, 6)
                         .frame(maxWidth: .infinity, minHeight: Look.smallButton)
-                        .background { Rectangle().fill(on ? Color.block : Color.paper).strokeBorder(on ? Color.block : Color.line, lineWidth: Look.edge) }
+                        .background { Rectangle().fill(on ? Color.pine : Color.paper).strokeBorder(on ? Color.pine : Color.line, lineWidth: Look.line) }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -349,7 +364,7 @@ struct MailMark: View {
             if needsYou {
                 LineIcon("needs", size: size).foregroundStyle(Color.needsYou)
             } else if unread {
-                LineIcon("unread", size: size * 0.8)
+                LineIcon("unread", size: size * 0.8).foregroundStyle(Color.pine)
             }
         }
         .frame(width: size, height: size)
@@ -363,9 +378,9 @@ struct PickMark: View {
 
     var body: some View {
         Rectangle()
-            .fill(on ? Color.ink : Color.paper)
-            .strokeBorder(on ? Color.ink : Color.line, lineWidth: 2.5)
-            .overlay { if on { LineIcon("checkmark", size: 18).foregroundStyle(Color.paper) } }
+            .fill(on ? Color.pine : Color.paper)
+            .strokeBorder(on ? Color.pine : Color.soft, lineWidth: Look.line)
+            .overlay { if on { LineIcon("checkmark", size: 18).foregroundStyle(Color.onPine) } }
             .frame(width: 24, height: 24)
             .accessibilityHidden(true)
     }
@@ -409,9 +424,7 @@ extension EmptyNote where Actions == EmptyView {
 extension View {
     /// The row of a list that you're on, filled from side to side.
     func chosenRow(_ on: Bool) -> some View {
-        environment(\.onFilledRow, on)
-            .foregroundStyle(on ? Color.onBlock : Color.ink, on ? Color.onBlock.opacity(0.78) : Color.soft)
-            .background(on ? Color.chosen : Color.clear)
+        background(on ? Color.palePine : Color.clear)
             .contentShape(.rect)
     }
 }
@@ -421,10 +434,8 @@ struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
-            .environment(\.onFilledRow, pressed)
-            .foregroundStyle(pressed ? Color.onBlock : Color.ink, pressed ? Color.onBlock : Color.soft)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(pressed ? Color.block : Color.clear)
+            .background(pressed ? Color.palePine : Color.clear)
             .contentShape(.rect)
             .animation(pressed ? nil : Motion.easeOut(0.16), value: pressed)
     }

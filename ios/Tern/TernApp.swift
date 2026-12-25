@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct TernApp: App {
+    init() { Timeless.load() }
+
     @State private var accounts = Accounts()
 
     var body: some Scene {
@@ -49,7 +51,7 @@ struct RootView: View {
     }
 }
 
-/// The undo bar: a strip along the bottom, under a thick line, for a few seconds.
+/// The undo bar: a strip along the bottom, under a line, for a few seconds.
 struct ToastView: View {
     /// Off for a second bar on a sheet, so the phone doesn't buzz twice for one change.
     var feels = true

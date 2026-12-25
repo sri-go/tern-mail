@@ -44,12 +44,11 @@ struct RichTextEditor: View {
 
 /// How the text looks while you write it, and how to read the marks back out of it.
 private enum Styling {
+    static var base: PlatformFont { Timeless.body }
     #if os(macOS)
-    static var base: NSFont { .systemFont(ofSize: 14) }
     static let color = NSColor.textColor
     static let lineSpacing: CGFloat = 3
     #else
-    static var base: UIFont { .preferredFont(forTextStyle: .body) }
     static let color = UIColor.label
     static let lineSpacing: CGFloat = 0
     #endif
@@ -99,6 +98,8 @@ private enum Styling {
         switch style {
         case .bold, .italic:
             guard let used = (attributes[askedFont] ?? attributes[.font]) as? PlatformFont else { return false }
+            // Timeless Sans doesn't say it's italic, but its name does.
+            if Timeless.has(used) { return used.fontName.contains(style == .bold ? "Bold" : "Italic") }
             let traits = used.fontDescriptor.symbolicTraits
             #if os(macOS)
             return traits.contains(style == .bold ? .bold : .italic)

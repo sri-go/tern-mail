@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-// The top of the phone's screen: a row of icons, a big title and the thick line under it. The line stays
+// The top of the phone's screen: a row of icons, a big title and the line under it. The line stays
 // while the pages turn below it. On Today it's your day, and the bird stands on it at the time it is; in a
 // list the bird waits in the corner, and takes you back to Today.
 
@@ -127,7 +127,6 @@ struct MailHeader<Leading: View, Trailing: View>: View {
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(shown)
                 .bigTitle()
-                .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.45)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
@@ -136,7 +135,7 @@ struct MailHeader<Leading: View, Trailing: View>: View {
             Spacer(minLength: 0)
             if !subtitle.isEmpty {
                 Text(subtitle)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(Color.soft)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -156,7 +155,7 @@ struct MailHeader<Leading: View, Trailing: View>: View {
     private func caret(_ pulled: CGFloat) -> some View {
         Rectangle()
             .fill(Color.ink)
-            .frame(width: 4, height: 50)
+            .frame(width: 2, height: 50)
             .scaleEffect(y: min(max((pulled - 16) / (SearchPull.enough - 16), 0), 1), anchor: .bottom)
             .offset(x: Look.margin, y: Header.row + 12 + pulled * 0.75)
             .accessibilityHidden(true)
@@ -164,7 +163,7 @@ struct MailHeader<Leading: View, Trailing: View>: View {
     }
 }
 
-/// The thick line, the day that hangs from it, and the bird.
+/// The line, the day that hangs from it, and the bird.
 private struct DayLine: View {
     @Environment(AppModel.self) private var model
     let shown: Bool
@@ -204,14 +203,14 @@ private struct DayLine: View {
                 ForEach(events) { event in
                     let from = x(hour(event.from)), to = x(hour(event.to))
                     Rectangle()
-                        .fill(Color.ink)
+                        .fill(Color.pine)
                         .frame(width: max(4, to - from), height: lit(event) ? 17 : 9)
                         .offset(x: from, y: line + Look.line)
                         .animation(Motion.quick, value: lit(event))
                 }
                 ForEach([8, 12, 16, 20], id: \.self) { hour in
                     Text("\((hour + 11) % 12 + 1)")
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(Color.soft)
                         .offset(x: x(Double(hour)), y: line + 18)
                         .opacity(motion.time == nil ? 1 : 0)

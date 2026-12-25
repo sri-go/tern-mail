@@ -19,7 +19,7 @@ struct SignInView: View {
             Spacer()
             if let error {
                 Text(error)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(Color.problem)
             }
             Button {
@@ -46,7 +46,7 @@ struct SignInView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(12)
-                        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.edge))
+                        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.line))
                 }
             }
         }

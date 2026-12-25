@@ -198,10 +198,10 @@ struct MacSettingsView: View {
                         .accessibilityLabel("Clear")
                 }
             }
-            .font(.system(size: 13))
+            .font(.tern(size: 13))
             .padding(.horizontal, 9)
             .frame(height: 34)
-            .overlay { Rectangle().strokeBorder(searching ? Color.ink : Color.line, lineWidth: Look.edge) }
+            .overlay { Rectangle().strokeBorder(searching ? Color.pine : Color.line, lineWidth: Look.line) }
             .padding(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 ForEach(Page.allCases) { one in
@@ -227,7 +227,7 @@ struct MacSettingsView: View {
     private func matches(_ found: [Setting]) -> some View {
         if found.isEmpty {
             Text("No settings found")
-                .font(.system(size: 13))
+                .font(.tern(size: 13))
                 .foregroundStyle(.softer)
                 .padding(.top, 12)
             Spacer(minLength: 0)
@@ -241,9 +241,9 @@ struct MacSettingsView: View {
                                     LineIcon(setting.page.icon, size: 18)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(setting.rawValue)
-                                            .font(.system(size: 13))
+                                            .font(.tern(size: 13))
                                         Text(setting.page.title)
-                                            .font(.system(size: 11))
+                                            .font(.tern(size: 11))
                                             .foregroundStyle(.softer)
                                     }
                                     Spacer(minLength: 0)
@@ -312,7 +312,7 @@ struct MacSettingsView: View {
                 // Each account has its own.
                 if page != .account, let email = model.sendsFrom {
                     Text(email)
-                        .font(.system(size: 13))
+                        .font(.tern(size: 13))
                         .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
@@ -371,10 +371,10 @@ private struct AccountPage: View {
                         AccountBadge(account: other, size: 28)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(other.email)
-                                .font(.system(size: 14))
+                                .font(.tern(size: 14))
                             if let note = other.note {
                                 Text(note)
-                                    .font(.system(size: 12.5))
+                                    .font(.tern(size: 12.5))
                                     .foregroundStyle(other.problem == nil ? Color.secondary : Color.problem)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -570,7 +570,7 @@ private struct AgentsPage: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text("Copy it now. It shows only once.")
-                            .font(.system(size: 12.5))
+                            .font(.tern(size: 12.5))
                             .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 0)
@@ -581,7 +581,7 @@ private struct AgentsPage: View {
             }
         }
         Text("Agents can read, sort and draft. Only you can send.")
-            .font(.system(size: 12.5))
+            .font(.tern(size: 12.5))
             .foregroundStyle(.softer)
             .padding(.horizontal, SettingsCard<EmptyView>.side)
             .padding(.top, 4)
@@ -594,7 +594,7 @@ private struct AgentsPage: View {
 
 // ---------- pieces ----------
 
-/// Settings that belong together, with a thick line over each.
+/// Settings that belong together, with a line over each.
 private struct SettingsCard<Rows: View>: View {
     static var side: CGFloat { 32 }
     @ViewBuilder let rows: Rows
@@ -630,15 +630,15 @@ private struct SettingsRow<Control: View>: View {
             // Room for the found setting's line between the two.
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.system(size: 14))
+                    .font(.tern(size: 14))
                     .overlay(alignment: .bottom) { FoundLine(setting: setting) }
                 Text(detail)
-                    .font(.system(size: 12.5))
+                    .font(.tern(size: 12.5))
                     .foregroundStyle(.softer)
                     .textSelection(.enabled)
                 if let problem {
                     Text(problem)
-                        .font(.system(size: 12.5))
+                        .font(.tern(size: 12.5))
                         .foregroundStyle(Color.problem)
                         .textSelection(.enabled)
                 }
@@ -681,7 +681,7 @@ private struct FoundLine: View {
     var body: some View {
         Squiggle()
             .trim(from: 0, to: drawn)
-            .stroke(Color.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            .stroke(Color.pine, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             .frame(height: 2.5)
             // Just under the letters, in the gap above the text that explains the setting.
             .offset(y: 3)
@@ -774,7 +774,7 @@ struct MacSignInView: View {
             .keyboardShortcut(.defaultAction)
             .disabled(busy)
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color.paper.ignoresSafeArea() }

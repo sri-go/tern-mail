@@ -109,7 +109,7 @@ struct MacCommandPalette: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, command in
                         if grouped && (i == 0 || shown[i - 1].group != command.group) {
                             header(command.group)
-                                .font(.system(size: 13))
+                                .font(.tern(size: 13))
                                 .foregroundStyle(.softer)
                                 .lineLimit(1)
                                 .padding(.horizontal, 32)
@@ -144,11 +144,11 @@ struct MacCommandPalette: View {
             LineIcon(command.icon, size: 20)
                 .frame(width: 22)
             Text(title)
-                .font(.system(size: 15))
+                .font(.tern(size: 15))
                 .lineLimit(1)
             Spacer(minLength: 16)
             Text(command.shortcut)
-                .font(.system(size: 13))
+                .font(.tern(size: 13))
                 .foregroundStyle(.softer)
         }
         .padding(.horizontal, 32)
@@ -159,7 +159,7 @@ struct MacCommandPalette: View {
     private func header(_ group: String) -> Text {
         let name = Text(group)
         guard group == "This thread", let t = thread else { return name }
-        return name + Text("  " + (t.subject.isEmpty ? "(no subject)" : t.subject)).fontWeight(.regular)
+        return name + Text("  " + (t.subject.isEmpty ? "(no subject)" : t.subject))
     }
 
     // ---------- choosing and running ----------

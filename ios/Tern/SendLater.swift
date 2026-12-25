@@ -181,7 +181,7 @@ private struct SendLaterPicker: View {
     var body: some View {
         VStack(spacing: 20) {
             Text("Send later")
-                .font(.body)
+                .font(.tern(.body))
             DatePicker("Send at", selection: $date, in: Date.now.addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.graphical)
                 .tint(.control)
@@ -219,12 +219,12 @@ struct ScheduledRow: View {
                 Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
                     .lineLimit(1)
                 Text(draft.recipients)
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                 if let at = draft.sendAt {
                     Label("Sends \(SendLater.time(at.serverDate))", icon: "clock")
-                        .font(.caption)
+                        .font(.tern(.caption))
                         .foregroundStyle(Color.ink)
                 }
             }
@@ -251,7 +251,7 @@ struct SendProblem: View {
     var body: some View {
         if let problem = draft.sendError {
             Label(problem, icon: "exclamationmark.triangle")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(Color.problem)
         }
     }

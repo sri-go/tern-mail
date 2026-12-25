@@ -71,7 +71,7 @@ struct ConnectCalendarButton: View {
             .disabled(busy)
             if let error {
                 Text(error)
-                    .font(.callout)
+                    .font(.tern(.callout))
                     .foregroundStyle(Color.problem)
             }
         }
@@ -123,7 +123,7 @@ private struct AppleCalendarRefused: View {
 
     var body: some View {
         Text(Self.words)
-            .font(.callout)
+            .font(.tern(.callout))
             .foregroundStyle(.softer)
         if let url = Self.settings { Link("Open Settings", destination: url) }
     }
@@ -153,7 +153,7 @@ struct CalendarChoices: View {
                 Text("Apple Calendar")
             } footer: {
                 Text("Read on \(Self.device) and never sent anywhere, not even to your Tern server. An event that's also in Google Calendar shows once.")
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
             }
             if apple.isOn {
@@ -200,7 +200,7 @@ struct CalendarNotice: View {
     var body: some View {
         if let text {
             Label(text, icon: "exclamationmark.triangle")
-                .font(.caption)
+                .font(.tern(.caption))
                 .foregroundStyle(.softer)
                 .lineLimit(1)
                 .help(model.calendar.problem ?? text)
@@ -253,27 +253,24 @@ extension CalendarEvent {
 }
 
 extension CalendarStore {
-    /// Whether it's in the calendar you write in, which is drawn filled. The others are outlines.
+    /// Whether it's in the calendar you write in, which is green. The others are blue.
     func isYours(_ event: CalendarEvent) -> Bool { own.first.map { $0.name == event.calendar } ?? !event.isApple }
 }
 
-/// In front of an event: filled for the calendar you write in, an outline for the others, and red when an
-/// invitation waits for your answer.
+/// In front of an event: green for the calendar you write in, blue for the others, yellow for a whole day, and red
+/// when an invitation waits for your answer.
 struct EventMark: View {
     @Environment(AppModel.self) private var model
     let event: CalendarEvent
     var size: CGFloat = 12
 
     var body: some View {
-        let yours = model.calendar.isYours(event)
         Group {
             if event.waitsForYou {
                 LineIcon("needs", size: size * 1.6)
                     .foregroundStyle(Color.needsYou)
             } else {
-                Rectangle()
-                    .fill(yours ? Color.ink : Color.clear)
-                    .strokeBorder(Color.ink, lineWidth: size * 0.23)
+                Rectangle().fill(event.isBanner ? Color.sand : model.calendar.isYours(event) ? Color.pine : Color.sea)
             }
         }
         .frame(width: size, height: size)
@@ -296,7 +293,6 @@ struct EventRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(event.isBanner ? "All day" : DayRow<EmptyView>.clock(event.from))
-                .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .padding(.trailing, 6)
@@ -353,10 +349,10 @@ private struct AnswerButtons: View {
                 }
                 if event.seriesId != nil {
                     Toggle("Answer for every one in the series", isOn: $wholeSeries)
-                        .font(.callout)
+                        .font(.tern(.callout))
                 } else if event.repeats == true {
                     Text("This event repeats. Your answer covers every one.")
-                        .font(.caption)
+                        .font(.tern(.caption))
                         .foregroundStyle(.softer)
                 }
             }
@@ -497,7 +493,7 @@ struct EventDetail: View {
             if !event.guests.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(event.guests.count == 1 ? "1 guest" : "\(event.guests.count) guests")
-                        .font(.callout)
+                        .font(.tern(.callout))
                         .foregroundStyle(.softer)
                     ForEach(event.guests, id: \.self) { guest in
                         Label {

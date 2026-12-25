@@ -211,13 +211,13 @@ private struct WeekStrip: View {
                 Button { calendar.pick(day) } label: {
                     VStack(spacing: 4) {
                         Text(day.formatted(.dateTime.weekday(.narrow)))
-                            .font(.footnote)
+                            .font(.tern(.footnote))
                             .foregroundStyle(.softer)
                         Text(day.formatted(.dateTime.day()))
-                            .foregroundStyle(today ? Color.onBlock : .ink)
+                            .foregroundStyle(today ? Color.onPine : .ink)
                             .frame(width: 44, height: 44)
-                            .background(today ? Color.block : .clear)
-                            .overlay { if picked, !today { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) } }
+                            .background(today ? Color.pine : .clear)
+                            .overlay { if picked, !today { Rectangle().strokeBorder(Color.soft, lineWidth: Look.line) } }
                         Rectangle()
                             .fill(Color.soft)
                             .frame(width: 5, height: 5)

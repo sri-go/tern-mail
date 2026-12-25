@@ -17,7 +17,7 @@ struct SettingsView: View {
                     LabeledContent("Signed in as", value: model.account?.email ?? "…")
                     if model.account?.demo == true {
                         Text("This is the demo: a made-up inbox. Nothing you send leaves it.")
-                            .font(.footnote)
+                            .font(.tern(.footnote))
                             .foregroundStyle(.softer)
                     } else {
                         LabeledContent("Gmail", value: model.account?.gmailConnected == true ? "Connected" : "Not connected")
@@ -26,7 +26,7 @@ struct SettingsView: View {
                         }
                         if let problem = model.account?.lastSyncError {
                             Text(problem)
-                                .font(.footnote)
+                                .font(.tern(.footnote))
                                 .foregroundStyle(Color.problem)
                             if accounts.canAdd { SignInAgainButton(title: "Sign in again", problem: $accountProblem) }
                         }
@@ -60,7 +60,7 @@ struct SettingsView: View {
                         }
                         if let problem = sorter.lastError {
                             Text(problem)
-                                .font(.footnote)
+                                .font(.tern(.footnote))
                                 .foregroundStyle(Color.problem)
                         }
                     } header: {
@@ -95,7 +95,7 @@ struct SettingsView: View {
                         ReplyModelPicker()
                         if replies.ahead, let problem = replies.lastError {
                             Text(problem)
-                                .font(.footnote)
+                                .font(.tern(.footnote))
                                 .foregroundStyle(Color.problem)
                         }
                     } header: {
@@ -220,7 +220,7 @@ struct SettingsView: View {
                                     .truncationMode(.middle)
                                 if account.id != accounts.openId, let note = account.note {
                                     Text(note)
-                                        .font(.footnote)
+                                        .font(.tern(.footnote))
                                         .foregroundStyle(account.problem == nil ? Color.soft : Color.problem)
                                 }
                             }
@@ -240,7 +240,7 @@ struct SettingsView: View {
             if model.accountId != Accounts.first { RemoveAccountButton(title: "Remove this account", problem: $accountProblem) }
             if let accountProblem {
                 Text(accountProblem)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(Color.problem)
             }
         } header: {

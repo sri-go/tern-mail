@@ -30,13 +30,13 @@ struct MacFormatBar: View {
             button("Link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() } label: { LineIcon("link", size: 17) }
         }
         .buttonStyle(.plain)
-        .font(.system(size: 13))
+        .font(.tern(size: 13))
     }
 
     private var gap: some View {
         Rectangle()
             .fill(Color.line)
-            .frame(width: 2, height: 16)
+            .frame(width: Look.line, height: 16)
             .padding(.horizontal, 5)
     }
 
@@ -134,7 +134,7 @@ struct MacFormatBar: View {
         Button(action: action) {
             fill()
                 .frame(width: 20, height: 20)
-                .overlay { if on { Rectangle().strokeBorder(Color.ink, lineWidth: 2).padding(-4) } }
+                .overlay { if on { Rectangle().strokeBorder(Color.ink, lineWidth: Look.line).padding(-4) } }
                 .frame(width: 22, height: 22)
                 .contentShape(.rect)
         }

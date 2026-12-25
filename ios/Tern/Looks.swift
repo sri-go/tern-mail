@@ -86,6 +86,7 @@ nonisolated enum Looks {
         let scale = sizes.first { $0.id == size }?.scale ?? 1
         guard family != nil || scale != 1 || bold || italic else { return base }
         let points = (base.pointSize * scale).rounded()
+        if family == nil, Timeless.has(base) { return Timeless.font(points, bold: bold, italic: italic) }
         #if os(macOS)
         let plain = family.map { NSFontDescriptor(fontAttributes: [.family: $0]) } ?? base.fontDescriptor
         var traits: NSFontDescriptor.SymbolicTraits = []

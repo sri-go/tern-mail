@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Settings and the pages like it: sections with a big heading and a thick line after each, instead of Apple's
+// Settings and the pages like it: sections with a big heading and a line after each, instead of Apple's
 // rounded groups. Both apps use it.
 
 struct PaperFormStyle: FormStyle {
@@ -46,7 +46,7 @@ private struct PaperForm<Content: View>: View {
                         }
                         if !section.footer.isEmpty {
                             section.footer
-                                .font(.footnote)
+                                .font(.tern(.footnote))
                                 .foregroundStyle(Color.soft)
                                 .lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +141,7 @@ extension View {
 
 #if os(macOS)
 extension View {
-    /// The buttons at the bottom of a sheet, under a thick line.
+    /// The buttons at the bottom of a sheet, under a line.
     func sheetButtons<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {

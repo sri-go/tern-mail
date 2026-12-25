@@ -37,7 +37,7 @@ struct MacReviewList: View {
                     ForEach(model.agentActions.prefix(60)) { did($0) }
                 }
             }
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
         }
         .focusable()
         .focusEffectDisabled()
@@ -135,7 +135,7 @@ struct MacReviewList: View {
                 }
                 if !action.reason.isEmpty {
                     Text(action.reason)
-                        .font(.system(size: 12))
+                        .font(.tern(size: 12))
                         .foregroundStyle(.softer)
                         .lineLimit(2)
                 }

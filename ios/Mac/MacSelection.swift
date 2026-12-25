@@ -192,7 +192,7 @@ struct MacPickedPane: View {
             }
             .padding(.vertical, 8)
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.paper)
     }
@@ -207,7 +207,7 @@ struct MacPickedPane: View {
                 Text(title)
                 Spacer(minLength: 8)
                 Text(key)
-                    .font(.system(size: 13))
+                    .font(.tern(size: 13))
                     .foregroundStyle(.softer)
             }
         }

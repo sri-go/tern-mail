@@ -154,6 +154,7 @@ private struct StarButton: View {
             ui.toggleStar(threads, model: model)
         } label: {
             Label(starred ? "Unstar" : "Star", icon: starred ? "star.fill" : "star")
+                .foregroundStyle(starred ? Color.sand : Color.ink)
         }
         .help("Star (S)")
         .disabled(threads.isEmpty)
@@ -288,7 +289,7 @@ private struct MacThreadPane: View {
                     .padding(.horizontal, MacReadingPane.side)
             }
             if let detail {
-                // Emails run the full width of the pane, with a thick line between them.
+                // Emails run the full width of the pane, with a line between them.
                 VStack(spacing: 0) {
                     ForEach(detail.messages) { message in
                         let many = detail.messages.count > 1
@@ -413,7 +414,7 @@ struct MacCollapsedMessage: View {
                     .foregroundStyle(.softer)
                 LineIcon("chevron.down", size: 16)
             }
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
             .padding(.horizontal, MacReadingPane.side)
             .padding(.vertical, 16)
             .contentShape(.rect)
@@ -437,7 +438,7 @@ struct MacMessageCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(message.sender)
                         Text(message.fromEmail)
-                            .font(.system(size: 12))
+                            .font(.tern(size: 12))
                             .foregroundStyle(.softer)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -466,7 +467,7 @@ struct MacMessageCard: View {
                 }
                 if let recipients = message.recipients {
                     Text(recipients)
-                        .font(.system(size: 12))
+                        .font(.tern(size: 12))
                         .foregroundStyle(.softer)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -479,7 +480,7 @@ struct MacMessageCard: View {
                         .padding(.top, 14)
                 }
             }
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
             .padding(.horizontal, MacReadingPane.side)
             .padding(.vertical, 18)
             // HTML mail runs the full width of the pane, with no box of its own.
@@ -493,7 +494,7 @@ struct MacMessageCard: View {
             }
             if let status = message.readStatus {
                 Label(status.label, icon: status.opens > 0 ? "eye" : "eye.slash")
-                    .font(.system(size: 12))
+                    .font(.tern(size: 12))
                     .foregroundStyle(.softer)
                     .padding(.horizontal, MacReadingPane.side)
                     .padding(.vertical, 16)
@@ -522,7 +523,7 @@ struct MacDraftCard: View {
                     .heading()
             }
             Text(draft.recipients)
-                .font(.system(size: 12))
+                .font(.tern(size: 12))
                 .foregroundStyle(.softer)
             Text(draft.content.attributed)
                 .textSelection(.enabled)
@@ -530,7 +531,7 @@ struct MacDraftCard: View {
                 .padding(.vertical, 8)
             if !draft.reason.isEmpty {
                 Text(draft.reason)
-                    .font(.system(size: 12))
+                    .font(.tern(size: 12))
                     .foregroundStyle(.softer)
             }
             DraftExtras(draft: draft)
@@ -560,7 +561,7 @@ struct MacDraftCard: View {
             }
             .padding(.top, 8)
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .padding(.horizontal, MacReadingPane.side)
         .padding(.vertical, 24)
     }
@@ -588,7 +589,7 @@ struct MacInlineReply: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(recipients)
-                .font(.system(size: 12))
+                .font(.tern(size: 12))
                 .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -603,7 +604,7 @@ struct MacInlineReply: View {
             DraftFiles(writer: writer)
             if let error = writer.error {
                 Text(error)
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .foregroundStyle(Color.problem)
             }
             HStack(spacing: 8) {
@@ -645,7 +646,7 @@ struct MacInlineReply: View {
                 // Only where there's room for it.
                 ViewThatFits(in: .horizontal) {
                     Text("Esc to go back")
-                        .font(.system(size: 12))
+                        .font(.tern(size: 12))
                         .foregroundStyle(.softer)
                         .fixedSize()
                     Color.clear.frame(width: 0, height: 1)
@@ -654,7 +655,7 @@ struct MacInlineReply: View {
             }
         }
         .padding(18)
-        .overlay { Rectangle().strokeBorder(control.focused ? Color.ink : Color.line, lineWidth: Look.line) }
+        .overlay { Rectangle().strokeBorder(control.focused ? Color.pine : Color.line, lineWidth: Look.line) }
         .macFileDrop(writer)
         .task(id: writer.id) { await writer.start() }
         // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.

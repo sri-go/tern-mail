@@ -360,7 +360,7 @@ struct ThreadRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(thread.correspondent)
-                        .fontWeight(thread.unread ? .semibold : .regular)
+                        .font(.tern(.body, thread.unread ? .semibold : .regular))
                         .lineLimit(1)
                     if thread.messageCount > 1 {
                         Text("\(thread.messageCount)")
@@ -369,17 +369,23 @@ struct ThreadRow: View {
                     Spacer(minLength: 8)
                     if thread.starred {
                         LineIcon("star.fill", size: 15)
+                            .foregroundStyle(Color.sand)
                             .accessibilityLabel("Starred")
                     }
                     Text(Fmt.short(thread.lastMessageAt))
                         .foregroundStyle(.softer)
-                        .monospacedDigit()
                         .fixedSize()
                 }
-                Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .foregroundStyle(.softer)
-                    .lineLimit(1)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places?.subjects[thread.id] = $0 }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
+                        .foregroundStyle(.softer)
+                        .lineLimit(1)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places?.subjects[thread.id] = $0 }
+                    if let tag = model.tag(on: thread) {
+                        Spacer(minLength: 0)
+                        LabelTag(name: tag.name)
+                    }
+                }
                 if let found, !thread.snippet.isEmpty {
                     Text(Found.around(found, in: thread.snippet))
                         .foregroundStyle(.softer)

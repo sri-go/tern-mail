@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The main window: the day along the top, and under it the sections, the mail and the open email side by side
-/// with a thick line between them.
+/// with a line between them.
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -321,7 +321,11 @@ struct MacSidebar: View {
         let on = ui.sidebar == id
         return Button { ui.choose(id, model: model) } label: {
             HStack(spacing: 12) {
-                LineIcon(icon, size: 19)
+                if MailLabel.hasColor(title), id.hasPrefix("label:") {
+                    LabelSquare(name: title).frame(width: 19)
+                } else {
+                    LineIcon(icon, size: 19).foregroundStyle(Color.place(icon))
+                }
                 Text(title)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -347,7 +351,7 @@ struct MacSidebarButton: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
             .padding(.horizontal, Look.margin - 1)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .background(hovering && !on ? Color.wash : .clear)
@@ -549,7 +553,7 @@ struct MacWritingRow: View {
                 .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
             .padding(.horizontal, Look.margin)
             .padding(.vertical, 12)
             .chosenRow(lit)
@@ -593,7 +597,7 @@ struct MacThreadRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(thread.sender)
-                        .fontWeight(unread ? .semibold : .regular)
+                        .font(.tern(size: 14, unread ? .semibold : .regular))
                         .lineLimit(1)
                     if stackCount > 1 {
                         Text("\(stackCount.formatted()) emails")
@@ -606,16 +610,22 @@ struct MacThreadRow: View {
                     Spacer(minLength: 4)
                     if thread.starred {
                         LineIcon("star.fill", size: 13)
+                            .foregroundStyle(Color.sand)
                             .accessibilityLabel("Starred")
                     }
                     Text(Fmt.short(thread.lastMessageAt))
-                        .monospacedDigit()
                         .fixedSize()
                         .foregroundStyle(.softer)
                 }
-                Text(stack.count > 1 ? stack.map(title).joined(separator: " · ") : title(thread))
-                    .foregroundStyle(.softer)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(stack.count > 1 ? stack.map(title).joined(separator: " · ") : title(thread))
+                        .foregroundStyle(.softer)
+                        .lineLimit(1)
+                    if let tag = model.tag(on: thread) {
+                        Spacer(minLength: 0)
+                        LabelTag(name: tag.name)
+                    }
+                }
                 if let found, !thread.snippet.isEmpty {
                     Text(Found.around(found, in: thread.snippet))
                         .foregroundStyle(.softer)
@@ -623,14 +633,14 @@ struct MacThreadRow: View {
                 }
             }
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .padding(.horizontal, Look.margin)
         .padding(.vertical, 11)
         // While several are selected they're all filled, so where J and K are needs its own mark.
         .overlay {
             if ui.picking, ui.selectedThread == thread.id {
                 Rectangle()
-                    .strokeBorder(Color.onBlock, lineWidth: 2)
+                    .strokeBorder(Color.pine, lineWidth: Look.line)
                     .padding(4)
             }
         }

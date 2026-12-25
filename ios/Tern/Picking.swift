@@ -110,7 +110,7 @@ struct PickBar: View {
         VStack(spacing: 3) {
             LineIcon(icon, size: 26)
             Text(title)
-                .font(.caption)
+                .font(.tern(.caption))
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
@@ -125,8 +125,8 @@ private struct PickBarButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(configuration.isPressed ? Color.onBlock : Color.ink)
-            .background(configuration.isPressed ? Color.block : Color.clear)
+            .foregroundStyle(Color.ink)
+            .background(configuration.isPressed ? Color.palePine : Color.clear)
             .opacity(enabled ? 1 : 0.35)
     }
 }

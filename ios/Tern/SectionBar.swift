@@ -56,7 +56,7 @@ struct SectionBar: View {
         var items = model.barPlaces.map { place -> Item in
             // Starred, Snoozed and Sent hold mail you've dealt with, so they stay plain.
             guard place.inInbox else { return Item(id: place.id, name: place.name, icon: place.icon) }
-            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .ink)
+            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .pine)
         }
         if showsReview {
             items.append(Item(id: Self.review, name: "Review", icon: "text.bubble", count: waiting, light: waiting > 0 ? .needsYou : nil))
@@ -153,11 +153,11 @@ struct SectionBar: View {
                 .frame(width: on ? 20 : 7, height: 7)
                 .opacity(out ? 0 : item.light != nil || on ? 1 : 0.45)
             Rectangle()
-                .fill(filled ? Color.block : .clear)
+                .fill(filled ? Color.pine : .clear)
                 .frame(width: side, height: 48)
                 .opacity(out ? 1 : 0)
             LineIcon(item.icon, size: 28)
-                .foregroundStyle(filled ? Color.onBlock : item.light ?? .ink)
+                .foregroundStyle(filled ? Color.onPine : item.light ?? .ink)
                 .opacity(out ? 1 : 0)
         }
         .animation(Motion.quick, value: on)
@@ -167,12 +167,12 @@ struct SectionBar: View {
     private func name(_ item: Item) -> some View {
         Text(Self.title(item))
             .monospacedDigit()
-            .foregroundStyle(Color.onBlock)
+            .foregroundStyle(Color.onPine)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 16)
             .frame(height: 42)
-            .background(Color.block)
+            .background(Color.pine)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameWidth = $0 }
     }
 

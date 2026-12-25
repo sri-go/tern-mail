@@ -173,7 +173,6 @@ struct DayRow<Content: View>: View {
                 case .none: Color.clear.frame(height: 1)
                 case .at(let date):
                     Text(Self.clock(date))
-                        .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .padding(.trailing, 6)
@@ -184,6 +183,7 @@ struct DayRow<Content: View>: View {
                         .accessibilityLabel("Needs a reply")
                 case .icon(let name):
                     LineIcon(name)
+                        .foregroundStyle(Color.place(name))
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
                         .accessibilityHidden(true)
                 }
@@ -333,12 +333,12 @@ struct TodayMailRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(thread.correspondent)
-                    .fontWeight(thread.unread ? .semibold : .regular)
+                    .font(.tern(.body, thread.unread ? .semibold : .regular))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if reply.yours || reply.ready {
                     Text(reply.yours ? "Your draft" : "Draft ready")
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(.softer)
                         .fixedSize()
                 }
@@ -396,7 +396,6 @@ struct TodayPackageRow: View {
                     .lineLimit(1)
                 Text(when)
                     .foregroundStyle(.softer)
-                    .monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
@@ -461,7 +460,6 @@ struct TodayFoot: View {
                     if !detail.isEmpty {
                         Text(detail)
                             .foregroundStyle(.softer)
-                            .monospacedDigit()
                             .lineLimit(1)
                     }
                 }

@@ -110,7 +110,7 @@ struct ComposerView: View {
             KeptHereNote(writer: writer)
             if writer.forwardOf != nil {
                 Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
-                    .font(.caption)
+                    .font(.tern(.caption))
                     .foregroundStyle(.softer)
             }
         }
@@ -188,7 +188,7 @@ private struct ComposeHeader: View {
     }
 }
 
-/// Along the top of the keyboard, under a thick line: the ways to format, writing it for you, and what to add.
+/// Along the top of the keyboard, under a line: the ways to format, writing it for you, and what to add.
 private struct ComposeBar: View {
     let writer: DraftWriter
     let control: RichTextControl
@@ -261,7 +261,7 @@ private struct ComposeProblem: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Text(text)
-                .font(.footnote)
+                .font(.tern(.footnote))
                 .foregroundStyle(Color.problem)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Dismiss", icon: "xmark", action: close)

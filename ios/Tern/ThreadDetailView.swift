@@ -42,7 +42,7 @@ struct ThreadDetailView: View {
                     .padding(.leading, Look.margin - 2)
                     .padding(.trailing, Look.margin)
                     .padding(.top, 10)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 16)
                     .zIndex(1)
                     content
                         .modifier(ComesAfterTitle(grown: grown, rise: 24))
@@ -76,6 +76,12 @@ struct ThreadDetailView: View {
 
     @ViewBuilder
     private var content: some View {
+        let labels = (detail?.labels ?? thread.labels).compactMap(model.labelName)
+        if !labels.isEmpty {
+            LabelChips(names: labels)
+                .padding(.horizontal, Look.margin)
+                .padding(.bottom, 24)
+        }
         if let detail {
             ForEach(Array(detail.messages.enumerated()), id: \.element.id) { i, message in
                 VStack(spacing: 0) {
@@ -285,18 +291,18 @@ struct MessageCard: View {
                         .lineLimit(1)
                     Spacer()
                     Text(Fmt.long(message.date))
-                        .font(.subheadline)
+                        .font(.tern(.subheadline))
                         .foregroundStyle(.softer)
                         .fixedSize()
                 }
                 Text(message.fromEmail)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let recipients = message.recipients {
                     Text(recipients)
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(.softer)
                         .lineLimit(2)
                 }
@@ -311,7 +317,7 @@ struct MessageCard: View {
             AttachmentList(message: message)
             if let status = message.readStatus {
                 Text(status.label)
-                    .font(.footnote)
+                    .font(.tern(.footnote))
                     .foregroundStyle(.softer)
             }
         }

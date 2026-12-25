@@ -35,7 +35,7 @@ struct WriteForMe: View {
                 }
             }
             .buttonStyle(.borderless)
-            .font(.callout)
+            .font(.tern(.callout))
         }
     }
 }

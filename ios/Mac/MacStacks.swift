@@ -127,8 +127,8 @@ struct Pile: ViewModifier {
             .overlay(alignment: .bottomLeading) {
                 if on {
                     VStack(alignment: .leading, spacing: 2) {
-                        Rectangle().frame(width: 30, height: 2)
-                        Rectangle().frame(width: 18, height: 2)
+                        Rectangle().frame(width: 30, height: Look.line)
+                        Rectangle().frame(width: 18, height: Look.line)
                     }
                     .foregroundStyle(.softer)
                     .padding(.leading, Look.margin + MacThreadRow.mark)
@@ -165,7 +165,7 @@ struct MacStackHeader: View {
                 Text("Fold")
                     .foregroundStyle(.softer)
             }
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
             .padding(.horizontal, Look.margin)
             .padding(.vertical, 10)
             .contentShape(.rect)
@@ -235,7 +235,6 @@ struct MacConversationMessageRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Text(Fmt.short(message.date))
-                    .monospacedDigit()
                     .fixedSize()
                     .foregroundStyle(.softer)
             }
@@ -243,7 +242,7 @@ struct MacConversationMessageRow: View {
                 .foregroundStyle(.softer)
                 .lineLimit(1)
         }
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .padding(.leading, Look.margin + MacThreadRow.mark)
         .padding(.trailing, Look.margin)
         .padding(.vertical, 10)

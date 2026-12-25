@@ -172,10 +172,9 @@ struct CleanupView: View {
                             Spacer()
                             if let progress = desk.progress {
                                 Text("\(progress.done) of \(progress.of)")
-                                    .monospacedDigit()
                             } else if never.count > 1 {
                                 Button("Unsubscribe from All") { confirmAll = true }
-                                    .font(.subheadline)
+                                    .font(.tern(.subheadline))
                                     .buttonStyle(.quiet)
                                     .disabled(!desk.busy.isEmpty)
                                     .confirmationDialog("Unsubscribe from \(never.count) senders?", isPresented: $confirmAll, titleVisibility: .visible) {
@@ -364,7 +363,7 @@ private struct CleanupRow: View {
 
     private var about: some View {
         Text(sender.choice == nil ? sender.opened : sender.outcome)
-            .font(.footnote)
+            .font(.tern(.footnote))
             .foregroundStyle(.softer)
     }
 
@@ -372,7 +371,7 @@ private struct CleanupRow: View {
     private var address: some View {
         if sender.title != sender.email {
             Text(sender.email)
-                .font(.footnote)
+                .font(.tern(.footnote))
                 .foregroundStyle(.softer)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -382,7 +381,7 @@ private struct CleanupRow: View {
     private var page: some View {
         if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
             Link("Unsubscribe on their page", destination: page)
-                .font(.footnote)
+                .font(.tern(.footnote))
                 .padding(.top, 10)
         }
     }
@@ -437,8 +436,8 @@ private struct EmailSquares: View {
         HStack(spacing: 4) {
             ForEach(0..<shown, id: \.self) { i in
                 Rectangle()
-                    .fill(i < filled ? Color.ink : Color.clear)
-                    .strokeBorder(Color.ink, lineWidth: 2)
+                    .fill(i < filled ? Color.pine : Color.clear)
+                    .strokeBorder(i < filled ? Color.pine : Color.soft, lineWidth: Look.line)
                     .frame(width: 11, height: 11)
             }
         }
@@ -507,16 +506,16 @@ private struct CleanupMailView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                            .fontWeight(thread.unread ? .semibold : .regular)
+                            .font(.tern(.body, thread.unread ? .semibold : .regular))
                             .lineLimit(2)
                         Spacer(minLength: 4)
                         Text(Fmt.short(thread.lastMessageAt))
-                            .font(.caption)
+                            .font(.tern(.caption))
                             .fixedSize()
                             .foregroundStyle(.softer)
                     }
                     Text(thread.snippet)
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(.softer)
                         .lineLimit(2)
                     if stays {
@@ -526,7 +525,7 @@ private struct CleanupMailView: View {
                                 .accessibilityHidden(true)
                             Text("Would stay in your inbox")
                         }
-                        .font(.caption)
+                        .font(.tern(.caption))
                         .foregroundStyle(Color.ink)
                     }
                 }
@@ -566,9 +565,9 @@ private struct CleanupEmailView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(message.sender)
-                                    .font(.subheadline)
+                                    .font(.tern(.subheadline))
                                 Text(Fmt.long(message.date))
-                                    .font(.caption)
+                                    .font(.tern(.caption))
                                     .foregroundStyle(.softer)
                             }
                             MessageBodyView(message: message)
@@ -605,9 +604,9 @@ private struct CleanupEmailView: View {
 /// Above the inbox while `AppModel.offersCleanup`.
 struct CleanupHint: View {
     #if os(iOS)
-    private static let font = Font.footnote
+    private static let font = Font.tern(.footnote)
     #else
-    private static let font = Font.system(size: 13)
+    private static let font = Font.tern(size: 13)
     #endif
     @Environment(AppModel.self) private var model
     let open: () -> Void

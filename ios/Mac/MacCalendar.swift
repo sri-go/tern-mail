@@ -61,7 +61,7 @@ struct MacCalendarSide: View {
                     }
                 }
             }
-            .font(.system(size: 14))
+            .font(.tern(size: 14))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 20)
         }
@@ -117,7 +117,7 @@ private struct MacNewEvent: View {
             }
         }
         .textFieldStyle(.plain)
-        .font(.system(size: 14))
+        .font(.tern(size: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
             Button("Discard", icon: "xmark") { calendar.draft = nil }
@@ -220,7 +220,7 @@ private struct MacMonth: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .font(.system(size: 12))
+            .font(.tern(size: 12))
             .foregroundStyle(.softer)
             .accessibilityHidden(true)
             ForEach(calendar.monthWeeks, id: \.self) { week in
@@ -247,18 +247,17 @@ private struct MacMonth: View {
             withAnimation(Motion.move) { calendar.pick(day) }
         } label: {
             Text(day.formatted(.dateTime.day()))
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .foregroundStyle(today ? Color.paper : inMonth ? Color.ink : Color.soft.opacity(0.6))
+                .font(.tern(size: 13))
+                .foregroundStyle(today ? Color.onPine : inMonth ? Color.ink : Color.soft.opacity(0.6))
                 .frame(width: 26, height: 24)
-                .background(today ? Color.ink : .clear)
-                .overlay { if picked, !today { Rectangle().strokeBorder(Color.ink, lineWidth: Look.edge) } }
+                .background(today ? Color.pine : .clear)
+                .overlay { if picked, !today { Rectangle().strokeBorder(Color.ink, lineWidth: Look.line) } }
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .overlay(alignment: .bottom) {
                     if busy, !today {
                         Rectangle()
-                            .fill(Color.ink)
+                            .fill(Color.pine)
                             .frame(width: 3, height: 3)
                             .padding(.bottom, picked ? 6 : 3)
                             .opacity(inMonth ? 1 : 0.5)
@@ -411,10 +410,10 @@ struct MacCalendarPane: View {
                     Text(day.formatted(.dateTime.day()))
                         .smallHeading()
                         .padding(.horizontal, today ? 5 : 0)
-                        .foregroundStyle(today ? Color.paper : Calendar.current.isDateInWeekend(day) ? Color.soft : Color.ink)
-                        .background(today ? Color.ink : .clear)
+                        .foregroundStyle(today ? Color.onPine : Calendar.current.isDateInWeekend(day) ? Color.soft : Color.ink)
+                        .background(today ? Color.pine : .clear)
                     Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.system(size: 13))
+                        .font(.tern(size: 13))
                         .foregroundStyle(today ? Color.ink : Color.soft)
                 }
                 .lineLimit(1)
@@ -474,7 +473,7 @@ struct MacCalendarPane: View {
             VStack(spacing: 0) {
                 ForEach(0..<24, id: \.self) { hour in
                     Rectangle()
-                        .fill(Color.wash)
+                        .fill(Color.hairline)
                         .frame(height: 1)
                         .padding(.leading, Self.gutter)
                         .overlay(alignment: .leading) {
@@ -504,8 +503,7 @@ struct MacCalendarPane: View {
 
     private func gutterLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11))
-            .monospacedDigit()
+            .font(.tern(size: 11))
             .fixedSize()
             .frame(width: Self.gutter - 8, alignment: .trailing)
     }
@@ -527,20 +525,19 @@ struct MacCalendarPane: View {
                     .fill(Color.ink)
                     // Over a filled event, the paper around it keeps it in sight.
                     .strokeBorder(Color.paper, lineWidth: 1)
-                    .frame(height: 5)
+                    .frame(height: 3)
                     .overlay(alignment: .leading) {
                         Rectangle().fill(Color.ink).frame(width: 9, height: 9).offset(x: -4)
                     }
-                    .offset(y: Self.clock(now) * Self.hour - 2)
+                    .offset(y: Self.clock(now) * Self.hour - 1)
                     .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity)
         .contentShape(.rect)
         .onTapGesture(count: 2) { calendar.plan(at: Self.time(on: day, at: $0.y)) }
-        .background(today ? Color.wash.opacity(0.6) : .clear)
         .overlay(alignment: .leading) {
-            Rectangle().fill(Color.wash).frame(width: 1)
+            Rectangle().fill(Color.hairline).frame(width: 1)
         }
     }
 
@@ -573,8 +570,8 @@ private struct WeekSlide: Transition {
     }
 }
 
-/// An event in the week: filled when it's in the calendar you write in and an outline in the others, with a red
-/// outline until you've answered it, and faded once it's over or you've declined.
+/// An event in the week: green when it's in the calendar you write in, and pale blue in the others. Pale yellow when
+/// it takes the whole day, pale red until you've answered it, and faded once it's over or you've declined.
 private struct MacEventBlock: View {
     @Environment(AppModel.self) private var model
     let event: CalendarEvent
@@ -589,25 +586,20 @@ private struct MacEventBlock: View {
 
     var body: some View {
         let picked = model.calendar.selected == event.id
-        let filled = model.calendar.isYours(event) && !event.unanswered
+        let filled = model.calendar.isYours(event) && !event.unanswered && !event.isBanner
+        let ground = event.isPlan ? Color.paper : event.waitsForYou ? .paleRed : event.isBanner ? .paleSand : filled ? .pine : .paleSea
         Button { model.calendar.selected = event.id } label: {
             words
-                .font(.system(size: 12))
-                .foregroundStyle(filled ? Color.onBlock : Color.ink)
+                .font(.tern(size: 12))
+                .foregroundStyle(filled ? Color.onPine : Color.ink)
                 .padding(.leading, 7)
                 .padding(.trailing, 4)
                 .padding(.vertical, lines > 1 ? 4 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lines > 1 ? .topLeading : .leading)
-                .background(filled ? Color.block : picked ? Color.wash : Color.paper)
+                .background(ground)
                 .overlay {
-                    if !filled {
-                        if event.isPlan {
-                            Rectangle().strokeBorder(Color.ink, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
-                        } else {
-                            edge(event.waitsForYou ? Color.needsYou : Color.line, 2)
-                        }
-                    }
-                    if picked { edge(filled ? Color.onBlock : Color.ink, 2).padding(3) }
+                    if event.isPlan { Rectangle().strokeBorder(Color.pine, style: StrokeStyle(lineWidth: Look.line, dash: [5, 3])) }
+                    if picked { edge(filled ? Color.onPine : Color.ink, Look.line).padding(filled ? 2 : 0) }
                 }
                 .opacity(event.declined || over ? 0.45 : 1)
                 // Behind it, so the hour lines and any event under a faded one don't show through.

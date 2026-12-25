@@ -6,9 +6,9 @@ struct MessageBodyView: View {
     @Environment(AppModel.self) private var model
     let message: Message
     #if os(iOS)
-    private static let font = Font.body
+    private static let font = Font.tern(.body)
     #else
-    private static let font = Font.system(size: 14)
+    private static let font = Font.tern(size: 14)
     #endif
 
     var body: some View {

@@ -36,9 +36,9 @@ private struct AnswerSwipe: ViewModifier {
             // In the middle of the room the email leaves, which has its margin in it too.
             let middle = max(Self.arrow / 2 + 4, (abs(pull) + 12) / 2)
             LineIcon(pull > 0 ? "arrowshape.turn.up.left" : "arrowshape.turn.up.right", size: 26)
-                .foregroundStyle(ready ? Color.onBlock : Color.ink)
+                .foregroundStyle(ready ? Color.onPine : Color.ink)
                 .frame(width: Self.arrow, height: Self.arrow)
-                .background(ready ? Color.block : Color.clear)
+                .background(ready ? Color.pine : Color.clear)
                 .opacity(far)
                 .position(x: pull > 0 ? middle : area.size.width - middle,
                           y: min(max(touch, Self.arrow / 2), max(Self.arrow / 2, area.size.height - Self.arrow / 2)))

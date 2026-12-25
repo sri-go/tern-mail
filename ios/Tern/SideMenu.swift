@@ -165,7 +165,7 @@ private struct SideMenuPanel: View {
                     name
                     Spacer(minLength: 4)
                     LineIcon("chevron.up.chevron.down")
-                        .font(.footnote)
+                        .font(.tern(.footnote))
                         .foregroundStyle(.softer)
                 }
                 .contentShape(.rect)
@@ -181,7 +181,7 @@ private struct SideMenuPanel: View {
         HStack(spacing: 10) {
             if accounts.several, let account = accounts.all.first(where: { $0.id == accounts.openId }) { AccountBadge(account: account, size: 28) }
             Text(model.email ?? "Tern")
-                .font(.subheadline)
+                .font(.tern(.subheadline))
                 .foregroundStyle(.softer)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -191,7 +191,7 @@ private struct SideMenuPanel: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.footnote)
+            .font(.tern(.footnote))
             .foregroundStyle(.softer)
             .padding(EdgeInsets(top: 18, leading: Look.margin, bottom: 4, trailing: 12))
             .accessibilityAddTraits(.isHeader)
@@ -209,7 +209,7 @@ private struct SideMenuPanel: View {
         return ForEach(model.inboxPlaces + model.otherPlaces.filter(\.inInbox)) { place in
             let at = splits.firstIndex(of: place.id)
             let up = lift?.id == place.id
-            row(place.name, icon: place.icon, count: place.count, on: place.id == chosen, held: up) { open(place.id) }
+            row(place.name, icon: place.icon, count: place.count, on: place.id == chosen, held: up, label: MailLabel.hasColor(place.name)) { open(place.id) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
                 .background {
                     Rectangle()
@@ -249,27 +249,31 @@ private struct SideMenuPanel: View {
 
     private func move(_ place: MailPlace, to at: Int) { model.moveSplit(String(place.id.dropFirst("split:".count)), to: at) }
 
-    private func row(_ title: String, icon: String, count: Int = 0, on: Bool = false, held: Bool = false, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, icon: String, count: Int = 0, on: Bool = false, held: Bool = false, label: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             guard pull.takesTaps else { return }
             action()
             pull.close()
         } label: {
             HStack(spacing: 12) {
-                LineIcon(icon, size: 24)
+                if label {
+                    LabelSquare(name: title).frame(width: 24)
+                } else {
+                    LineIcon(icon, size: 24).foregroundStyle(Color.place(icon))
+                }
                 Text(title)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if count > 0 {
                     Text(count.formatted())
                         .monospacedDigit()
-                        .foregroundStyle(on ? Color.onBlock : Color.soft)
+                        .foregroundStyle(.softer)
                 }
             }
-            .foregroundStyle(on ? Color.onBlock : Color.ink)
+            .foregroundStyle(Color.ink)
             .padding(.horizontal, Look.margin - 2)
             .frame(minHeight: 46)
-            .background(on ? Color.block : Color.clear)
+            .background(on ? Color.palePine : Color.clear)
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle(dims: !held))
