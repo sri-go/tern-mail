@@ -8,14 +8,9 @@ final class Picking {
     private(set) var on = false
     private(set) var ids: Set<String> = []
 
-    /// The list's own edit mode, which draws the circles and takes the taps.
-    var mode: Binding<EditMode> {
-        Binding(get: { self.on ? .active : .inactive }, set: { $0.isEditing ? self.start() : self.stop() })
-    }
-
-    /// Only while selecting: a tap that opens an email mustn't select it too.
-    var selection: Binding<Set<String>> {
-        Binding(get: { self.ids }, set: { if self.on { self.ids = $0 } })
+    func toggle(_ id: String) {
+        guard on else { return }
+        if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
     }
 
     func start(with ids: Set<String> = []) {

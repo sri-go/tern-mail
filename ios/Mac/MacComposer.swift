@@ -180,16 +180,26 @@ struct MacDraftForm: View {
                 .buttonStyle(.outlined)
                 .disabled(!writer.canSend)
             Spacer(minLength: 0)
-            // With several accounts, which one this goes out from.
-            if let note = note ?? model.sendsFrom.map({ "From \($0)" }) {
-                // In a narrow window both ends of the address still show, and all of it on hover.
-                Text(note)
+            if let from = model.sendsFrom.map({ "From \($0)" }) {
+                // With several accounts, which one this goes out from. In a narrow window both ends of the
+                // address still show, and all of it on hover.
+                Text(from)
                     .font(.system(size: 12))
                     .foregroundStyle(.softer)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(note)
+                    .help(from)
                     .padding(.trailing, 8)
+            } else if let note {
+                // Only where there's room for all of it.
+                ViewThatFits(in: .horizontal) {
+                    Text(note)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.softer)
+                        .fixedSize()
+                        .padding(.trailing, 8)
+                    Color.clear.frame(width: 0, height: 0)
+                }
             }
             Button { formatting.toggle() } label: {
                 Text("Aa")

@@ -110,6 +110,7 @@ struct MailView: View {
             }
         }
         .environment(\.rowPlaces, places)
+        .onAppear { places.close = { path = [] } }
         .overlay(alignment: .bottom) {
             // Out here since a bar inside gets no touches by the home indicator, where thumbs land.
             if path.isEmpty, !picking.on, !typing {
@@ -242,23 +243,24 @@ struct ThreadList: View {
     @State private var snoozing: ThreadSummary?
 
     var body: some View {
-        List(selection: picking.selection) {
+        List {
             OfflineRow()
-                .selectionDisabled()
             if let cleanUp, !picking.on, model.offersCleanup {
                 CleanupHint(open: cleanUp)
                     .plainRow()
-                    .selectionDisabled()
             }
             if let showTrips, !picking.on, !model.comingBookings.isEmpty {
                 TravelHint(open: showTrips)
                     .plainRow()
-                    .selectionDisabled()
             }
             ForEach(threads) { thread in
                 Group {
                     if picking.on {
-                        ThreadRow(thread: thread)
+                        let picked = picking.ids.contains(thread.id)
+                        Button { picking.toggle(thread.id) } label: { ThreadRow(thread: thread, picked: picked) }
+                            .buttonStyle(PressStyle())
+                            .accessibilityAddTraits(picked ? .isSelected : [])
+                            .sensoryFeedback(.selection, trigger: picked)
                     } else {
                         Button { open(thread) } label: { ThreadRow(thread: thread) }
                             .buttonStyle(RowButtonStyle())
@@ -273,7 +275,6 @@ struct ThreadList: View {
                 .plainRow()
             }
         }
-        .environment(\.editMode, picking.mode)
         .onChange(of: threads.map(\.id)) { picking.keep(in: threads) }
         // Another list now, so nothing selected in the last one carries over.
         .onChange(of: model.listMailbox) { picking.stop() }
@@ -343,9 +344,16 @@ struct ThreadRow: View {
     let thread: ThreadSummary
     /// What was searched for. The row then also shows the words around it.
     var found: String?
+    /// While you select several: whether this one is.
+    var picked: Bool?
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
+            if let picked {
+                PickMark(on: picked)
+                    .padding(.trailing, 14)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
             MailMark(needsYou: thread.inInbox && model.category(of: thread) == .needsReply, unread: thread.unread)
                 .padding(.top, 2)
                 .frame(width: 32, alignment: .leading)
@@ -389,6 +397,8 @@ struct ThreadRow: View {
 /// Where each email's subject is on the screen, so it can grow into the title from there.
 final class RowPlaces {
     var subjects: [String: CGRect] = [:]
+    /// Takes the open email off the list. Dismissing it from inside would slide it away, which its subject has already done.
+    var close: (() -> Void)?
     /// The one that's opening from its row.
     private(set) var opening: String?
 

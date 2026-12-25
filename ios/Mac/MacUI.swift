@@ -214,6 +214,7 @@ final class MacUI {
         guard !MailQuery.needsMore(query) else { return }
         let q = MailQuery.ready(query)
         guard !q.isEmpty else { return }
+        searchOpen = true
         model.remember(search: q)
         search?.cancel()
         searching = true
@@ -227,6 +228,8 @@ final class MacUI {
                 selectedThread = nil
                 searchResults = found
                 if !showsMail { sidebar = "inbox" }
+                // On to the matches, which J, K and the arrows go through.
+                if !found.isEmpty { listFocus += 1 }
             case .failure(let error):
                 model.showProblem("Couldn't search: \(error.message)")
             }
@@ -508,6 +511,10 @@ final class MacUI {
         if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {
             openStacks.remove(stack[0].id)
             selectedThread = stack[0].id
+            return .handled
+        }
+        if characters == "\u{1B}", searchOpen {
+            closeSearch()
             return .handled
         }
         let all = targets(t, model: model)

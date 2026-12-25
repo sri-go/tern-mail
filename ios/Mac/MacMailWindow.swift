@@ -131,11 +131,11 @@ struct MacCleanupSheet: View {
     var body: some View {
         NavigationStack {
             CleanupView()
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
+        }
+        .sheetButtons {
+            Button("Done") { dismiss() }
+                .buttonStyle(.filled)
+                .keyboardShortcut(.defaultAction)
         }
         .frame(width: 680, height: 580)
         .background(Color.paper)

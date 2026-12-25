@@ -22,7 +22,8 @@ struct LineIcon: View {
                 .frame(width: side, height: side)
                 .accessibilityHidden(true)
         } else if let size {
-            Image(systemName: name).font(.system(size: size * 0.8))
+            // Apple's are as wide as they like, so what comes after them would start at another place.
+            Image(systemName: name).font(.system(size: size * 0.8)).frame(width: size, height: size)
         } else {
             Image(systemName: name)
         }

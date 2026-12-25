@@ -555,15 +555,14 @@ struct SplitsEditor: View {
                 .padding(.trailing, 9)
         }
         #else
-        .navigationTitle("Inbox Splits")
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { await save() } }
-                    .disabled(saving)
-            }
+        .paperPage("Splits")
+        .sheetButtons {
+            Button("Cancel") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("Save") { Task { await save() } }
+                .buttonStyle(.filled)
+                .keyboardShortcut(.defaultAction)
+                .disabled(saving)
         }
         #endif
         .task {

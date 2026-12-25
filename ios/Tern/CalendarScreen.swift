@@ -137,10 +137,21 @@ private struct NewEventScreen: View {
                 }
                 Section {
                     Toggle("All day", isOn: draft.allDay)
-                    DatePicker("Starts", selection: draft.start, displayedComponents: parts)
-                        .tint(.control)
-                    DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts)
-                        .tint(.control)
+                    // The label goes beside it by hand: the picker would move it above the date and the time.
+                    HStack {
+                        Text("Starts")
+                        Spacer(minLength: 8)
+                        DatePicker("Starts", selection: draft.start, displayedComponents: parts)
+                            .labelsHidden()
+                            .tint(.control)
+                    }
+                    HStack {
+                        Text("Ends")
+                        Spacer(minLength: 8)
+                        DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts)
+                            .labelsHidden()
+                            .tint(.control)
+                    }
                 }
                 Section {
                     if calendar.own.count > 1 {

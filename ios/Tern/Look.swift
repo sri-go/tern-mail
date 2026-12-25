@@ -273,8 +273,16 @@ struct SquareToggleStyle: ToggleStyle {
         } label: {
             HStack(spacing: 16) {
                 if labels != .hidden {
-                    configuration.label
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Its name, and what it does under it.
+                    VStack(alignment: .leading, spacing: 4) {
+                        Group(subviews: configuration.label) { parts in
+                            ForEach(parts) { part in
+                                part.foregroundStyle(part.id == parts.first?.id ? Color.ink : Color.soft)
+                            }
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Rectangle()
                     .fill(on ? Color.ink : Color.paper)
@@ -346,6 +354,20 @@ struct MailMark: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// Whether an email is among those you've selected: a square, filled with a check when it is.
+struct PickMark: View {
+    let on: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(on ? Color.ink : Color.paper)
+            .strokeBorder(on ? Color.ink : Color.line, lineWidth: 2.5)
+            .overlay { if on { LineIcon("checkmark", size: 18).foregroundStyle(Color.paper) } }
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
     }
 }
 

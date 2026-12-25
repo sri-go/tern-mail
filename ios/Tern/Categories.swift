@@ -112,10 +112,10 @@ struct LessonsPage: View {
         }
         .paperPage("Corrections")
         #if os(macOS)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
+        .sheetButtons {
+            Button("Done") { dismiss() }
+                .buttonStyle(.filled)
+                .keyboardShortcut(.defaultAction)
         }
         #endif
         .task { await model.loadSorter() }

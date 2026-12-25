@@ -20,6 +20,14 @@ private struct PaperForm<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 #if os(iOS)
                 if !title.isEmpty { ScreenTitle(title: title) }
+                #else
+                if !title.isEmpty {
+                    Text(title)
+                        .bigTitle(38)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, Look.margin)
+                        .padding(.top, 20)
+                }
                 #endif
                 ForEach(sections: content) { section in
                     VStack(alignment: .leading, spacing: 0) {
@@ -118,7 +126,7 @@ struct ChoiceRow<Choices: View>: View {
 }
 
 extension EnvironmentValues {
-    /// The title a page's form starts with, on the phone.
+    /// The title a page's form starts with.
     @Entry var paperTitle = ""
 }
 
@@ -130,6 +138,27 @@ extension View {
         modifier(PaperPage(title: title, root: root, trailing: trailing()))
     }
 }
+
+#if os(macOS)
+extension View {
+    /// The buttons at the bottom of a sheet, under a thick line.
+    func sheetButtons<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Rule()
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    buttons()
+                }
+                .buttonStyle(.outlined)
+                .padding(.horizontal, Look.margin)
+                .padding(.vertical, 14)
+            }
+            .background(Color.paper)
+        }
+    }
+}
+#endif
 
 private struct PaperPage<Trailing: View>: ViewModifier {
     @Environment(\.dismiss) private var dismiss
@@ -151,8 +180,11 @@ private struct PaperPage<Trailing: View>: ViewModifier {
             .ownTopRow()
         #else
         content
+            .environment(\.paperTitle, title)
             .navigationTitle(title)
+            .toolbar(removing: .title)
             .toolbar { ToolbarItemGroup(placement: .primaryAction) { trailing } }
+            .background(Color.paper)
         #endif
     }
 }

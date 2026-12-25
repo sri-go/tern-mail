@@ -186,7 +186,9 @@ struct ThreadDetailView: View {
         withAnimation(Motion.grow) { grown = 0 } completion: {
             var still = Transaction()
             still.disablesAnimations = true
-            withTransaction(still) { dismiss() }
+            withTransaction(still) {
+                if let close = places?.close { close() } else { dismiss() }
+            }
         }
     }
 
