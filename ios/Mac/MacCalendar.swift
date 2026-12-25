@@ -306,7 +306,7 @@ struct MacCalendarPane: View {
         .focusEffectDisabled()
         .focused($focused)
         .onKeyPress(phases: .down) { press in
-            guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+            guard !ui.paletteOpen, press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
             switch press.key {
             case .leftArrow: calendar.move(weeks: -1)
             case .rightArrow: calendar.move(weeks: 1)

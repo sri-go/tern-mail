@@ -43,7 +43,7 @@ struct MacReviewList: View {
         .focusEffectDisabled()
         .focused($focused)
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-            guard press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
+            guard !ui.paletteOpen, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
             step(press.key == .downArrow ? 1 : -1)
             return .handled
         }

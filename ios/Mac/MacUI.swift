@@ -423,6 +423,7 @@ final class MacUI {
     }
 
     func step(_ delta: Int, model: AppModel) {
+        guard !paletteOpen else { return }
         // From an email being written, the first step is back to the one you were on.
         if writing, selectedThread != nil {
             leaveWriting()
@@ -456,6 +457,8 @@ final class MacUI {
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
     /// extend the selection, and then E, S, H, L and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
+        // Until ⌘K has the keyboard, nothing typed may act on mail.
+        guard !paletteOpen else { return .handled }
         // While you're writing, no email shows as selected, so no key should act on one.
         if writing, characters != "j", characters != "k" {
             return characters.allSatisfy { $0.isLetter || $0.isNumber || $0 == "\r" } ? .handled : .ignored

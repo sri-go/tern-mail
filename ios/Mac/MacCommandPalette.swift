@@ -87,7 +87,15 @@ struct MacCommandPalette: View {
                 .padding(.top, window.size.height * 0.1)
             }
         }
-        .onAppear { focused = true }
+        .task {
+            // Asked for while the field is still appearing, it can be dropped, and the letters would go to the list behind.
+            for _ in 0..<20 {
+                focused = true
+                try? await Task.sleep(for: .milliseconds(30))
+                if let window = NSApp.keyWindow, MacPaneKeys.typing(in: window) { return }
+                focused = false
+            }
+        }
         .onChange(of: text) {
             selection = 0
             steps += 1

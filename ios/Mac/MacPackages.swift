@@ -74,7 +74,7 @@ private struct MacBeltList<Item: Followed & Equatable, Page: View, Empty: View>:
         .onChange(of: ui.listFocus) { focused = true }
         .task {
             try? await Task.sleep(for: .milliseconds(300))
-            if !ui.writing { focused = true }
+            if !ui.writing, !ui.paletteOpen { focused = true }
         }
     }
 

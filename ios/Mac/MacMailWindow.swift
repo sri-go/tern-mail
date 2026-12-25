@@ -424,7 +424,7 @@ struct MacThreadList: View {
         .task {
             // Put the keys on the list as soon as the window is up, so E, S, J and K work at once.
             try? await Task.sleep(for: .milliseconds(300))
-            if !ui.writing { focused = true }
+            if !ui.writing, !ui.paletteOpen { focused = true }
         }
         .onChange(of: threads.map(\.id)) {
             keepSelection()

@@ -76,16 +76,14 @@ click("Ana Ruiz")
 key(r); wait(1.5); snap("08-reply"); check(has("Send later"), "R opens a reply")
 type("Sounds good."); snap("09-typed"); check(has("Sounds good."), "typing goes into it")
 key(esc); wait(1); snap("10-closed")
-click("Search", role: "AXButton"); type("noodle"); snap("11-search"); check(has("place around seven") || has("Dinner on Saturday"), "search finds the noodle place")
-key(ret); wait(1); snap("12-search-list"); key(125); snap("13-search-down")
+click("Search", role: "AXButton"); type("noodle"); snap("11-search")
+key(ret); wait(1); snap("12-search-list"); check(has("Dinner on Saturday"), "search finds the noodle place"); key(125); snap("13-search-down")
 key(esc); wait(1); snap("14-search-closed"); check(has("CI Bot"), "Esc brings the inbox back")
-key(k, .maskCommand); wait(0.6); type("sent"); snap("15-palette"); key(ret); wait(1.5); snap("16-sent"); check(has("Dinner on Saturday"), "the palette goes to Sent")
-key(18, .maskCommand); wait(1); print("TAP after command-1: \(has("CI Bot"))"); snap("17-place")
+key(k, .maskCommand); type("sent"); snap("15-palette"); check(has("Maya Brooks") && !has("Marked as done"), "what you type for the palette stays out of the mail"); key(ret); wait(1.5); snap("16-sent"); check(has("Dinner on Saturday"), "the palette goes to Sent"); key(125); wait(1); check(has("Lunch last week"), "and the arrows work after it")
 // The sidebar, the column's edge and the window itself.
-key(1, [.maskCommand, .maskControl]); wait(1); snap("18-sidebar"); print("TAP sidebar toggled: \(has("All mail"))")
-if !has("All mail") { if let b = all().first(where: { $0.role == "AXButton" && $0.text.lowercased().contains("sidebar") }) { click(CGPoint(x: b.frame.midX, y: b.frame.midY)) } }
+click("Show sidebar", role: "AXButton")
 wait(0.5); snap("19-sidebar"); check(has("All mail"), "the sidebar opens")
-click("Starred", role: "AXButton"); snap("20-starred"); click("Inbox", role: "AXButton"); wait(1); check(has("CI Bot"), "the sidebar goes to the inbox")
+click("Starred", role: "AXButton"); snap("20-starred"); for i in all() where i.frame.minX < 190 { print("TAP side \(i.role) \(i.text.prefix(50)) \(i.frame.integral)") }; click("Inbox", role: "AXButton"); wait(1); check(has("CI Bot"), "the sidebar goes to the inbox")
 if let row = find("CI Bot", "AXButton") ?? find("CI Bot") {
     let edge = row.frame.maxX; let y = window().midY + 60
     for d in [0, 1, 2, -1] as [CGFloat] {
