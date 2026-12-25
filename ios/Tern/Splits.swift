@@ -531,6 +531,14 @@ struct SplitsEditor: View {
                                 .lineLimit(1)
                         }
                     }
+                    .contextMenu {
+                        if let at = drafts.firstIndex(of: draft), drafts.count > 1 {
+                            Button("Move Up") { withAnimation(Motion.move) { drafts.swapAt(at, at - 1) } }
+                                .disabled(at == 0)
+                            Button("Move Down") { withAnimation(Motion.move) { drafts.swapAt(at, at + 1) } }
+                                .disabled(at == drafts.count - 1)
+                        }
+                    }
                 }
                 .onMove { drafts.move(fromOffsets: $0, toOffset: $1) }
                 .onDelete { drafts.remove(atOffsets: $0) }
