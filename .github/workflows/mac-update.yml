@@ -1,0 +1,51 @@
+name: Mac update test
+
+# Installs real updates on a Mac runner whenever the code that does it changes: a release that can't
+# update itself has to be replaced by hand.
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["ios/Mac/MacUpdater.swift", "scripts/sign-mac.sh", ".github/check-updates.sh", ".github/workflows/mac-update.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Tern.xcodeproj -scheme TernMac -configuration Debug -destination 'generic/platform=macOS' \
+            -derivedDataPath ios/DerivedData SYMROOT="$PWD/ios/build" ENABLE_DEBUG_DYLIB=NO \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" build 2>&1 | tee build.log | grep -E "error:|MacUp.*warning:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Make a certificate like the one releases are signed with
+        run: |
+          mkdir cert && sh scripts/make-mac-cert.sh --to "$PWD/cert"
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p test "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p test "$KC"
+          security import cert/cert.p12 -k "$KC" -P "$(tr -d '\n' < cert/password)" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k test "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          echo "IDENTITY=$(security find-identity -p codesigning | awk '/"Tern for Mac"/ { print $2; exit }')" >> "$GITHUB_ENV"
+      - name: Update Tern
+        run: bash .github/check-updates.sh ios/build/Debug/Tern.app "$IDENTITY" ios/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin
+      - name: Show the screen
+        if: failure()
+        run: |
+          [ -f update-failed.png ] || exit 0
+          sips -s format jpeg -s formatOptions 60 -Z 1400 update-failed.png --out failed.jpg >/dev/null
+          echo "SHOT-BEGIN failed"; base64 -i failed.jpg | tr -d '\n'; echo; echo "SHOT-END"

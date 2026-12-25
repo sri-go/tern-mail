@@ -108,9 +108,9 @@ struct MacMailWindow: View {
             }
             if accounts.several { MacAccountsMenu(accounts: accounts) }
             // The sidebar has this at its foot; it starts hidden, so show it here then.
-            if ui.columns != .all, let relaunch = updater.relaunch {
+            if ui.columns != .all, updater.ready != nil {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Relaunch to update", action: relaunch)
+                    Button(updater.relaunching ? "Updating…" : "Relaunch to update", action: updater.relaunch)
                         .disabled(ui.hasUnsentText)
                         .help(ui.relaunchHelp)
                 }
