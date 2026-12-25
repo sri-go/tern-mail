@@ -160,9 +160,10 @@ export async function startLogin(c: Context<AppEnv>, db: Db) {
   else deleteCookie(c, APP_COOKIE, { path: "/auth" });
   if (token) setCookie(c, LINK_COOKIE, token, { httpOnly: true, secure: secureCookies(c), sameSite: "Lax", path: "/auth", maxAge: 600 });
   else deleteCookie(c, LINK_COOKIE, { path: "/auth" });
-  // The address Google should offer. For a new account the person picks one.
   const account = link ? link.account : FIRST_ACCOUNT;
-  const hint = account === FIRST_ACCOUNT ? c.env.ALLOWED_EMAIL : account && (await getAccount(forAccount(db, account)))?.email;
+  // The address Google should offer, and only for a link, which a signed-in app asked for. Anyone can
+  // open this page without one, and the address would tell them whose Tern this is.
+  const hint = link?.account && (await getAccount(forAccount(db, link.account)))?.email;
   // Only once the person asks for their calendar, and then at every sign-in, so it stays connected.
   const calendar = c.req.query("calendar") === "1" || (account !== null && (await calendarAllowed(forAccount(db, account))));
   const params = new URLSearchParams({

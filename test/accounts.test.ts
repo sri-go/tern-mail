@@ -221,6 +221,19 @@ describe("adding an account", () => {
     expect((await getAccount(db))?.refresh_token).toBe("rt-you@example.com");
   });
 
+  it("doesn't tell whoever opens the sign-in page whose Tern this is", async () => {
+    const { env, link } = await signedIn();
+    for (const query of ["", `app=${await challengeFor("x")}`, "calendar=1"]) {
+      const start = await request(env, `/auth/login?${query}`);
+      const location = start.headers.get("location")!;
+      expect(start.status).toBe(302);
+      expect(new URL(location).searchParams.get("prompt")).toBe("select_account consent");
+      expect(decodeURIComponent(location + JSON.stringify([...start.headers]))).not.toContain("you@example.com");
+    }
+    const again = await visit(env, `link=${await link({ account: 1 })}`, "you@example.com");
+    expect(again.asked!.get("login_hint")).toBe("you@example.com");
+  });
+
   it("uses a link once, and not after it expires", async () => {
     const { env, db, link } = await signedIn();
     const once = await link();
