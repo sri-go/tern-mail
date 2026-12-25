@@ -41,12 +41,17 @@ private struct DraftButton: View {
     var body: some View {
         if let id = ui.selectedThread, ui.waitingDrafts(in: id, model: model).contains(where: { !$0.isMine }) {
             Button { ui.draftFocus += 1 } label: {
-                HStack(spacing: 8) {
+                // Without the word where there's no room for it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        LineIcon("needs", size: 16).foregroundStyle(Color.needsYou)
+                        Text("Draft").fixedSize()
+                    }
                     LineIcon("needs", size: 16).foregroundStyle(Color.needsYou)
-                    Text("Draft")
                 }
             }
             .buttonStyle(.quiet)
+            .accessibilityLabel("Draft")
             .help("Go to the draft reply under the email")
         }
     }

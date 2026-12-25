@@ -57,6 +57,7 @@ jobs:
             sleep 1
             kill $PID 2>/dev/null || true
           }
+          shoot inbox "-sidebarShown YES"
           shoot cleanup "-startTab cleanup"
           shoot sender-mail "-startTab sender-mail"
           shoot sender-email "-startTab sender-email -appearance dark"
@@ -100,6 +101,7 @@ jobs:
           shoot packages "-startTab packages"
           shoot travel "-startTab travel"
           shoot calendar "-startTab calendar"
+          shoot inbox "-sidebarShown YES"
           shoot cleanup "-startTab cleanup"
           shoot review "-startTab review"
           shoot settings "-startTab settings"

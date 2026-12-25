@@ -22,7 +22,8 @@ struct MacMailWindow: View {
             MacColumnHandle(width: $listWidth)
                 .zIndex(1)
             MacDetail()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // It gives way in a small window, rather than push the sidebar off the other side.
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .clipped()
         }
         .overlay(alignment: .leading) { MacHoverSidebar() }
