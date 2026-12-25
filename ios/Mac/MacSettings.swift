@@ -479,7 +479,7 @@ private struct InboxPage: View {
             .found(.splits)
         }
         .sheet(isPresented: $showingLessons) {
-            NavigationStack { LessonsPage() }
+            NavigationStack { LessonsPage(root: true) }
                 .environment(model)
                 .ternLook()
                 .frame(width: 520, height: 480)

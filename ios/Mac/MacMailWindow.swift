@@ -130,9 +130,7 @@ struct MacCleanupSheet: View {
 
     var body: some View {
         NavigationStack {
-            CleanupView()
-                // Else an empty bar sits over the title. The pages it opens have their own, with the way back.
-                .toolbarVisibility(.hidden, for: .windowToolbar)
+            CleanupView(root: true)
         }
         .sheetButtons {
             Button("Done") { dismiss() }

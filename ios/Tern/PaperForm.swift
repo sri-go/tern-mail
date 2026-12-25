@@ -131,7 +131,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// A page you've gone into: its title, a way back and what else goes at the top. The Mac has its own title bar.
+    /// A page you've gone into: its title, a way back and what else goes at the top.
     func paperPage(_ title: String) -> some View { paperPage(title) { EmptyView() } }
 
     func paperPage<Trailing: View>(_ title: String, root: Bool = false, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -163,7 +163,7 @@ extension View {
 private struct PaperPage<Trailing: View>: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     let title: String
-    /// It's a sheet's first page, so it closes instead of going back.
+    /// It's a sheet's first page, so on the phone it closes instead of going back. The Mac's sheets have a button for that at the bottom.
     let root: Bool
     let trailing: Trailing
 
@@ -181,9 +181,23 @@ private struct PaperPage<Trailing: View>: ViewModifier {
         #else
         content
             .environment(\.paperTitle, title)
-            // The page has its title in big, so the bar above it only holds the way back.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !root {
+                    HStack {
+                        IconButton("chevron.left", "Back") { dismiss() }
+                            .keyboardShortcut("[", modifiers: .command)
+                        Spacer(minLength: 0)
+                        trailing
+                    }
+                    .padding(.horizontal, Look.margin - 8)
+                    .padding(.top, 10)
+                    .background(Color.paper)
+                }
+            }
+            // macOS would put an empty bar above the title.
             .navigationTitle("")
-            .toolbar { ToolbarItemGroup(placement: .primaryAction) { trailing } }
+            .navigationBarBackButtonHidden()
+            .toolbarVisibility(.hidden, for: .windowToolbar)
             .background(Color.paper)
         #endif
     }

@@ -558,7 +558,7 @@ struct SplitsEditor: View {
                 .padding(.trailing, 9)
         }
         #else
-        .paperPage("Splits")
+        .paperPage("Splits", root: true) { EmptyView() }
         .sheetButtons {
             Button("Cancel") { dismiss() }
                 .keyboardShortcut(.cancelAction)

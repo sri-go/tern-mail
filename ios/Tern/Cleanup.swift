@@ -128,7 +128,7 @@ struct CleanupScreen: View {
 #endif
 
 struct CleanupView: View {
-    /// On the phone: it's the sheet itself, not a page of Settings.
+    /// It's the sheet itself, not a page of the phone's Settings.
     var root = false
     @Environment(AppModel.self) private var model
     @State private var desk = CleanupDesk()

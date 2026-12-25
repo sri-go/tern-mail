@@ -98,6 +98,8 @@ struct CategoryChoices: View {
 
 /// Settings' list of what you've taught the sorter, each with a way to take it back.
 struct LessonsPage: View {
+    /// It's the sheet itself, not a page of the phone's Settings.
+    var root = false
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -118,7 +120,7 @@ struct LessonsPage: View {
         .overlay {
             if lessons.isEmpty { EmptyNote("Nothing yet", Self.help).padding(.top, 100) }
         }
-        .paperPage("Corrections")
+        .paperPage("Corrections", root: root) { EmptyView() }
         #if os(macOS)
         .sheetButtons {
             Button("Done") { dismiss() }
