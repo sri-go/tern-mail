@@ -2,8 +2,8 @@
 // before an app may leave Testing. They hold no name or address of whoever runs this Worker.
 
 const STYLE = `
-:root { color-scheme: light dark; --page: #fff; --ink: #000; --soft: #5e5e5e; --line: #e2e2e2; --accent: #000; }
-@media (prefers-color-scheme: dark) { :root { --page: #000; --ink: #fff; --soft: #a0a0a0; --line: #2c2c2c; --accent: #fff; } }
+:root { color-scheme: light dark; --page: #fff; --ink: #000; --soft: #5e5e5e; --line: #e2e2e2; --accent: #000; --red: #ff2e12; }
+@media (prefers-color-scheme: dark) { :root { --page: #1c1b1a; --ink: #ece9e4; --soft: #a29e97; --line: #484542; --accent: #ece9e4; --red: #ff5e40; } }
 body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 38rem; margin: 0 auto; padding: 4.5rem 1.5rem 4rem; }
 h1 { font-size: 2.1rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 1rem; }
@@ -19,7 +19,7 @@ footer { margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid var(--line
 `;
 
 /** The name as the apps draw it (`ios/Tern/TernMark.swift`): the r is a tern. */
-const NAME = `<svg role="img" aria-label="Tern" viewBox="0 -690 1727 690" fill="currentColor"><path d="M80-690H220V-460H320V-340H220V0H80V-340H0V-460H80Z"/><path d="M489-230H813A230 230 0 1 0 813-184H489Z"/><path d="M873 0V-280A180 180 0 0 1 1233-280H1013V0Z"/><path fill="#ff2e12" d="M1013-280H1313L1013-164Z"/><path d="M1357 0V-275A185 185 0 0 1 1727-275V0H1587V-275H1497V0Z"/></svg>`;
+const NAME = `<svg role="img" aria-label="Tern" viewBox="0 -690 1727 690" fill="currentColor"><path d="M80-690H220V-460H320V-340H220V0H80V-340H0V-460H80Z"/><path d="M489-230H813A230 230 0 1 0 813-184H489Z"/><path d="M873 0V-280A180 180 0 0 1 1233-280H1013V0Z"/><path fill="var(--red)" d="M1013-280H1313L1013-164Z"/><path d="M1357 0V-275A185 185 0 0 1 1727-275V0H1587V-275H1497V0Z"/></svg>`;
 
 const page = (title: string, body: string) => `<!doctype html>
 <html lang="en">
