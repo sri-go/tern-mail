@@ -13,7 +13,7 @@ struct LabelColors {
 
     static func of(_ name: String) -> LabelColors { SortCategory.allCases.first { $0.name == name }.flatMap { sorted[$0] } ?? plain }
 
-    private static let plain = LabelColors(words: .init("gray", 0x5C5C5C, 0xAAB5AF), ground: .wash, square: Looks.ColorChoice("gray", 0xA19D97, 0x7E8B85).shown)
+    private static let plain = LabelColors(words: .init("gray", 0x5C5C5C, 0xB5B0A8), ground: .wash, square: Looks.ColorChoice("gray", 0xA19D97, 0x8E8B86).shown)
     private static let sorted: [SortCategory: LabelColors] = [
         .needsReply: LabelColors(words: .init("red", 0xC2260A, 0xFF9A82), ground: .paleRed, square: .needsYou),
         .travel: LabelColors(words: .init("blue", 0x1F6F9F, 0x9CCFEA), ground: .paleSea, square: .brightSea),

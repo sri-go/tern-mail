@@ -6,17 +6,17 @@ import SwiftUI
 
 extension Color {
     /// The page.
-    static let paper = Looks.ColorChoice("paper", 0xFFFFFF, 0x121A17).shown
+    static let paper = Looks.ColorChoice("paper", 0xFFFFFF, 0x1C1B1A).shown
     /// Words and icons.
-    static let ink = Looks.ColorChoice("ink", 0x000000, 0xE9EDEA).shown
+    static let ink = Looks.ColorChoice("ink", 0x000000, 0xECE9E4).shown
     /// Words that matter less.
-    static let soft = Looks.ColorChoice("soft", 0x5C5C5C, 0x98A59E).shown
+    static let soft = Looks.ColorChoice("soft", 0x5C5C5C, 0xA29E97).shown
     /// The lines, and what's drawn around a button.
-    static let line = Looks.ColorChoice("line", 0xCFCBC4, 0x2F3B36).shown
+    static let line = Looks.ColorChoice("line", 0xCFCBC4, 0x403D3A).shown
     /// The lines between hours and days, which there are many of.
-    static let hairline = Looks.ColorChoice("hairline", 0xECEBE9, 0x1D2723).shown
+    static let hairline = Looks.ColorChoice("hairline", 0xECEBE9, 0x292725).shown
     /// A quiet fill, behind a field or under the pointer.
-    static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x222D28).shown
+    static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x302E2C).shown
 
     /// The main color: buttons, switches, today, what's new, and events in the calendar you write in.
     static let pine = Looks.ColorChoice("pine", 0x1F5A41, 0x2C7052).shown
@@ -24,7 +24,7 @@ extension Color {
     static let brightPine = Looks.ColorChoice("bright pine", 0x1F5A41, 0x6FB594).shown
     static let onPine = Looks.ColorChoice("on pine", 0xFFFFFF, 0xFFFFFF).shown
     /// The row you're on or press.
-    static let palePine = Looks.ColorChoice("pale pine", 0xE0ECE6, 0x1E3A2E).shown
+    static let palePine = Looks.ColorChoice("pale pine", 0xE0ECE6, 0x23392F).shown
     /// Travel, and events in your other calendars.
     static let sea = Looks.ColorChoice("sea", 0x1F6F9F, 0x1F6F9F).shown
     static let brightSea = Looks.ColorChoice("bright sea", 0x1F6F9F, 0x62ABD6).shown
