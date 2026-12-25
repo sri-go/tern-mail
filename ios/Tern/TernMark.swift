@@ -79,3 +79,17 @@ struct TernName: View {
         .accessibilityAddTraits(.isHeader)
     }
 }
+
+/// The bird on its own, `height` from its foot to the top of its head.
+struct BirdMark: View {
+    var height: CGFloat = 32
+    var bill = Color.needsYou
+
+    var body: some View {
+        let scale = height / TernLetters.birdSize.height
+        Canvas { context, size in
+            TernLetters.drawBird(in: context, foot: CGPoint(x: 0, y: size.height), scale: scale, ink: .ink, bill: bill)
+        }
+        .frame(width: TernLetters.birdSize.width * scale, height: height)
+    }
+}

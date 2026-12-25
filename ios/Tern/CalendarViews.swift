@@ -72,7 +72,7 @@ struct ConnectCalendarButton: View {
             if let error {
                 Text(error)
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
                     .multilineTextAlignment(.center)
             }
         }

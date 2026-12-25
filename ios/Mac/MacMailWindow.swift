@@ -577,13 +577,13 @@ struct MacWritingRow: View {
             .background(lit ? Color.primary.opacity(0.09) : .clear, in: .rect)
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .accessibilityAddTraits(lit ? .isSelected : [])
     }
 
     private func status(_ writer: DraftWriter) -> Text {
         if writer.sending { return Text("Sending…").foregroundStyle(.secondary) }
-        if let error = writer.error { return Text(error).foregroundStyle(.red) }
+        if let error = writer.error { return Text(error).foregroundStyle(Color.problem) }
         let recipients = Recipients.line(to: Addresses.trimmed(writer.fields.to), cc: Addresses.trimmed(writer.fields.cc), bcc: Addresses.trimmed(writer.fields.bcc))
         return Text(recipients ?? "No recipients yet").foregroundStyle(.secondary)
     }

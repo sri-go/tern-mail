@@ -183,7 +183,7 @@ struct MacStackHeader: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .help("Fold this stack (Esc)")
         .selectionDisabled()
     }

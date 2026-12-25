@@ -14,9 +14,9 @@ struct SignaturePreview: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { writer.fields.signature = false } label: { LineIcon("xmark.circle.fill") }
+                    Button { writer.fields.signature = false } label: { LineIcon("xmark", size: 18) }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .help("Leave your signature off this email")
                         .accessibilityLabel("Leave your signature off this email")
                 }
@@ -76,7 +76,7 @@ struct SignatureEditor: View {
             if let problem {
                 Text(problem)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
             }
         }
         .task {
@@ -117,8 +117,8 @@ struct SignaturePage: View {
                 Text(SignatureEditor.help)
             }
         }
-        .navigationTitle("Signature")
-        .navigationBarTitleDisplayMode(.inline)
+        .formStyle(.paper)
+        .paperPage("Signature")
         .phoneFormatBar(control)
     }
 }
@@ -126,13 +126,16 @@ struct SignaturePage: View {
 extension View {
     /// The format buttons above the keyboard, while you're writing in the text they belong to.
     func phoneFormatBar(_ control: RichTextControl) -> some View {
-        safeAreaBar(edge: .bottom) {
+        safeAreaInset(edge: .bottom, spacing: 0) {
             if control.focused {
-                FormatBar(control: control)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 2)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .padding(.bottom, 8)
+                VStack(spacing: 0) {
+                    Rule()
+                    FormatBar(control: control)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                }
+                .background(Color.paper)
             }
         }
     }

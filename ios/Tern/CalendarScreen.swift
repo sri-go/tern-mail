@@ -142,7 +142,7 @@ private struct NewEventScreen: View {
                 if !calendar.canAnswer {
                     AllowAdding()
                 } else if let problem {
-                    Text(problem).foregroundStyle(.red)
+                    Text(problem).foregroundStyle(Color.problem)
                 }
             }
             .disabled(busy)

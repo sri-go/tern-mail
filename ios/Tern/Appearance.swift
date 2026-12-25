@@ -15,9 +15,7 @@ struct AppearancePicker: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
-        Picker("Appearance", selection: $appearance) {
-            ForEach(Appearance.allCases) { Text($0.title).tag($0) }
-        }
+        SquareChoices(title: "Look", selection: $appearance, choices: Appearance.allCases.map { ($0, $0.title) })
     }
 }
 

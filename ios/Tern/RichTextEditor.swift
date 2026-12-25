@@ -783,40 +783,30 @@ private final class WritingView: UITextView {
 /// The format buttons: beside the text on the Mac, above the keyboard on the phone.
 struct FormatBar: View {
     let control: RichTextControl
-    /// Closer together, to share a line with other buttons on the phone.
-    var tight = false
+    /// How big each button is.
+    var side = Self.usual
 
     var body: some View {
-        HStack(spacing: tight ? 0 : Self.spacing) {
+        HStack(spacing: 0) {
             button("Bold", "bold", keys: "⌘B", on: control.active.contains(.bold)) { control.toggle(.bold) }
             button("Italic", "italic", keys: "⌘I", on: control.active.contains(.italic)) { control.toggle(.italic) }
             button("Underline", "underline", keys: "⌘U", on: control.active.contains(.underline)) { control.toggle(.underline) }
             button("Strikethrough", "strikethrough", keys: "⇧⌘X", on: control.active.contains(.strike)) { control.toggle(.strike) }
-            Divider().frame(height: 16).padding(.horizontal, tight ? 3 : 0)
             button("Bulleted list", "list.bullet", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) }
             button("Numbered list", "list.number", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) }
-            Divider().frame(height: 16).padding(.horizontal, tight ? 3 : 0)
             button("Link", "link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() }
         }
-        .buttonStyle(.plain)
     }
 
     #if os(macOS)
-    private static let spacing: CGFloat = 2
-    private static let size = CGSize(width: 26, height: 22)
+    private static let usual: CGFloat = 28
     #else
-    private static let spacing: CGFloat = 4
-    private static let size = CGSize(width: 40, height: 40)
+    private static let usual: CGFloat = 44
     #endif
 
     private func button(_ name: String, _ icon: String, keys: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            LineIcon(icon)
-                .foregroundStyle(on ? Color.ink : Color.secondary)
-                .frame(width: tight ? 34 : Self.size.width, height: Self.size.height)
-                .background(on ? Color.ink.opacity(0.15) : Color.clear, in: .rect)
-                .contentShape(.rect)
-        }
+        Button(action: action) { LineIcon(icon, size: side * 0.54) }
+            .buttonStyle(IconButtonStyle(side: side, on: on))
         .help("\(name) (\(keys))")
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])

@@ -117,7 +117,19 @@ extension AppModel {
     }
 }
 
+#if os(iOS)
+/// Clean Up as a sheet of its own.
+struct CleanupScreen: View {
+    var body: some View {
+        NavigationStack { CleanupView(root: true) }
+            .paperSheet()
+    }
+}
+#endif
+
 struct CleanupView: View {
+    /// On the phone: it's the sheet itself, not a page of Settings.
+    var root = false
     @Environment(AppModel.self) private var model
     @State private var desk = CleanupDesk()
     @State private var confirmAll = false
@@ -164,7 +176,7 @@ struct CleanupView: View {
                             } else if never.count > 1 {
                                 Button("Unsubscribe from All") { confirmAll = true }
                                     .font(.subheadline)
-                                    .buttonStyle(.borderless)
+                                    .buttonStyle(.quiet)
                                     .disabled(!desk.busy.isEmpty)
                                     .confirmationDialog("Unsubscribe from \(never.count) senders?", isPresented: $confirmAll, titleVisibility: .visible) {
                                         Button("Unsubscribe from All", role: .destructive) { Task { await desk.leave(never, model: model) } }
@@ -198,11 +210,8 @@ struct CleanupView: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Clean Up")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .formStyle(.paper)
+        .paperPage("Clean Up", root: root) { EmptyView() }
         .task {
             await load()
             #if DEBUG
@@ -322,40 +331,20 @@ private struct CleanupRow: View {
     /// Shows their emails. Nil where they already are.
     var open: (() -> Void)?
 
-    /// The Mac has room for the buttons beside everything. On the phone they'd cut the address off, so it
-    /// gets the whole width there, and more lines if it needs them.
     var body: some View {
-        Group {
-            #if os(iOS)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    name
-                    Spacer(minLength: 0)
-                    chevron
-                }
-                address
-                about
-                page
-                HStack(spacing: 12) {
-                    Spacer(minLength: 0)
-                    buttons
-                }
-                .padding(.top, 4)
-            }
-            #else
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    name
-                    about
-                    address
-                    page
-                }
-                Spacer(minLength: 4)
-                buttons
-                chevron
+                name
+                Spacer(minLength: 0)
+                if sender.choice == nil { EmailSquares(sender: sender) }
             }
-            #endif
+            address
+            about
+            page
+            HStack(spacing: 8) { buttons }
+                .padding(.top, 10)
         }
+        .padding(.vertical, 10)
         .contentShape(.rect)
         .onTapGesture { open?() }
     }
@@ -370,16 +359,6 @@ private struct CleanupRow: View {
                 .accessibilityHint("Shows their emails")
         } else {
             title
-        }
-    }
-
-    @ViewBuilder
-    private var chevron: some View {
-        if open != nil {
-            LineIcon("chevron.right")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
         }
     }
 
@@ -415,29 +394,25 @@ private struct CleanupRow: View {
             Group {
                 switch sender.choice {
                 case nil:
-                    Button("Keep") { decide(.keep) }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Keep \(sender.title)")
-                    Button("Auto-archive") { decide(.archive) }
-                        .buttonStyle(.square(small: true))
-                        .accessibilityLabel("Auto-archive mail from \(sender.title)")
                     if sender.canUnsubscribe {
                         Button("Unsubscribe") { decide(.unsubscribed) }
-                            .buttonStyle(.square(small: true))
+                            .buttonStyle(.square(.filled, small: true))
                             .accessibilityLabel("Unsubscribe from \(sender.title)")
                     }
+                    Button("Auto-archive") { decide(.archive) }
+                        .accessibilityLabel("Auto-archive mail from \(sender.title)")
+                    Button("Keep") { decide(.keep) }
+                        .accessibilityLabel("Keep \(sender.title)")
                 case .unsubscribed:
                     // Nothing takes back what they were told, only what Tern does with their mail.
-                    Button("Stop Archiving") { decide(.keep) }
-                        .buttonStyle(.borderless)
+                    Button("Stop archiving") { decide(.keep) }
                         .accessibilityLabel("Let mail from \(sender.title) into the inbox")
                 case .keep, .archive:
                     Button("Undo") { Task { await model.undecide(sender) } }
-                        .buttonStyle(.borderless)
                         .accessibilityLabel("Undo for \(sender.title)")
                 }
             }
-            .controlSize(.small)
+            .buttonStyle(.square(small: true))
             .fixedSize()
             .disabled(desk.progress != nil)
         }
@@ -445,6 +420,29 @@ private struct CleanupRow: View {
 
     private func decide(_ decision: CleanupSender.Decision) {
         Task { await desk.decide(sender, decision, model: model) }
+    }
+}
+
+/// A small square for each email of a sender's, filled in for the ones you opened.
+private struct EmailSquares: View {
+    let sender: CleanupSender
+    private static let most = 8
+
+    var body: some View {
+        let shown = min(sender.received, Self.most)
+        // As much of it filled as you opened, and never none if you opened any.
+        let read = sender.received - sender.unopened
+        let filled = read == 0 ? 0 : max(1, Int((Double(read) / Double(max(sender.received, 1)) * Double(shown)).rounded()))
+        HStack(spacing: 4) {
+            ForEach(0..<shown, id: \.self) { i in
+                Rectangle()
+                    .fill(i < filled ? Color.ink : Color.clear)
+                    .strokeBorder(Color.ink, lineWidth: 2)
+                    .frame(width: 11, height: 11)
+            }
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
     }
 }
 
@@ -489,11 +487,8 @@ private struct CleanupMailView: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle(sender.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .formStyle(.paper)
+        .paperPage(sender.title)
         .navigationDestination(item: $reading) { CleanupEmailView(thread: $0) }
         .modifier(CleanupRefusal(desk: desk, shown: true))
         .task {
@@ -505,16 +500,13 @@ private struct CleanupMailView: View {
     private func row(_ thread: ThreadSummary, stays: Bool) -> some View {
         Button { reading = thread } label: {
             HStack(alignment: .top, spacing: 10) {
-                Circle()
-                    .fill(thread.unread ? Color.ink : .clear)
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 5)
+                MailMark(needsYou: false, unread: thread.unread)
                     .accessibilityLabel("Not opened")
                     .accessibilityHidden(!thread.unread)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                            .font(.subheadline.weight(thread.unread ? .semibold : .regular))
+                            .fontWeight(thread.unread ? .semibold : .regular)
                             .lineLimit(2)
                         Spacer(minLength: 4)
                         Text(Fmt.short(thread.lastMessageAt))
@@ -567,7 +559,7 @@ private struct CleanupEmailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .font(.title2)
+                    .heading()
                 if let detail {
                     ForEach(detail.messages) { message in
                         VStack(alignment: .leading, spacing: 10) {
@@ -591,12 +583,11 @@ private struct CleanupEmailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(Look.margin)
         }
-        .navigationTitle(thread.sender)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .background(Color.paper)
+        .scrollEdgeEffectHidden(true, for: .all)
+        .paperPage(thread.sender)
         .task { if detail == nil { await load() } }
     }
 
@@ -617,29 +608,18 @@ struct CleanupHint: View {
 
     var body: some View {
         let count = model.cleanupCount ?? 0
-        HStack(spacing: 10) {
-            LineIcon("archivebox")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+        HStack(spacing: 8) {
             Text("You often skip mail from \(count == 1 ? "1 sender" : "\(count.formatted()) senders")")
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            Spacer(minLength: 4)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button("Clean Up", action: open)
-                .buttonStyle(.borderless)
+                .buttonStyle(.square(small: true))
                 .fixedSize()
-            Button { withAnimation(Motion.move) { model.cleanupClosed = count } } label: {
-                LineIcon("xmark")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(4)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Close")
+            IconButton("xmark", "Close", size: 18) { withAnimation(Motion.move) { model.cleanupClosed = count } }
         }
-        .font(.footnote)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
+        .padding(.leading, Look.margin)
+        .padding(.trailing, Look.margin - 13)
+        .padding(.vertical, 10)
     }
 }

@@ -70,18 +70,14 @@ struct SideMenu: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if pull.shown {
-                Color.black.opacity(0.28 * pull.out)
+                Color.black.opacity(0.35 * pull.out)
                     .ignoresSafeArea()
                     .contentShape(.rect)
                     .onTapGesture { pull.close() }
                     .accessibilityHidden(true)
                 SideMenuPanel(pull: pull, chosen: chosen, open: open, show: show)
                     .frame(width: SideMenuPull.width)
-                    .padding(.leading, 8)
-                    .padding(.bottom, 8)
-                    // Down past the home indicator, as the panel floats over the whole screen.
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    .offset(x: reduceMotion ? 0 : (pull.out - 1) * (SideMenuPull.width + 24))
+                    .offset(x: reduceMotion ? 0 : (pull.out - 1) * (SideMenuPull.width + 4))
                     .opacity(reduceMotion ? pull.out : 1)
                     .accessibilityAddTraits(.isModal)
                     .accessibilityAction(.escape) { pull.close() }
@@ -104,7 +100,6 @@ struct SideMenu: View {
 private struct SideMenuPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(Accounts.self) private var accounts
-    @Environment(\.colorScheme) private var scheme
     let pull: SideMenuPull
     let chosen: String
     let open: (String) -> Void
@@ -116,8 +111,12 @@ private struct SideMenuPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            account
-                .padding(EdgeInsets(top: 16, leading: 18, bottom: 10, trailing: 14))
+            VStack(alignment: .leading, spacing: 14) {
+                TernName(height: 34)
+                account
+            }
+            .padding(EdgeInsets(top: 20, leading: Look.margin, bottom: 14, trailing: 16))
+            Rule()
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.gap) {
                     places(model.todayPlaces)
@@ -141,27 +140,21 @@ private struct SideMenuPanel: View {
                     heading("Mailboxes")
                     places(model.otherPlaces.filter { !$0.inInbox })
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .scrollEdgeEffectHidden(true, for: .all)
             .sensoryFeedback(.impact, trigger: lift?.id) { _, now in now != nil }
             .sensoryFeedback(.selection, trigger: lift?.to) { was, now in was != nil && now != nil }
             // One that comes or goes meanwhile leaves the places wrong, so it's put back.
             .onChange(of: model.inboxPlaces.map(\.id)) { lift = nil }
-            Divider()
-                .padding(.horizontal, 18)
+            Rule()
             row("Settings", icon: "gearshape") { show(.settings) }
-                .padding(EdgeInsets(top: 8, leading: 8, bottom: 14, trailing: 8))
+                .padding(.vertical, 6)
         }
-        // Lighter than the page under it in the dark, as a sheet is.
-        .background(Color(scheme == .dark ? .secondarySystemBackground : .systemBackground).opacity(0.82), in: Self.shape)
-        .glassEffect(.regular, in: Self.shape)
-        .clipShape(Self.shape)
+        .background(Color.paper.ignoresSafeArea())
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.line).frame(width: Look.line).ignoresSafeArea() }
     }
-
-    private static let shape = Rectangle()
 
     /// Whose mail it is. With several accounts, a tap switches.
     @ViewBuilder
@@ -186,20 +179,21 @@ private struct SideMenuPanel: View {
 
     private var name: some View {
         HStack(spacing: 10) {
-            if let account = accounts.all.first(where: { $0.id == accounts.openId }) { AccountBadge(account: account, size: 32) }
+            if accounts.several, let account = accounts.all.first(where: { $0.id == accounts.openId }) { AccountBadge(account: account, size: 28) }
             Text(model.email ?? "Tern")
                 .font(.subheadline)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .frame(minHeight: 36)
+        .frame(minHeight: 28)
     }
 
     private func heading(_ title: String) -> some View {
         Text(title)
             .font(.footnote)
             .foregroundStyle(.secondary)
-            .padding(EdgeInsets(top: 16, leading: 12, bottom: 4, trailing: 12))
+            .padding(EdgeInsets(top: 18, leading: Look.margin, bottom: 4, trailing: 12))
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -219,11 +213,10 @@ private struct SideMenuPanel: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
                 .background {
                     Rectangle()
-                        .fill(Color(scheme == .dark ? .tertiarySystemBackground : .systemBackground))
-                        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+                        .fill(Color.paper)
+                        .strokeBorder(Color.line, lineWidth: Look.line)
                         .opacity(up ? 1 : 0)
                 }
-                .scaleEffect(up ? 1.02 : 1)
                 .animation(Motion.quick, value: up)
                 .offset(y: at.flatMap { lift?.offset($0) } ?? 0)
                 // The one that's held stays under the finger.
@@ -263,27 +256,23 @@ private struct SideMenuPanel: View {
             pull.close()
         } label: {
             HStack(spacing: 12) {
-                LineIcon(icon)
-                    .font(.system(size: 17))
-                    .foregroundStyle(on ? Color.ink : .secondary)
-                    .frame(width: 26)
+                LineIcon(icon, size: 24)
                 Text(title)
-                    .fontWeight(on ? .semibold : .regular)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if count > 0 {
                     Text(count.formatted())
-                        .font(.subheadline)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(on ? Color.onBlock : Color.soft)
                 }
             }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .background(Color.ink.opacity(on ? 0.14 : 0), in: .rect)
+            .foregroundStyle(on ? Color.onBlock : Color.ink)
+            .padding(.horizontal, Look.margin - 2)
+            .frame(minHeight: 46)
+            .background(on ? Color.block : Color.clear)
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false, dims: !held))
+        .buttonStyle(PressStyle(dims: !held))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

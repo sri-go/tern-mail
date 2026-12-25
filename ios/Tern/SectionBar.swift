@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// The bar along the bottom: a faint dot for each list you keep up with, and for Review when it has something in it, until
-/// you touch there. The dot of a list in the inbox lights up while it has unread mail. Slide a finger along
-/// the bottom and the dots open into icons under it, while the mail turns page by page; or tap for the
-/// icons, and again to choose one. It folds back into dots by itself.
-/// The icons near your finger grow and push the others aside, as in the Mac's Dock.
+/// The bar along the bottom: a small square for each list you keep up with, and for Review when it has something in it, until
+/// you touch there. The square of a list in the inbox fills in while it has unread mail. Slide a finger along
+/// the bottom and a panel comes up with the icons, while the mail turns page by page; or tap for the
+/// icons, and again to choose one. It folds back into squares by itself.
 struct SectionBar: View {
     static let review = "tern:review"
 
@@ -17,7 +16,7 @@ struct SectionBar: View {
     /// The icons are showing.
     @State private var out = false
     @State private var sliding = false
-    /// It has shown itself once, to say what the dots are.
+    /// It has shown itself once, to say what the squares are.
     @AppStorage("sectionBarSeen") private var seen = false
     /// Where the finger is or last was, from the bar's left edge.
     @State private var finger: CGFloat = 0
@@ -57,10 +56,10 @@ struct SectionBar: View {
         var items = model.barPlaces.map { place -> Item in
             // Starred, Snoozed and Sent hold mail you've dealt with, so they stay plain.
             guard place.inInbox else { return Item(id: place.id, name: place.name, icon: place.icon) }
-            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .accentColor)
+            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .ink)
         }
         if showsReview {
-            items.append(Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting, light: waiting > 0 ? .needsYou : nil))
+            items.append(Item(id: Self.review, name: "Review", icon: "text.bubble", count: waiting, light: waiting > 0 ? .needsYou : nil))
         }
         return items
     }
@@ -70,17 +69,17 @@ struct SectionBar: View {
 
     var body: some View {
         let items = items
-        let row = Row(count: items.count, width: width, out: out, finger: sliding ? finger : nil, home: home)
+        let row = Row(count: items.count, chosen: items.firstIndex { $0.id == chosen }, width: width, out: out, home: home)
         ZStack(alignment: .bottom) {
             Color.clear
-            Capsule()
-                .fill(.clear)
-                .glassEffect(out ? .regular : .identity, in: .capsule)
-                .frame(width: row.size.width, height: row.size.height)
+            Color.paper
+                .overlay(alignment: .top) { Rule() }
+                // Down to the edge of the screen, from below it.
+                .padding(.bottom, -home - 8)
+                .offset(y: out ? 0 : Row.height + home + 16)
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                mark(item, under: sliding && row.index(at: finger) == i)
-                    .scaleEffect(row.scale(i))
-                    .position(x: row.x(i), y: Row.height - row.rise(i))
+                mark(item, under: sliding && row.index(at: finger) == i, side: row.square)
+                    .position(x: row.x(i), y: Row.height - row.rise)
             }
             if sliding, items.indices.contains(row.index(at: finger)) {
                 let i = row.index(at: finger)
@@ -93,12 +92,10 @@ struct SectionBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .padding(.bottom, 8)
         .background {
-            // The mail fades out towards the edge, so the dots and icons don't sit on its text.
-            let paper = Color(chosen == Self.review && !model.nothingToReview ? .systemGroupedBackground : .systemBackground)
-            LinearGradient(stops: [.init(color: paper.opacity(0), location: 0), .init(color: paper.opacity(0.9), location: 0.6), .init(color: paper, location: 1)],
+            // The mail fades out towards the edge, so the squares don't sit on its text.
+            LinearGradient(stops: [.init(color: Color.paper.opacity(0), location: 0), .init(color: Color.paper.opacity(0.9), location: 0.6), .init(color: Color.paper, location: 1)],
                            startPoint: .top, endPoint: .bottom)
-                .padding(.top, -16)
-                .padding(.horizontal, -16)
+                .padding(.top, -8)
                 .ignoresSafeArea(.container, edges: .bottom)
                 .allowsHitTesting(false)
         }
@@ -145,40 +142,37 @@ struct SectionBar: View {
         item.count > 0 ? "\(item.name) \(item.count.formatted())" : item.name
     }
 
-    /// A dot, and the icon it opens into.
-    private func mark(_ item: Item, under: Bool) -> some View {
+    /// A small square, and the icon it opens into.
+    private func mark(_ item: Item, under: Bool, side: CGFloat) -> some View {
         let on = item.id == chosen
-        let lit = item.light != nil
-        // Both are drawn at the icon's largest size and scaled down, so it's sharp at every size.
+        let filled = sliding ? under : on
         return ZStack {
             // The list you're on is the long one, since color says what's new.
-            Capsule()
-                .fill(item.light ?? .secondary)
-                .frame(width: on ? 60 : lit ? 30 : 24, height: on || lit ? 30 : 24)
-                .opacity(out ? 0 : lit ? 1 : on ? 0.8 : 0.45)
             Rectangle()
-                .fill((item.light ?? .primary).opacity(0.14))
-                .frame(width: 48, height: 48)
-                .opacity(out && on && !sliding ? 1 : 0)
-            LineIcon(item.icon)
-                .font(.system(size: Row.largest))
-                .foregroundStyle(item.light.map { AnyShapeStyle($0) } ?? (on || under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
+                .fill(item.light ?? .soft)
+                .frame(width: on ? 20 : 7, height: 7)
+                .opacity(out ? 0 : item.light != nil || on ? 1 : 0.45)
+            Rectangle()
+                .fill(filled ? Color.block : .clear)
+                .frame(width: side, height: 48)
+                .opacity(out ? 1 : 0)
+            LineIcon(item.icon, size: 28)
+                .foregroundStyle(filled ? Color.onBlock : item.light ?? .ink)
                 .opacity(out ? 1 : 0)
         }
         .animation(Motion.quick, value: on)
-        .animation(Motion.quick, value: lit)
+        .animation(Motion.quick, value: item.light != nil)
     }
 
     private func name(_ item: Item) -> some View {
         Text(Self.title(item))
-            .font(.body)
             .monospacedDigit()
-            .foregroundStyle(Color.onAccent)
+            .foregroundStyle(Color.onBlock)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 16)
             .frame(height: 42)
-            .background(Color.ink, in: .capsule)
+            .background(Color.block)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameWidth = $0 }
     }
 
@@ -253,61 +247,41 @@ struct SectionBar: View {
     }
 }
 
-/// Where everything on the bar goes, for the finger's place on it.
+/// Where everything on the bar goes.
 private struct Row {
-    static let height: CGFloat = 54
-    static let largest: CGFloat = 34
-    /// From one icon to the next while hidden, as dots.
-    private static let folded: CGFloat = 14
-    /// How far the icons beside the finger move apart.
-    private static let push: CGFloat = 14
+    static let height: CGFloat = 62
+    /// Between two squares while it's folded.
+    private static let gap: CGFloat = 9
 
     let count: Int
+    /// Which one you're on, as its square is longer.
+    let chosen: Int?
     let width: CGFloat
     let out: Bool
-    let finger: CGFloat?
     let home: CGFloat
 
     /// From one icon to the next. All of them fit, however many there are.
-    private var step: CGFloat { min(44, max(1, width - 16 - 2 * Self.push) / CGFloat(max(count, 1))) }
+    private var step: CGFloat { max(1, width - 24) / CGFloat(max(count, 1)) }
 
-    var size: CGSize {
-        out ? CGSize(width: CGFloat(count) * step + 16 + (finger == nil ? 0 : 2 * Self.push), height: Self.height)
-            : CGSize(width: CGFloat(count) * Self.folded + 14, height: 26)
-    }
+    /// How wide the square behind the one you're on can be.
+    var square: CGFloat { min(56, step) }
 
     func index(at x: CGFloat) -> Int {
         guard count > 0 else { return 0 }
-        return min(max(Int(((x - width / 2) / step + CGFloat(count) / 2).rounded(.down)), 0), count - 1)
+        return min(max(Int(((x - 12) / step).rounded(.down)), 0), count - 1)
     }
-
-    /// How far the icon is from the finger: 0 under it, and 1 or -1 where it has no effect.
-    private func reach(_ i: Int) -> CGFloat {
-        guard let finger else { return 1 }
-        let edge = CGFloat(count) * step / 2 - step / 2
-        let held = min(max(finger, width / 2 - edge), width / 2 + edge)
-        return min(max((middle(i, step) - held) / (step * 2.6), -1), 1)
-    }
-
-    private func middle(_ i: Int, _ step: CGFloat) -> CGFloat { width / 2 + (CGFloat(i) - CGFloat(count - 1) / 2) * step }
-
-    private func growth(_ i: Int) -> CGFloat { finger == nil ? 0 : pow(cos(reach(i) * .pi / 2), 2) }
 
     func x(_ i: Int) -> CGFloat {
-        guard out else { return middle(i, Self.folded) }
-        return middle(i, step) + (finger == nil ? 0 : Self.push * sin(reach(i) * .pi / 2))
+        guard !out else { return 12 + (CGFloat(i) + 0.5) * step }
+        func wide(_ n: Int) -> CGFloat { n == chosen ? 20 : 7 }
+        let all = (0..<count).reduce(0) { $0 + wide($1) } + Self.gap * CGFloat(max(count - 1, 0))
+        let before = (0..<i).reduce(0) { $0 + wide($1) + Self.gap }
+        return (width - all) / 2 + before + wide(i) / 2
     }
 
-    func scale(_ i: Int) -> CGFloat {
-        guard out else { return 0.2 }
-        // Smaller when there are many, so they never touch.
-        let resting = min(20, step * 0.68) / Self.largest
-        return resting + (1 - resting) * growth(i)
-    }
-
-    /// How high its middle is above the bottom of the bar. The dots go below it, just above the home
+    /// How high its middle is above the bottom of the bar. The squares go below it, just above the home
     /// indicator, where the mail has faded out.
-    func rise(_ i: Int) -> CGFloat { out ? Self.height / 2 + 9 * growth(i) : 13 - min(max(home - 7, 0), 27) }
+    var rise: CGFloat { out ? Self.height / 2 : 13 - min(max(home - 7, 0), 27) }
 }
 
 // ---------- turning the page ----------

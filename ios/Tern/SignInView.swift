@@ -24,7 +24,7 @@ struct SignInView: View {
             if let error {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
                     .multilineTextAlignment(.center)
             }
             Button {

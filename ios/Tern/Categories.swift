@@ -106,14 +106,12 @@ struct LessonsPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.paper)
         .overlay {
-            if lessons.isEmpty { EmptyNote("Nothing Yet", Self.help) }
+            if lessons.isEmpty { EmptyNote("Nothing yet", Self.help).padding(.top, 100) }
         }
-        .navigationTitle("Corrections")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #else
+        .paperPage("Corrections")
+        #if os(macOS)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
@@ -141,7 +139,6 @@ struct LessonsPage: View {
                 Task { await model.forget(lesson) }
             } label: {
                 LineIcon("minus.circle")
-                    .foregroundStyle(.red)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Forget this")

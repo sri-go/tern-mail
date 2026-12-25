@@ -4,7 +4,6 @@ import UIKit
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(Accounts.self) private var accounts
-    @Environment(\.dismiss) private var dismiss
     @State private var newToken: String?
     @State private var confirmRotate = false
     @State private var confirmSignOut = false
@@ -28,7 +27,7 @@ struct SettingsView: View {
                         if let problem = model.account?.lastSyncError {
                             Text(problem)
                                 .font(.footnote)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color.problem)
                             if accounts.canAdd { SignInAgainButton(title: "Sign in again", problem: $accountProblem) }
                         }
                     }
@@ -36,6 +35,8 @@ struct SettingsView: View {
 
                 Section {
                     AppearancePicker()
+                } header: {
+                    Text("Look")
                 } footer: {
                     Text("System matches your iPhone. This is for every account, on this iPhone only.")
                 }
@@ -55,11 +56,12 @@ struct SettingsView: View {
                             } label: {
                                 LabeledContent("Corrections", value: lessons.isEmpty ? "None" : "\(lessons.count)")
                             }
+                            .buttonStyle(OpensPageStyle())
                         }
                         if let problem = sorter.lastError {
                             Text(problem)
                                 .font(.footnote)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color.problem)
                         }
                     } header: {
                         Text("Sorting")
@@ -75,6 +77,7 @@ struct SettingsView: View {
                         } label: {
                             LabeledContent("Clean up", value: count == 0 ? "" : count == 1 ? "1 sender" : "\(count) senders")
                         }
+                        .buttonStyle(OpensPageStyle())
                     } footer: {
                         Text("Unsubscribe from mail you never open, or auto-archive it.")
                     }
@@ -93,7 +96,7 @@ struct SettingsView: View {
                         if replies.ahead, let problem = replies.lastError {
                             Text(problem)
                                 .font(.footnote)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color.problem)
                         }
                     } header: {
                         Text("Replies")
@@ -108,6 +111,7 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Inbox splits", value: splitsSummary)
                     }
+                    .buttonStyle(OpensPageStyle())
                 } footer: {
                     Text("Split the inbox into tabs by label, like Important or Newsletters.")
                 }
@@ -118,14 +122,16 @@ struct SettingsView: View {
                     } label: {
                         LabeledContent("Signature", value: signatureSummary)
                     }
+                    .buttonStyle(OpensPageStyle())
                 }
 
                 Section {
                     NavigationLink {
-                        CalendarChoices().navigationTitle("Calendars").navigationBarTitleDisplayMode(.inline)
+                        CalendarChoices().paperPage("Calendars")
                     } label: {
                         LabeledContent("Apple Calendar", value: model.calendar.apple.isOn ? "On" : "Off")
                     }
+                    .buttonStyle(OpensPageStyle())
                 } footer: {
                     Text("Its events show in Tern's calendar. They're read on this iPhone and never sent anywhere.")
                 }
@@ -180,12 +186,8 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .formStyle(.paper)
+            .paperPage("Settings", root: true) { EmptyView() }
             .task { await model.loadSorter() }
             .confirmationDialog("Make a new agent token?", isPresented: $confirmRotate, titleVisibility: .visible) {
                 Button("Make new token", role: .destructive) {
@@ -202,6 +204,7 @@ struct SettingsView: View {
                 Text(accounts.signOutWarning)
             }
         }
+        .paperSheet()
     }
 
     private var accountsSection: some View {
@@ -218,7 +221,7 @@ struct SettingsView: View {
                                 if account.id != accounts.openId, let note = account.note {
                                     Text(note)
                                         .font(.footnote)
-                                        .foregroundStyle(account.problem == nil ? Color.secondary : Color.red)
+                                        .foregroundStyle(account.problem == nil ? Color.soft : Color.problem)
                                 }
                             }
                             Spacer(minLength: 0)
@@ -238,12 +241,12 @@ struct SettingsView: View {
             if let accountProblem {
                 Text(accountProblem)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
             }
         } header: {
             Text("Accounts")
         } footer: {
-            Text(accounts.several ? "You can also switch by tapping the title above your mail. The settings below are this account's own." : "Add another Gmail account and switch between the two. Each has its own inbox and settings.")
+            Text(accounts.several ? "You can also switch at the top of the side menu. The settings below are this account's own." : "Add another Gmail account and switch between the two. Each has its own inbox and settings.")
         }
     }
 

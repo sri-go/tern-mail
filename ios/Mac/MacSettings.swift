@@ -250,7 +250,7 @@ struct MacSettingsView: View {
                                 .background(Color.primary.opacity(i == selection ? 0.09 : 0), in: .rect)
                                 .contentShape(.rect)
                             }
-                            .buttonStyle(PressStyle(shrinks: false))
+                            .buttonStyle(PressStyle())
                             .accessibilityAddTraits(i == selection ? .isSelected : [])
                         }
                     }
@@ -372,7 +372,7 @@ private struct AccountPage: View {
                             if let note = other.note {
                                 Text(note)
                                     .font(.system(size: 12.5))
-                                    .foregroundStyle(other.problem == nil ? Color.secondary : Color.red)
+                                    .foregroundStyle(other.problem == nil ? Color.secondary : Color.problem)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -638,7 +638,7 @@ private struct SettingsRow<Control: View>: View {
                 if let problem {
                     Text(problem)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.problem)
                         .textSelection(.enabled)
                 }
             }
@@ -761,7 +761,7 @@ struct MacSignInView: View {
             if let error {
                 Text(error)
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
             }

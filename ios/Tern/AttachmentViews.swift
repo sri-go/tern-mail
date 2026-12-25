@@ -106,7 +106,7 @@ struct AttachmentList: View {
                 }
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
             .accessibilityLabel("Open \(file.filename)")
             if loading.contains(file.partId) {
                 ProgressView().controlSize(.small)
@@ -192,12 +192,12 @@ struct DraftFiles: View {
                 Text(detail)
                     .font(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(bad ? Color.red : Color.secondary)
+                    .foregroundStyle(bad ? Color.problem : Color.soft)
                     .layoutPriority(1)
             }
             Spacer(minLength: 4)
             Button(action: remove) {
-                LineIcon("xmark.circle.fill")
+                LineIcon("xmark", size: 18)
                     #if os(iOS)
                     .frame(width: 44, height: 44, alignment: .trailing)
                     .contentShape(.rect)

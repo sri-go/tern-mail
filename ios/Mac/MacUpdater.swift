@@ -247,7 +247,7 @@ struct MacRelaunchRow: View {
                 .background(.quaternary, in: .rect)
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
             .disabled(ui.hasUnsentText)
             .help(ui.relaunchHelp)
             .padding(10)

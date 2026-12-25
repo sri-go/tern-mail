@@ -159,7 +159,7 @@ struct MacDraftForm: View {
                 if let error = writer.error {
                     Text(error)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.problem)
                 }
                 if formatting {
                     MacFormatBar(control: control)

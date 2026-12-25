@@ -19,6 +19,8 @@ extension Color {
     static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x302E2C).shown
     /// What waits for you: a reply, a draft to check, an invitation. Nothing else is this red.
     static let needsYou = Looks.ColorChoice("needs you", 0xFF2E12, 0xFF5E40).shown
+    /// Something went wrong, or is late. Brown, so it's never taken for what waits for you.
+    static let problem = Looks.ColorChoice("problem", 0x9A4A00, 0xE0A15C).shown
     /// For Apple's date pickers and spinners, which put white on it in dark mode too.
     static let control = Looks.ColorChoice("control", 0x000000, 0x7C7873).shown
 }
@@ -347,4 +349,26 @@ struct EmptyNote<Actions: View>: View {
 
 extension EmptyNote where Actions == EmptyView {
     init(_ title: String, _ detail: String? = nil) { self.init(title, detail) { EmptyView() } }
+}
+
+extension View {
+    /// The row of a list that you're on, filled from side to side.
+    func chosenRow(_ on: Bool) -> some View {
+        foregroundStyle(on ? Color.onBlock : Color.ink, on ? Color.onBlock.opacity(0.75) : Color.soft)
+            .background(on ? Color.block : Color.clear)
+            .contentShape(.rect)
+    }
+}
+
+/// A row as wide as the page, which fills while you press it.
+struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .foregroundStyle(pressed ? Color.onBlock : Color.ink, pressed ? Color.onBlock : Color.soft)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(pressed ? Color.block : Color.clear)
+            .contentShape(.rect)
+            .animation(pressed ? nil : Motion.easeOut(0.16), value: pressed)
+    }
 }

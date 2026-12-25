@@ -508,7 +508,7 @@ struct SplitsEditor: View {
     @State private var loaded = false
 
     #if os(iOS)
-    private static let moving = "To move one, tap Edit, or hold it in the side menu and drag."
+    private static let moving = "To move one, hold it here, or hold it in the side menu and drag."
     #else
     private static let moving = "To move one, right-click it here, or hold its tab above the inbox and drag."
     #endif
@@ -530,8 +530,7 @@ struct SplitsEditor: View {
                                 .lineLimit(1)
                         }
                     }
-                    #if os(macOS)
-                    // Dragging a row does nothing in a form on the Mac.
+                    .buttonStyle(OpensPageStyle())
                     .contextMenu {
                         if let at = drafts.firstIndex(of: draft), drafts.count > 1 {
                             Button("Move Up") { withAnimation(Motion.move) { drafts.swapAt(at, at - 1) } }
@@ -539,11 +538,9 @@ struct SplitsEditor: View {
                             Button("Move Down") { withAnimation(Motion.move) { drafts.swapAt(at, at + 1) } }
                                 .disabled(at == drafts.count - 1)
                         }
+                        Button("Delete Split", role: .destructive) { withAnimation(Motion.move) { drafts.removeAll { $0.id == draft.id } } }
                     }
-                    #endif
                 }
-                .onMove { drafts.move(fromOffsets: $0, toOffset: $1) }
-                .onDelete { drafts.remove(atOffsets: $0) }
                 Button("Add Split") {
                     drafts.append(SplitDraft(name: "", labels: []))
                 }
@@ -553,25 +550,30 @@ struct SplitsEditor: View {
             if let problem {
                 Section {
                     Text(problem)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.problem)
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.paper)
+        #if os(iOS)
+        .paperPage("Splits") {
+            Button("Save") { Task { await save() } }
+                .buttonStyle(.square(.filled, small: true))
+                .disabled(saving)
+                .padding(.trailing, 9)
+        }
+        #else
         .navigationTitle("Inbox Splits")
         .toolbar {
-            #if os(iOS)
-            ToolbarItem(placement: .topBarTrailing) { EditButton() }
-            #else
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
             }
-            #endif
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { Task { await save() } }
                     .disabled(saving)
             }
         }
+        #endif
         .task {
             // Runs again each time a split's screen closes; only the first time sets up the list.
             guard !loaded else { return }
@@ -619,6 +621,10 @@ struct SplitDetail: View {
             Section {
                 TextField("Name", text: $draft.name, prompt: Text("Important"))
             }
+            Section {
+                TextField("Find a label", text: $filter, prompt: Text("Find a label"))
+                    .autocorrectionDisabled()
+            }
             labelSection("Gmail", groups.gmail)
             labelSection("Your labels", groups.yours)
             Section {
@@ -628,9 +634,8 @@ struct SplitDetail: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle(draft.name.isEmpty ? "New Split" : draft.name)
-        .searchable(text: $filter, prompt: "Find a label")
+        .formStyle(.paper)
+        .paperPage(draft.name.isEmpty ? "New Split" : draft.name)
     }
 
     @ViewBuilder

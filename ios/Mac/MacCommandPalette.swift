@@ -122,7 +122,7 @@ struct MacCommandPalette: View {
                         Button { run(shown, at: i) } label: {
                             row(command, title: grouped ? command.title : command.flatTitle, selected: i == selection)
                         }
-                        .buttonStyle(PressStyle(shrinks: false))
+                        .buttonStyle(PressStyle())
                         .id(command.id)
                         .onContinuousHover(coordinateSpace: .global) { phase in
                             guard case .active(let point) = phase, point != pointer.last else { return }

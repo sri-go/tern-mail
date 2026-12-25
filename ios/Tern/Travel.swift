@@ -240,7 +240,7 @@ struct TravelHint: View {
                 .padding(.vertical, 9)
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
             .accessibilityHint("Shows what you've booked")
         }
     }

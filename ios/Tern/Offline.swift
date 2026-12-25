@@ -415,9 +415,9 @@ struct OfflineNote: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Look.margin)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
         }
     }
@@ -448,23 +448,21 @@ struct WaitingEmailRow: View {
                 Text(email.subject.isEmpty ? "(no subject)" : email.subject)
                     .lineLimit(1)
                 Text(email.recipients)
-                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Label(status, icon: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(email.problem == nil ? Color.ink : .red)
+                    .foregroundStyle(email.problem == nil ? Color.soft : Color.problem)
             }
             Spacer()
             Menu {
                 Button("Edit") { model.takeBack(waiting: email.id) }
                 Button("Discard", role: .destructive) { Task { await model.discard(email) } }
             } label: {
-                Label("Waiting message options", icon: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
+                Label("Waiting message options", icon: "ellipsis")
             }
             .menuIndicator(.hidden)
-            .buttonStyle(.borderless)
+            .buttonStyle(IconButtonStyle())
             .fixedSize()
         }
         .padding(.vertical, 4)

@@ -117,7 +117,7 @@ private struct MacNewEvent: View {
             if let problem {
                 Text(problem)
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
             }
         }
         .textFieldStyle(.plain)
@@ -281,7 +281,7 @@ private struct MacMonth: View {
                 }
                 .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
         .accessibilityValue(busy ? "Has events" : "")
         .accessibilityAddTraits(picked ? .isSelected : [])
@@ -433,7 +433,7 @@ struct MacCalendarPane: View {
                 .padding(.vertical, 6)
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
         }
     }
 
@@ -505,7 +505,7 @@ struct MacCalendarPane: View {
                     .padding(.leading, Self.gutter)
                     .overlay(alignment: .leading) {
                         gutterLabel(now.clock)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color.problem)
                     }
                     .offset(y: clock * Self.hour)
             }
@@ -631,7 +631,7 @@ private struct MacEventBlock: View {
                 }
                 .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .help("\(event.title)\n\(event.time)")
         .accessibilityLabel("\(event.title), \(event.when)")
     }

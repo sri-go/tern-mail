@@ -318,7 +318,7 @@ struct PackingSlip: View {
         .contentShape(.rect)
         if let thread = step.thread {
             Button { openEmail(thread) } label: { row }
-                .buttonStyle(PressStyle(shrinks: false))
+                .buttonStyle(PressStyle())
                 .accessibilityHint("Opens the email")
                 .background {
                     if reading == thread.id { Rectangle().fill(.primary.opacity(0.07)).padding(.horizontal, -6) }

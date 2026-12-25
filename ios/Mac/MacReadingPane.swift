@@ -374,7 +374,7 @@ struct MacCollapsedMessage: View {
             .padding(.vertical, 12)
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .help("Show this email")
     }
 }
@@ -549,7 +549,7 @@ struct MacInlineReply: View {
             if let error = writer.error {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
             }
             HStack(spacing: 12) {
                 Button {

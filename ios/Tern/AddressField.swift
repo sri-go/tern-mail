@@ -170,7 +170,7 @@ struct AddressField<Trailing: View>: View {
                     .contentShape(.rect)
                     .accessibilityElement(children: .combine)
                 }
-                .buttonStyle(PressStyle(shrinks: false))
+                .buttonStyle(PressStyle())
             }
         }
         .padding(.horizontal, PhoneCompose.margin)
@@ -218,16 +218,14 @@ struct AddressField<Trailing: View>: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(i == choice ? Color.ink.opacity(0.18) : Color.clear, in: .rect)
-                        .contentShape(.rect)
+                        .chosenRow(i == choice)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(5)
         .frame(width: 400)
-        .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 4)), in: .rect)
-        .overlay(Rectangle().strokeBorder(.separator))
+        .background(Color.paper)
+        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.edge))
     }
     #endif
 }
@@ -248,7 +246,7 @@ struct ContactLabel: View {
                     .layoutPriority(1)
             }
             Text(contact.email)
-                .foregroundStyle(contact.name.isEmpty ? Color.primary : Color.secondary)
+                .foregroundStyle(contact.name.isEmpty ? .primary : .secondary)
                 .truncationMode(.middle)
         }
         .lineLimit(1)
@@ -311,39 +309,35 @@ struct RecipientFields<Buttons: View>: View {
                 // Lines with someone in them can't be put away: you always see who gets the email.
                 let empty = writer.fields.cc.isEmpty && writer.fields.bcc.isEmpty
                 if !(cc && bcc) || empty {
-                    Button {
+                    IconButton(cc && bcc ? "chevron.up" : "chevron.down", cc && bcc ? "Hide Cc and Bcc" : "Add Cc and Bcc", size: 20) {
                         let show = !(cc && bcc)
                         withAnimation(Motion.quick) { (addingCc, addingBcc) = (show, show) }
-                    } label: {
-                        LineIcon("chevron.down")
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(cc && bcc ? 180 : 0))
-                            .frame(width: 44, height: 44)
-                            .contentShape(.rect)
                     }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel(cc && bcc ? "Hide Cc and Bcc" : "Add Cc and Bcc")
                 }
             }
-            Divider()
             if cc {
                 AddressField(label: "Cc", text: $writer.fields.cc, writer: writer, onNext: { inSubject = true })
-                Divider()
             }
             if bcc {
                 AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer, onNext: { inSubject = true })
-                Divider()
             }
-            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color(.secondaryLabel)))
-                .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
+            TextField("Subject", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color.soft), axis: .vertical)
+                .bigTitle(34)
+                .lineLimit(1...4)
                 .focused($inSubject)
                 .submitLabel(.next)
-                .onSubmit(onDone)
-                .frame(minHeight: PhoneCompose.line)
-                .contentShape(.rect)
-                .onTapGesture { inSubject = true }
-                .padding(.horizontal, PhoneCompose.margin)
+                // Return moves on. A subject is one line, however many it takes on the screen.
+                .onChange(of: writer.fields.subject) {
+                    guard writer.fields.subject.contains(where: \.isNewline) else { return }
+                    writer.fields.subject = writer.fields.subject.split(whereSeparator: \.isNewline).joined(separator: " ")
+                    onDone()
+                }
                 .accessibilityLabel("Subject")
+                .padding(.leading, PhoneCompose.margin - 2)
+                .padding(.trailing, PhoneCompose.margin)
+                .padding(.top, 8)
+                .padding(.bottom, 14)
+            Rule()
         }
         .modifier(linesStay)
         #endif

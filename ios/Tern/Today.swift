@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Today, the screen Tern opens to: one line down the rest of your day, with the emails that need a reply
+// Today, the screen Tern opens to: the rest of your day in order, with the emails that need a reply
 // placed in the free time between events (DayRoute.swift). The phone answers them in place
 // (TodayView.swift), the Mac in the pane beside the day (MacToday.swift).
 
@@ -103,6 +103,15 @@ extension AppModel {
 
 /// The day as both apps show it, with what each stop stands for.
 struct TodayPage {
+    /// Whether it's the free time or the event you're in, which the headline tells about.
+    func isNow(_ stop: DayRoute.Stop, _ now: Date) -> Bool {
+        switch stop {
+        case .free(let from, _): from == now
+        case .event(_, let isNow): isNow
+        default: false
+        }
+    }
+
     let stops: [DayRoute.Stop]
     let events: [String: CalendarEvent]
     let mail: [String: ThreadSummary]
@@ -140,133 +149,131 @@ struct TodayPage {
     }
 }
 
-// ---------- the line down the day ----------
+// ---------- the day's rows ----------
 
-enum RouteMark { case none, now, stop }
+/// One row of the day: when it is on the left, or the red mark of an email that waits, and what it is beside it.
+struct DayRow<Content: View>: View {
+    enum Side { case none, at(Date), needsYou, icon(String) }
 
-/// One stop: its mark on the dotted line, and what's there beside it.
-struct RouteStop<Content: View>: View {
-    var mark = RouteMark.none
-    /// Mail waits for a reply, which turns the bird's bill red.
-    var needsYou = false
-    /// The line ends here.
-    var last = false
-    var top: CGFloat = 10
-    var bottom: CGFloat = 10
+    var side = Side.none
     @ViewBuilder let content: Content
-    /// Half a line of text, so the mark sits beside the first one.
-    @ScaledMetric(relativeTo: .body) private var half: CGFloat = RouteRail.halfLine
 
-    var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, top)
-            .padding(.bottom, bottom)
-            .padding(.leading, RouteRail.width + RouteRail.gap)
-            .background(alignment: .topLeading) {
-                RouteRail(mark: mark, needsYou: needsYou, center: top + half, last: last)
-                    .frame(width: RouteRail.width)
-                    .accessibilityHidden(true)
-            }
-    }
-}
-
-struct RouteRail: View {
     #if os(iOS)
-    static let width: CGFloat = 40
-    static let halfLine: CGFloat = 11
+    static var side: CGFloat { 64 }
+    static var room: CGFloat { 10 }
     #else
-    static let width: CGFloat = 32
-    static let halfLine: CGFloat = 8
+    static var side: CGFloat { 52 }
+    static var room: CGFloat { 8 }
     #endif
-    static let gap: CGFloat = 10
-
-    let mark: RouteMark
-    let needsYou: Bool
-    /// How far down the mark is.
-    let center: CGFloat
-    let last: Bool
 
     var body: some View {
-        Canvas { context, size in
-            let x = size.width / 2
-            // Whole steps from the top, so the dots of one stop carry on from those of the last.
-            func dots(from: CGFloat, to: CGFloat) {
-                var y = from
-                while y < to {
-                    context.fill(Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2)), with: .color(.accentColor.opacity(0.5)))
-                    y += 5
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Group {
+                switch side {
+                case .none: Color.clear.frame(height: 1)
+                case .at(let date):
+                    Text(Self.clock(date))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.trailing, 6)
+                case .needsYou:
+                    LineIcon("needs", size: 18)
+                        .foregroundStyle(Color.needsYou)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                        .accessibilityLabel("Needs a reply")
+                case .icon(let name):
+                    LineIcon(name)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+                        .accessibilityHidden(true)
                 }
             }
-            let end = last ? center : size.height
-            switch mark {
-            case .none:
-                dots(from: 2, to: end)
-            case .now:
-                // It starts here, under the bird's stem.
-                let tall = size.width * 0.6, scale = tall / TernLetters.birdSize.height
-                TernLetters.drawBird(in: context, foot: CGPoint(x: x - TernLetters.stem * scale / 2, y: center + tall / 2), scale: scale,
-                                     ink: .accentColor, bill: needsYou ? .needsYou : .accentColor)
-                dots(from: center + tall / 2 + 5, to: size.height)
-            case .stop:
-                dots(from: 2, to: center - 8)
-                if !last { dots(from: center + 10, to: size.height) }
-                context.stroke(Path(ellipseIn: CGRect(x: x - 5, y: center - 5, width: 10, height: 10)), with: .color(.accentColor), lineWidth: 2)
-            }
+            .frame(width: Self.side, alignment: .leading)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, Self.room)
+    }
+
+    /// "9:30", or "14:30" where that's how it's written. The day is in order, so it doesn't say AM or PM.
+    static func clock(_ date: Date) -> String {
+        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
     }
 }
 
-// ---------- what's at each stop ----------
-
-/// "25 min free until 11:00 AM".
-struct FreeTimeLabel: View {
-    let from: Date
-    let until: Date?
-    let now: Date
-    let knowsDay: Bool
-
-    var body: some View {
-        let isNow = from == now
-        Group {
-            if let until {
-                Text("\(DayRoute.length(from: from, to: until)) free")
-                    + Text(" until \(until.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
-            } else if !knowsDay {
-                // Without a calendar there's no telling whether it's free.
-                Text("Now")
-            } else if isNow {
-                Text("Free") + Text(" for the rest of the day").foregroundStyle(.secondary)
-            } else {
-                Text("Free") + Text(" after \(from.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// Under the first stop: what lasts all day, and that nobody waits when nobody does.
-struct TodayAside: View {
+/// How the day stands: "25 min free", until when, and a way into a call that's on.
+struct DayHeadline: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     let page: TodayPage
+    let now: Date
+    /// Another time to tell about, while the bird is dragged there.
+    var at: Date?
+    let open: (CalendarEvent) -> Void
 
     var body: some View {
-        Group {
-            if !page.allDay.isEmpty {
-                Text("All day: \(page.allDay.map(\.title).joined(separator: ", "))")
-                    .lineLimit(2)
+        let time = at ?? now
+        let events = model.calendar.events(on: Calendar.current.startOfDay(for: now)).filter { !$0.declined && !$0.isBanner }
+        let current = events.filter { $0.from <= time && $0.to > time }.max { $0.from < $1.from }
+        let next = events.filter { $0.from > time }.min { $0.from < $1.from }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let current {
+                        Button { open(current) } label: {
+                            Text(current.title.isEmpty ? "(no title)" : current.title)
+                                .heading()
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityHint("Shows the event")
+                        words("until \(clock(current.to))")
+                    } else if let next {
+                        Text("\(DayRoute.length(from: time, to: next.from)) free")
+                            .heading()
+                        words("until \(clock(next.from))")
+                    } else if page.knowsDay {
+                        Text("Free")
+                            .heading()
+                        words("for the rest of the day")
+                    } else {
+                        // Without a calendar there's no telling whether it's free.
+                        Text("Now")
+                            .heading()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if at == nil, let current, page.joinable == current.id, let call = current.meetUrl.flatMap({ URL(string: $0) }) {
+                    Spacer(minLength: 0)
+                    Button("Join") { openURL(call) }
+                        .buttonStyle(.filled)
+                        .fixedSize()
+                        .help(call.absoluteString)
+                }
             }
-            if model.nobodyWaits { Text("Nobody's waiting on you") }
+            if at == nil {
+                if !page.allDay.isEmpty {
+                    words("All day: \(page.allDay.map(\.title).joined(separator: ", "))")
+                        .lineLimit(2)
+                }
+                if model.nobodyWaits { words("Nobody's waiting on you") }
+            }
         }
-        .font(.callout)
-        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(nil, value: at)
+    }
+
+    private func clock(_ date: Date) -> String { DayRow<EmptyView>.clock(date) }
+
+    private func words(_ text: String) -> some View {
+        Text(text).foregroundStyle(Color.soft)
     }
 }
 
 struct TodayEventRow: View {
     let event: CalendarEvent
-    /// It's under way.
-    let isNow: Bool
     /// Whether to offer its call.
     let joinable: Bool
     let open: () -> Void
@@ -275,46 +282,33 @@ struct TodayEventRow: View {
     private var call: URL? { joinable ? event.meetUrl.flatMap { URL(string: $0) } : nil }
 
     var body: some View {
-        // Centered, so a tall button doesn't push the title down from its mark.
         HStack(spacing: 12) {
             Button(action: open) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(event.title.isEmpty ? "(no title)" : event.title)
-                            .lineLimit(2)
-                        if !detail.isEmpty {
-                            Text(detail)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if !isNow, call == nil {
-                        Text(event.from.formatted(date: .omitted, time: .shortened))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .fixedSize()
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.title.isEmpty ? "(no title)" : event.title)
+                        .lineLimit(2)
+                    Text(detail)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
             .accessibilityHint("Shows the event")
             if let call {
                 Button("Join") { openURL(call) }
-                    .buttonStyle(.filled)
+                    .buttonStyle(.square(small: true))
                     .fixedSize()
                     .help(call.absoluteString)
             }
         }
     }
 
-    /// When, if the time isn't beside it, and where.
+    /// Where, or how long it takes.
     private var detail: String {
-        let when = isNow ? "Now, until \(event.to.formatted(date: .omitted, time: .shortened))" : call == nil ? nil : event.time
-        let place = event.location.split(separator: "\n").first.map(String.init)
-        return [when, place].compactMap(\.self).joined(separator: " · ")
+        event.location.split(separator: "\n").first.map(String.init) ?? DayRoute.length(from: event.from, to: event.to)
     }
 }
 
@@ -325,46 +319,25 @@ struct TodayMailRow: View {
 
     var body: some View {
         let reply = model.replyStarted(in: thread.id)
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(thread.correspondent)
-                    .fontWeight(thread.unread ? .semibold : .medium)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Text(Fmt.short(thread.lastMessageAt))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
+                    .fontWeight(thread.unread ? .semibold : .regular)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if reply.yours || reply.ready {
-                    Label(reply.yours ? "Your draft" : "Draft ready", icon: "pencil")
-                        .labelStyle(DraftTag())
-                        .foregroundStyle(Color.ink)
+                    Text(reply.yours ? "Your draft" : "Draft ready")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                         .fixedSize()
                 }
             }
-            .font(.callout)
-            Text(thread.snippet)
-                .font(.callout)
+            Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
-    }
-}
-
-private struct DraftTag: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon
-            configuration.title
-        }
-        .font(.footnote)
     }
 }
 
@@ -376,9 +349,6 @@ struct TodaySentRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            LineIcon("checkmark")
-                .font(.callout)
-                .foregroundStyle(Color.ink)
             Text("Replied to \(thread.sender)")
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -390,8 +360,7 @@ struct TodaySentRow: View {
                     undoing = false
                 }
             }
-            .foregroundStyle(Color.ink)
-            .buttonStyle(PressStyle())
+            .buttonStyle(.square(small: true))
             .disabled(undoing)
         }
         .accessibilityElement(children: .contain)
@@ -411,18 +380,17 @@ struct TodayPackageRow: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("\(package.store) package")
                     .lineLimit(1)
-                Spacer(minLength: 0)
                 Text(when)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .fixedSize()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .accessibilityHint("Shows your packages")
     }
 }
@@ -454,7 +422,6 @@ struct TodayFoot: View {
             }
             row("Inbox", icon: "tray", detail: unread > 0 ? "\(unread.formatted()) unread" : "", action: openInbox)
         }
-        .overlay(alignment: .top) { Divider() }
         .task(id: model.needsReplyLabel) {
             // Without the label the sorter may be off, which is worth saying.
             if !model.needsReplyLabel { await model.loadSorter() }
@@ -469,33 +436,28 @@ struct TodayFoot: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.callout)
             .foregroundStyle(.secondary)
-            .padding(.vertical, 12)
+            .padding(.leading, DayRow<EmptyView>.side)
+            .padding(.vertical, DayRow<EmptyView>.room)
     }
 
     private func row(_ title: String, icon: String, detail: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                LineIcon(icon)
-                    .foregroundStyle(Color.ink)
-                    .frame(width: 24)
-                Text(title)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(detail)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                LineIcon("chevron.right")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+            DayRow(side: .icon(icon)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .lineLimit(1)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
             }
-            .padding(.vertical, 12)
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
     }
 }
 

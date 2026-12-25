@@ -7,6 +7,8 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// You're typing an answer, so the bar along the bottom makes room.
     @Binding var typing: Bool
+    /// The time the bird on the line has been dragged to.
+    let header: HeaderMotion
     let openEmail: (ThreadSummary) -> Void
     let openPlace: (String) -> Void
     let openCalendar: () -> Void
@@ -48,11 +50,11 @@ struct TodayView: View {
                         waiting
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, 62)
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .scrollEdgeEffectHidden(true, for: .all)
         }
         .onAppear { model.showsToday = true }
         .onDisappear {
@@ -76,18 +78,14 @@ struct TodayView: View {
         .sheet(item: $event) { event in
             ScrollView {
                 EventDetail(event: event)
-                    .padding(24)
+                    .padding(Look.margin)
             }
+            .paperSheet()
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .confirmationDialog("Snooze until", isPresented: Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } }), titleVisibility: .visible) {
-            ForEach(Snooze.options()) { option in
-                Button(option.label) {
-                    if let thread = snoozing { act(.snooze(option.date), on: thread) }
-                    snoozing = nil
-                }
-            }
+        .snoozeSheet(Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } })) { date in
+            if let thread = snoozing { act(.snooze(date), on: thread) }
         }
         .task {
             await debugAnswerToday(model) {
@@ -105,61 +103,61 @@ struct TodayView: View {
 
     @ViewBuilder
     private func day(_ page: TodayPage, now: Date, scroller: ScrollViewProxy) -> some View {
+        // The first stop is how the day stands now, which the headline says.
+        let rest = page.stops.filter { !page.isNow($0, now) }
+        let firstEvent = rest.first { if case .event = $0 { true } else { false } }
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(page.stops.enumerated()), id: \.element.id) { i, stop in
-                let after = i + 1 < page.stops.count ? page.stops[i + 1] : nil
-                self.stop(stop, before: after, page: page, now: now, last: i == page.stops.count - 1, first: i == 0, scroller: scroller)
-                    .id(stop.id)
-                    .transition(.opacity)
+            DayHeadline(page: page, now: now, at: header.time) { event = $0 }
+                .padding(.horizontal, Look.margin)
+                .padding(.bottom, 14)
+            ForEach(rest) { stop in
+                VStack(alignment: .leading, spacing: 0) {
+                    if stop == firstEvent, stop != rest.first {
+                        Rule()
+                            .padding(.leading, Look.margin)
+                            .padding(.vertical, 14)
+                    }
+                    self.stop(stop, page: page, scroller: scroller)
+                        .padding(.horizontal, Look.margin)
+                }
+                .id(stop.id)
+                .transition(.opacity)
             }
+            Rule()
+                .padding(.leading, Look.margin)
+                .padding(.vertical, 14)
             TodayFoot(page: page, settled: settled, openCalendar: { if let tomorrow = $0 { event = tomorrow } else { openCalendar() } },
                       openSettings: openSettings, openInbox: { openPlace("inbox") })
-                .padding(.leading, RouteRail.width + RouteRail.gap)
-                .padding(.top, 16)
+                .padding(.horizontal, Look.margin)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 20)
         .animation(Motion.move, value: page.stops.map(\.id))
     }
 
     @ViewBuilder
-    private func stop(_ stop: DayRoute.Stop, before after: DayRoute.Stop?, page: TodayPage, now: Date, last: Bool, first: Bool, scroller: ScrollViewProxy) -> some View {
+    private func stop(_ stop: DayRoute.Stop, page: TodayPage, scroller: ScrollViewProxy) -> some View {
         switch stop {
         case .free(let from, let until):
-            RouteStop(mark: first ? .now : .none, needsYou: !page.mail.isEmpty, last: last, top: 14, bottom: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    FreeTimeLabel(from: from, until: until, now: now, knowsDay: page.knowsDay)
-                    if first { TodayAside(page: page) }
-                }
+            DayRow(side: .at(from)) {
+                Text(until.map { "\(DayRoute.length(from: from, to: $0)) free" } ?? "Free")
+                    .foregroundStyle(.secondary)
             }
-        case .event(let id, let isNow):
+        case .event(let id, _):
             if let found = page.events[id] {
-                RouteStop(mark: first ? .now : .stop, needsYou: !page.mail.isEmpty, last: last, top: 14, bottom: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        TodayEventRow(event: found, isNow: isNow, joinable: page.joinable == id) { event = found }
-                        if first { TodayAside(page: page) }
-                    }
+                DayRow(side: .at(found.from)) {
+                    TodayEventRow(event: found, joinable: page.joinable == id) { event = found }
                 }
             }
         case .mail(let id):
-            if let thread = page.mail[id] {
-                RouteStop(last: last, top: 0, bottom: 0) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        mail(thread, scroller: scroller)
-                        if case .mail = after { Divider() }
-                    }
-                }
-            }
+            if let thread = page.mail[id] { mail(thread, scroller: scroller) }
         case .more(let count):
-            RouteStop(last: last, top: 8, bottom: 10) {
+            DayRow {
                 Button("\(count.formatted()) more need a reply") { openPlace(model.needsReplyPlace ?? "inbox") }
-                    .font(.callout)
                     .buttonStyle(PressStyle())
-                    .foregroundStyle(Color.ink)
+                    .underline()
             }
         case .package(let id):
             if let package = page.packages[id] {
-                RouteStop(mark: .stop, last: last, top: 12, bottom: 14) {
+                DayRow(side: .icon("shippingbox")) {
                     TodayPackageRow(package: package) { openPlace(AppModel.packagesPlace) }
                 }
             }
@@ -169,8 +167,7 @@ struct TodayView: View {
     @ViewBuilder
     private func mail(_ thread: ThreadSummary, scroller: ScrollViewProxy) -> some View {
         if model.justAnswered(thread.id) {
-            TodaySentRow(thread: thread)
-                .padding(.vertical, 14)
+            DayRow(side: .icon("checkmark")) { TodaySentRow(thread: thread) }
                 .transition(.opacity)
         } else if opened?.id == thread.id, let writer {
             TodayAnswer(thread: thread, writer: writer, typing: $typing, fold: { close(quietly: true) }, openEmail: {
@@ -185,7 +182,7 @@ struct TodayView: View {
             } reveal: {
                 withAnimation(Motion.move) { scroller.scrollTo("mail \(thread.id)", anchor: .bottom) }
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 16)
             .transition(.opacity)
         } else {
             Button {
@@ -196,10 +193,9 @@ struct TodayView: View {
                     withAnimation(Motion.move) { scroller.scrollTo("mail \(thread.id)") }
                 }
             } label: {
-                TodayMailRow(thread: thread)
-                    .padding(.vertical, 12)
+                DayRow(side: .needsYou) { TodayMailRow(thread: thread) }
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
             .accessibilityHint("Opens it here to answer")
             .contextMenu {
                 Button("Open Email", icon: "envelope.open") { openEmail(thread) }
@@ -308,12 +304,12 @@ private struct TodayAnswer<Actions: View>: View {
                         Text(thread.correspondent)
                             .lineLimit(1)
                         Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
-                .buttonStyle(PressStyle(shrinks: false))
+                .buttonStyle(PressStyle())
                 .accessibilityHint("Folds it up again")
                 Text(Fmt.short(thread.lastMessageAt))
                     .font(.footnote)
@@ -324,10 +320,9 @@ private struct TodayAnswer<Actions: View>: View {
                     Divider()
                     actions
                 } label: {
-                    LineIcon("ellipsis")
-                        .frame(width: 32, height: 32)
-                        .contentShape(.rect)
+                    LineIcon("ellipsis", size: 26)
                 }
+                .buttonStyle(IconButtonStyle(side: 36))
                 .accessibilityLabel("More")
             }
             if let message {
@@ -339,9 +334,8 @@ private struct TodayAnswer<Actions: View>: View {
                 if message.hasInvitation { InvitationCard(message: message) }
                 if hasMore(message, text) {
                     Button(more(message), action: openEmail)
-                        .font(.callout)
                         .buttonStyle(PressStyle())
-                        .foregroundStyle(Color.ink)
+                        .underline()
                 }
             } else {
                 Text(problem ?? thread.snippet)
@@ -407,7 +401,7 @@ private struct TodayReplyBox: View {
             if let error = writer.error {
                 Text(error)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
             }
             HStack(spacing: 4) {
                 icon(writer.isWritten ? "arrow.clockwise" : "sparkles", writer.drafting ? "Writing" : writer.isWritten ? "Try again" : "Write it for me", busy: writer.drafting) {
@@ -423,21 +417,18 @@ private struct TodayReplyBox: View {
                     SendLaterChoices(picking: $pickTime) { send($0) }
                 } label: {
                     BusyLabel(title: "Send", busy: writer.sending)
-                        .foregroundStyle(writer.canSend ? Color(.systemBackground) : Color(.tertiaryLabel))
-                        .padding(.horizontal, 20)
-                        .frame(height: 40)
-                        .background(writer.canSend ? Color.ink : Color(.tertiarySystemFill), in: .capsule)
                 } primaryAction: {
                     send(nil)
                 }
+                .buttonStyle(.square(.filled, small: true))
+                .menuIndicator(.hidden)
                 .disabled(!writer.canSend)
                 .accessibilityHint("Hold to send later")
             }
         }
         .padding(.leading, 14)
         .padding([.vertical, .trailing], 12)
-        .background(Color(.systemBackground), in: .rect)
-        .overlay(Rectangle().strokeBorder(control.focused ? Color.ink.opacity(0.6) : Color(.separator)))
+        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.line))
         .contentShape(.rect)
         .onTapGesture { control.focus() }
         .disabled(writer.sending)
@@ -460,14 +451,10 @@ private struct TodayReplyBox: View {
     private func icon(_ name: String, _ label: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
-                if busy { ProgressView() } else { LineIcon(name) }
+                if busy { ProgressView() } else { LineIcon(name, size: 24) }
             }
-            .font(.system(size: 16))
-            .frame(width: 40, height: 40)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.ink)
+        .buttonStyle(IconButtonStyle(side: 40))
         .accessibilityLabel(label)
     }
 }
