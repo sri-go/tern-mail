@@ -68,33 +68,23 @@ struct MacCommandPalette: View {
                     .ignoresSafeArea()
                     .onTapGesture { close() }
                 VStack(spacing: 0) {
-                    // A title, a hairline, then a tall, quiet field: Superhuman's proportions.
-                    VStack(alignment: .leading, spacing: 0) {
-                        Label("Tern Command", icon: "command")
-                            .font(.system(size: 17))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 22)
-                            .padding(.bottom, 18)
-                        Divider()
-                        TextField("Type a command or search…", text: $text)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 24))
-                            .focused($focused)
-                            .onSubmit { run(shown, at: selection) }
-                            .onKeyPress(.downArrow) { move(1, in: shown); return .handled }
-                            .onKeyPress(.upArrow) { move(-1, in: shown); return .handled }
-                            .onKeyPress(.escape) { close(); return .handled }
-                            .padding(.vertical, 34)
-                    }
-                    .padding(.horizontal, 32)
-                    list(shown, grouped: grouped, maxHeight: max(220, window.size.height * 0.85 - 260))
+                    TextField("Type a command or search", text: $text, prompt: Text("Type a command or search").foregroundStyle(Color.soft))
+                        .textFieldStyle(.plain)
+                        .bigTitle(34)
+                        .focused($focused)
+                        .onSubmit { run(shown, at: selection) }
+                        .onKeyPress(.downArrow) { move(1, in: shown); return .handled }
+                        .onKeyPress(.upArrow) { move(-1, in: shown); return .handled }
+                        .onKeyPress(.escape) { close(); return .handled }
+                        .padding(.vertical, 26)
+                        .padding(.horizontal, 32)
+                    Rule()
+                    list(shown, grouped: grouped, maxHeight: max(220, window.size.height * 0.8 - 160))
                 }
-                .frame(width: min(760, window.size.width - 80))
-                .clipShape(.rect)
-                // On the card alone, so typing doesn't redraw a shadow this wide from every row.
-                .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.3), radius: 40, y: 16)), in: .rect)
-                .overlay(Rectangle().strokeBorder(.separator, lineWidth: 0.5))
-                .padding(.top, window.size.height * 0.08)
+                .frame(width: min(700, window.size.width - 80))
+                .background(Color.paper)
+                .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line).allowsHitTesting(false) }
+                .padding(.top, window.size.height * 0.1)
             }
         }
         .onAppear { focused = true }
@@ -111,12 +101,11 @@ struct MacCommandPalette: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, command in
                         if grouped && (i == 0 || shown[i - 1].group != command.group) {
                             header(command.group)
-                                .font(.system(size: 12))
-                                .tracking(0.6)
+                                .font(.system(size: 13))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                                 .padding(.horizontal, 32)
-                                .padding(.top, i == 0 ? 4 : 20)
+                                .padding(.top, i == 0 ? 18 : 22)
                                 .padding(.bottom, 8)
                         }
                         Button { run(shown, at: i) } label: {
@@ -144,27 +133,23 @@ struct MacCommandPalette: View {
 
     private func row(_ command: MacCommand, title: String, selected: Bool) -> some View {
         HStack(spacing: 18) {
-            LineIcon(command.icon)
-                .font(.system(size: 19, weight: .light))
-                .foregroundStyle(.secondary)
-                .frame(width: 26)
+            LineIcon(command.icon, size: 20)
+                .frame(width: 22)
             Text(title)
-                .font(.system(size: 18))
+                .font(.system(size: 15))
                 .lineLimit(1)
             Spacer(minLength: 16)
             Text(command.shortcut)
-                .font(.system(size: 15).monospaced())
-                .tracking(1)
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 32)
-        .padding(.vertical, 15)
-        .background(selected ? Color.primary.opacity(0.09) : Color.clear)
-        .contentShape(.rect)
+        .frame(height: 42)
+        .chosenRow(selected)
     }
 
     private func header(_ group: String) -> Text {
-        let name = Text(group.uppercased())
+        let name = Text(group)
         guard group == "This thread", let t = thread else { return name }
         return name + Text("  " + (t.subject.isEmpty ? "(no subject)" : t.subject)).fontWeight(.regular)
     }
@@ -287,7 +272,7 @@ struct MacCommandPalette: View {
         list.append(MacCommand(id: "newEvent", group: "Calendar", title: "New event", shortcut: ui.sidebar == "calendar" ? "N" : "", icon: "calendar.badge.plus", keywords: ["add", "create", "schedule", "meeting", "appointment"]) {
             ui.newEvent(model: model)
         })
-        let boxes: [(id: String, name: String, icon: String)] = [(AppModel.todayPlace, "Today", "sun.max"), ("review", "Review", "text.bubble"), ("calendar", "Calendar", "calendar"), (AppModel.packagesPlace, "Packages", "shippingbox"), (AppModel.travelPlace, "Travel", "airplane.departure")] + MacUI.mailboxes
+        let boxes: [(id: String, name: String, icon: String)] = [(AppModel.todayPlace, "Today", "today"), ("review", "Review", "text.bubble"), ("calendar", "Calendar", "calendar"), (AppModel.packagesPlace, "Packages", "shippingbox"), (AppModel.travelPlace, "Travel", "airplane.departure")] + MacUI.mailboxes
         let keys = [AppModel.todayPlace: "⌘0", "review": "⌘1", "inbox": "⌘2", "starred": "⌘3", "snoozed": "⌘4", "sent": "⌘5", "all": "⌘6", "calendar": "⌘7"]
         for box in boxes {
             list.append(MacCommand(id: "go:\(box.id)", group: "Go to", title: box.name, shortcut: keys[box.id] ?? "", icon: box.icon) {

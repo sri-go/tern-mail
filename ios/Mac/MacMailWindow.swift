@@ -340,7 +340,7 @@ struct MacSidebar: View {
     }
 }
 
-private struct MacSidebarButton: ButtonStyle {
+struct MacSidebarButton: ButtonStyle {
     let on: Bool
     @State private var hovering = false
 

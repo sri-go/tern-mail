@@ -262,6 +262,8 @@ struct RecipientFields<Buttons: View>: View {
     var startsInTo = false
     /// On the phone: Return in Subject moves on to the text.
     var onDone: () -> Void = {}
+    /// On the Mac: how big the subject is.
+    var subjectSize: CGFloat = 34
     /// More for the end of the first line, on the Mac.
     @ViewBuilder let buttons: Buttons
     @State private var addingCc = false
@@ -279,8 +281,7 @@ struct RecipientFields<Buttons: View>: View {
             AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo) {
                 if !cc {
                     Button("Add Cc and Bcc", icon: "chevron.down") { (addingCc, addingBcc) = (true, true) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
+                        .buttonStyle(IconButtonStyle(side: 24))
                         .help("Add Cc and Bcc")
                 }
                 buttons
@@ -295,13 +296,13 @@ struct RecipientFields<Buttons: View>: View {
             if bcc {
                 AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer).zIndex(1)
             }
-            TextField("", text: $writer.fields.subject, prompt: Text("Subject"))
+            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color.soft))
                 .textFieldStyle(.plain)
-                .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
-                .frame(minHeight: 22)
+                .bigTitle(subjectSize)
+                .padding(.top, 2)
                 .accessibilityLabel("Subject")
         }
-        .font(.system(size: 15))
+        .font(.system(size: 14))
         .modifier(linesStay)
         #else
         VStack(spacing: 0) {

@@ -55,7 +55,7 @@ private struct MacBeltList<Item: Followed & Equatable, Page: View, Empty: View>:
             }
             .padding(.bottom, 20)
         }
-        .background(.background)
+        .background(Color.paper)
         .overlay { if items.isEmpty { empty() } }
         .focusable()
         .focusEffectDisabled()

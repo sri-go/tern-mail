@@ -30,60 +30,32 @@ struct MacComposer: View {
     }
 }
 
-/// What a composer looks like in the right pane: a card under its title, as tall as what's in it.
-struct MacComposePage<Card: View, Buttons: View>: View {
-    @Environment(\.colorScheme) private var scheme
+/// What a composer looks like in the right pane: the buttons for it along the top, and the form under them.
+struct MacComposePage<Form: View, Buttons: View>: View {
     let title: String
-    @ViewBuilder let card: Card
+    @ViewBuilder let form: Form
     @ViewBuilder let buttons: Buttons
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 18) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 Text(title)
-                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 buttons
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 15))
+                    .buttonStyle(IconButtonStyle(side: 34))
             }
-            .padding(.horizontal, 32)
-            card
-                .padding(.horizontal, 32)
-                .padding(.top, 24)
-                .background {
-                    MacComposeColors.card(scheme)
-                        .clipShape(.rect)
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 12, y: 4)
-                }
-                .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.08)))
+            .frame(minHeight: 34)
+            .padding(.leading, MacReadingPane.side)
+            .padding(.trailing, MacReadingPane.side - 7)
+            .padding(.top, 24)
+            .padding(.bottom, 12)
+            form
         }
-        .frame(maxWidth: 800)
-        .padding(EdgeInsets(top: 24, leading: 28, bottom: 28, trailing: 28))
+        .font(.system(size: 14))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(MacComposeColors.page(scheme))
-    }
-}
-
-/// The card stands out from the page behind it: white on a faint gray, or lighter in the dark.
-enum MacComposeColors {
-    static func page(_ scheme: ColorScheme) -> some View {
-        Color(nsColor: .textBackgroundColor)
-            .overlay(Color.black.opacity(scheme == .dark ? 0 : 0.035))
-            .ignoresSafeArea()
-    }
-
-    static func card(_ scheme: ColorScheme) -> some View {
-        Color(nsColor: .textBackgroundColor)
-            .overlay(Color.white.opacity(scheme == .dark ? 0.055 : 0))
-    }
-
-    /// Lighter still in the dark, since it lies on top of mail.
-    static func docked(_ scheme: ColorScheme) -> some View {
-        Color(nsColor: .textBackgroundColor)
-            .overlay(Color.white.opacity(scheme == .dark ? 0.09 : 0))
+        .background(Color.paper)
     }
 }
 
@@ -96,8 +68,7 @@ struct MacDraftForm: View {
     let onEscape: (() -> Void)?
     /// Whether it opens ready to type: in To, or in the text when it already says who it's to.
     var takesFocus = false
-    /// Whether it's the popped-out one: it takes all the height there is, rather than as much as the
-    /// text needs, and holds the buttons to close it and to move it back.
+    /// Whether it's the popped-out one, which is smaller and holds the buttons to close it and to move it back.
     var docked = false
     /// Said beside Send.
     var note: String?
@@ -113,13 +84,15 @@ struct MacDraftForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Above the text, so the choices for an address drop down over it.
-            RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty) {
+            RecipientFields(writer: writer, startsInTo: takesFocus && writer.fields.to.isEmpty, subjectSize: docked ? 24 : 38) {
                 if docked { MacDockButtons { onEscape?() } }
             }
             .focused($addressing)
-            .padding(.bottom, 18)
+            .padding(.horizontal, side)
+            .padding(.bottom, 14)
             .zIndex(1)
-            RoomyText(roomy: docked ? .infinity : 250, spacing: 14) {
+            Rule()
+            RoomyText(spacing: 14) {
                 RichTextEditor(content: $writer.fields.content, control: control, onFiles: writer.attach, onEscape: onEscape, hugs: true)
                     .overlay(alignment: .topLeading) {
                         if writer.fields.body.isEmpty {
@@ -135,6 +108,8 @@ struct MacDraftForm: View {
                     .padding(.horizontal, -5)
                 SignaturePreview(writer: writer)
             }
+            .padding(.horizontal, side)
+            .padding(.top, 18)
             .background {
                 // The room below the text is for writing too.
                 Color.clear
@@ -163,15 +138,15 @@ struct MacDraftForm: View {
                 }
                 if formatting {
                     MacFormatBar(control: control)
-                        .padding(5)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.05), in: .rect)
                         .padding(.horizontal, -11)
                 }
             }
+            .padding(.horizontal, side)
             .padding(.vertical, 12)
-            Divider()
+            Rule()
             bar
+                .padding(.horizontal, side)
         }
         .disabled(writer.sending)
         .task {
@@ -186,26 +161,22 @@ struct MacDraftForm: View {
         .onChange(of: ui.dockFocus) { if docked { control.focus() } }
     }
 
+    private var side: CGFloat { docked ? 24 : MacReadingPane.side }
+
     /// Whether ⌘Return, ⇧⌘A and ⌘J are for this email. With one popped out there can be two on screen,
     /// and the wrong one must never go out.
     private var hasKeys: Bool { docked == ui.dockFocused }
 
     private var bar: some View {
-        HStack(spacing: 22) {
-            Button { send() } label: {
-                BusyLabel(title: "Send", busy: writer.sending)
-                    .foregroundStyle(writer.canSend ? .primary : .tertiary)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(PressStyle())
+        HStack(spacing: 8) {
+            Button { send() } label: { BusyLabel(title: "Send", busy: writer.sending) }
+            .buttonStyle(.filled)
             .keyboardShortcut(hasKeys ? .send : nil)
             .disabled(!writer.canSend)
             .help("Send (⌘Return)")
             SendLaterMenu(inWords: true) { send(at: $0) }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
-                .foregroundStyle(writer.canSend ? .secondary : .tertiary)
+                .buttonStyle(.outlined)
                 .disabled(!writer.canSend)
             Spacer(minLength: 0)
             // With several accounts, which one this goes out from.
@@ -220,9 +191,9 @@ struct MacDraftForm: View {
             }
             Button { formatting.toggle() } label: {
                 Text("Aa")
-                    .font(.system(size: 16))
-                    .foregroundStyle(formatting ? Color.ink : Color.secondary)
+                    .font(.system(size: 15))
             }
+            .buttonStyle(IconButtonStyle(on: formatting))
             .help(formatting ? "Hide the format controls" : "Font, size, color and more")
             .accessibilityLabel("Format controls")
             .accessibilityAddTraits(formatting ? .isSelected : [])
@@ -230,7 +201,7 @@ struct MacDraftForm: View {
             Button {
                 // Throwing it away can't be undone, and this is a small target beside others.
                 if writer.worthKeeping { discarding = true } else { discard() }
-            } label: { LineIcon("trash") }
+            } label: { LineIcon("trash", size: 18) }
                 .help("Discard")
                 .accessibilityLabel("Discard")
                 .confirmationDialog("Discard this draft?", isPresented: $discarding) {
@@ -239,9 +210,9 @@ struct MacDraftForm: View {
                     Text("You can't get it back.")
                 }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(IconButtonStyle())
         .font(.system(size: 14))
-        .frame(height: 54)
+        .frame(height: 64)
     }
 
     private func send(at: Date? = nil) {
@@ -256,17 +227,15 @@ struct MacDraftForm: View {
     }
 }
 
-/// The text with the signature right below it. Together they take at least `roomy` where there is
-/// that much, so a short message still has room around it; a long one grows as far as it can, and
-/// then the text scrolls.
+/// The text with the signature right below it. Together they take all the room there is; a long message
+/// grows as far as it can, and then the text scrolls.
 private struct RoomyText: Layout {
-    let roomy: CGFloat
     let spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let heights = heights(proposal, subviews)
         let used = heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1))
-        return CGSize(width: proposal.width ?? 0, height: max(used, min(roomy, proposal.height ?? used)))
+        return CGSize(width: proposal.width ?? 0, height: max(used, proposal.height ?? used))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -296,8 +265,8 @@ struct MacAttachButton: View {
     @State private var picking = false
 
     var body: some View {
-        Button { picking = true } label: { LineIcon("paperclip") }
-            .buttonStyle(.borderless)
+        Button { picking = true } label: { LineIcon("paperclip", size: 18) }
+            .buttonStyle(IconButtonStyle())
             .keyboardShortcut(keys ? KeyboardShortcut("a", modifiers: [.command, .shift]) : nil)
             .help("Attach files (⇧⌘A), or drop them here")
             .accessibilityLabel("Attach files")
@@ -328,27 +297,25 @@ extension View {
 struct MacDockedComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
-    @Environment(\.colorScheme) private var scheme
     let writer: DraftWriter
 
     var body: some View {
         GeometryReader { window in
             // Half the window or so, to leave room to read and reply behind it.
-            let height = min(max(360, window.size.height * 0.5), 460)
-            let shape = UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10)
+            let height = min(max(380, window.size.height * 0.55), 500)
             MacDraftForm(writer: writer, onEscape: close, takesFocus: true, docked: true, discarded: { ui.finishWriting(writer) },
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
-                .padding(.horizontal, 24)
                 .padding(.top, 18)
-                .frame(width: 580, height: height, alignment: .top)
-                .background {
-                    MacComposeColors.docked(scheme)
-                        .clipShape(shape)
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.22), radius: 18, y: 2)
+                // The frame runs off the bottom of the window, so it stands on its edge.
+                .frame(width: 600, height: height, alignment: .top)
+                .background(Color.paper)
+                .overlay {
+                    Rectangle().strokeBorder(Color.line, lineWidth: Look.line)
+                        .padding(.bottom, -Look.line)
+                        .allowsHitTesting(false)
                 }
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.1)).allowsHitTesting(false) }
                 // Clicks between the fields stay here, rather than land on the email behind.
-                .contentShape(shape)
+                .contentShape(.rect)
                 .onTapGesture {}
                 .onExitCommand(perform: close)
                 .macFileDrop(writer)
@@ -371,15 +338,13 @@ private struct MacDockButtons: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 4) {
             Button("Move back", icon: "arrow.up.left.and.arrow.down.right") { ui.resumeWriting() }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .help("Move back to the right pane (⇧⌘P)")
             Button("Close", icon: "xmark", action: close)
                 .help("Close and keep the draft (Esc)")
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .font(.system(size: 14))
+        .buttonStyle(IconButtonStyle())
     }
 }

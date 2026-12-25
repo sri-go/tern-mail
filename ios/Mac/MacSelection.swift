@@ -161,17 +161,21 @@ struct MacPickedPane: View {
         let inInbox = threads.contains(where: \.inInbox)
         let starred = threads.allSatisfy(\.starred)
         let unread = threads.contains(where: \.unread)
-        VStack(spacing: 20) {
-            VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("\(threads.count) selected")
-                    .font(.title2)
+                    .bigTitle()
                     .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(threads.count)))
                 Text(senders(threads))
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
-            VStack(spacing: 2) {
+            .padding(.horizontal, MacReadingPane.side)
+            .padding(.top, 58)
+            .padding(.bottom, 22)
+            Rule()
+            VStack(spacing: 0) {
                 button(inInbox ? "Mark Done" : "Move to Inbox", icon: inInbox ? "checkmark" : "tray.and.arrow.down", key: "E") {
                     ui.done(threads, model: model)
                 }
@@ -183,13 +187,14 @@ struct MacPickedPane: View {
                 button(unread ? "Mark Read" : "Mark Unread", icon: unread ? "envelope.open" : "envelope.badge", key: "U") {
                     ui.toggleRead(threads, model: model)
                 }
-                Divider().padding(.vertical, 6)
+                Rule().padding(.vertical, 8)
                 button("Clear Selection", icon: "xmark", key: "Esc") { ui.picked = [] }
             }
-            .frame(width: 260)
+            .padding(.vertical, 8)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .font(.system(size: 14))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.paper)
     }
 
     private func button(_ title: String, icon: String, key: String, action: @escaping () -> Void) -> some View {
@@ -204,7 +209,7 @@ struct MacPickedPane: View {
                 Text(title)
                 Spacer(minLength: 8)
                 Text(key)
-                    .font(.callout.monospaced())
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)

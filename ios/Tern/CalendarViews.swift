@@ -235,6 +235,11 @@ struct DayTitle: View {
     }
 }
 
+extension CalendarStore {
+    /// Whether it's in the calendar you write in, which is drawn filled. The others are outlines.
+    func isYours(_ event: CalendarEvent) -> Bool { own.first.map { $0.name == event.calendar } ?? !event.isApple }
+}
+
 /// In front of an event: filled for the calendar you write in, an outline for the others, and red when an
 /// invitation waits for your answer.
 struct EventMark: View {
@@ -243,7 +248,7 @@ struct EventMark: View {
     var size: CGFloat = 12
 
     var body: some View {
-        let yours = model.calendar.own.first.map { $0.name == event.calendar } ?? !event.isApple
+        let yours = model.calendar.isYours(event)
         Group {
             if event.unanswered {
                 LineIcon("needs", size: size * 1.6)

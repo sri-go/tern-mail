@@ -19,14 +19,88 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Tern, TernMac]
+        part: [phone, mail, write, places]
     steps:
       - uses: actions/checkout@v4
       - name: Compile
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          SDK=$([ "${{ matrix.app }}" = Tern ] && echo iphonesimulator || echo macosx)
-          xcodebuild -project ios/Tern.xcodeproj -target ${{ matrix.app }} -sdk $SDK -configuration Debug ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
+          APP=$([ "${{ matrix.part }}" = phone ] && echo Tern || echo TernMac)
+          SDK=$([ "$APP" = Tern ] && echo iphonesimulator || echo macosx)
+          SIGN=$([ "$APP" = Tern ] && echo CODE_SIGNING_ALLOWED=NO || echo CODE_SIGN_STYLE=Manual)
+          xcodebuild -project ios/Tern.xcodeproj -target $APP -sdk $SDK -configuration Debug ONLY_ACTIVE_ARCH=YES ARCHS=arm64 $SIGN CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" SYMROOT="$PWD/ios/build" build > build.log 2>&1 || true
           grep -E "\.swift:[0-9]+:[0-9]+: (error|warning)|BUILD" build.log | sed "s|$PWD/||" | sort -u | head -150
           grep -q "BUILD SUCCEEDED" build.log
+      - name: Screenshots
+        if: matrix.part != 'phone'
+        run: |
+          npm ci > /dev/null 2>&1
+          cp .dev.vars.example .dev.vars
+          npx wrangler d1 migrations apply tern --local > /dev/null
+          nohup npx wrangler dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/auth/info && break; sleep 1; done
+          APP=ios/build/Debug/Tern.app/Contents/MacOS/Tern
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" ios/build/Debug/Tern.app/Contents/Info.plist
+          codesign --force --sign - ios/build/Debug/Tern.app
+          mkdir -p shots
+          shoot() {
+            security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
+            "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 > "$1.log" 2>&1 &
+            PID=$!
+            for i in $(seq 1 45); do [ -f "shots/$1.png" ] && break; sleep 1; done
+            [ -f "shots/$1.png" ] || { echo "NO SHOT $1"; tail -5 "$1.log"; }
+            sleep 1
+            kill $PID 2>/dev/null || true
+          }
+          source .github/demo-token.sh
+          put() { curl -sf http://localhost:8787/api/$1 -H "authorization: Bearer $TOKEN" -H 'x-tern: 1' -H 'content-type: application/json' "${@:3}" -d "$2" | head -c 200; echo; }
+          case ${{ matrix.part }} in
+          mail)
+            shoot inbox "-sidebarShown YES"
+            shoot inbox-dark "-appearance dark -sidebarShown YES"
+            shoot conversation "-startTab conversation"
+            shoot invoice "-startTab invoice"
+            shoot invite "-startTab invite -snapshotDark YES"
+            shoot pictures "-startTab pictures -snapshotDark YES"
+            put sorter '{"enabled":true}'; put replies '{"ahead":true}'
+            shoot draft "-startTab draft -sidebarShown YES"
+            shoot draft-dark "-startTab draft -snapshotDark YES"
+            shoot palette "-startTab palette"
+            shoot search "-startTab search"
+            shoot second-account "-secondAccount open -snapshotWidth 1512"
+            ;;
+          write)
+            shoot compose "-startTab compose -formatBarShown YES"
+            shoot compose-dark "-startTab compose -snapshotDark YES"
+            shoot popout "-startTab popout -snapshotWidth 1512"
+            shoot forward "-startTab forward"
+            shoot write "-startTab write"
+            shoot review "-startTab review -sidebarShown YES"
+            shoot settings-writing "-startTab settings -settingsPage writing"
+            shoot settings-inbox "-startTab settings -settingsPage inbox -appearance dark"
+            shoot settings-search "-startTab settings -settingsSearch dark"
+            shoot cleanup "-startTab cleanup"
+            shoot sender-mail "-startTab sender-mail"
+            shoot undo "-startTab undo"
+            ;;
+          places)
+            shoot calendar "-startTab calendar -snapshotWidth 1512"
+            shoot event "-startTab event -snapshotDark YES -snapshotWidth 1512"
+            shoot new-event "-startTab newevent -snapshotWidth 1512"
+            shoot calendars "-startTab calendars"
+            shoot today "-startTab today -clock 9:05 -snapshotWidth 1512"
+            shoot today-dark "-startTab today -clock 13:00 -snapshotDark YES -sidebarShown YES -snapshotWidth 1512"
+            put splits '{"splits":[{"id":"orders","name":"Orders","labels":["Label_receipts"]},{"id":"starred","name":"Starred","labels":["STARRED"]}]}' -X PUT
+            shoot tabs "-sidebarShown YES"
+            shoot packages "-startTab packages -sidebarShown YES -snapshotWidth 1512"
+            shoot packages-dark "-startTab delivered -snapshotDark YES -snapshotWidth 1512"
+            shoot travel "-startTab travel -sidebarShown YES -snapshotWidth 1512"
+            shoot travel-hotel "-startTab hotel -snapshotDark YES -snapshotWidth 1512"
+            shoot update "-demoUpdateReady YES -sidebarShown YES"
+            ;;
+          esac
+          for f in shots/*.png; do
+            sips -s format jpeg -s formatOptions 70 -Z 1512 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"
+          done

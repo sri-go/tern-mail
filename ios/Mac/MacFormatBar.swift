@@ -25,18 +25,19 @@ struct MacFormatBar: View {
                     palette("Highlight", .highlight, usual: "None", Looks.highlights, showing: $highlighting)
                 }
             gap
-            button("Bulleted list", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) } label: { LineIcon("list.bullet") }
-            button("Numbered list", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) } label: { LineIcon("list.number") }
-            button("Link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() } label: { LineIcon("link") }
+            button("Bulleted list", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) } label: { LineIcon("list.bullet", size: 17) }
+            button("Numbered list", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) } label: { LineIcon("list.number", size: 17) }
+            button("Link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() } label: { LineIcon("link", size: 17) }
         }
         .buttonStyle(.plain)
         .font(.system(size: 13))
     }
 
     private var gap: some View {
-        Divider()
-            .frame(height: 16)
-            .padding(.horizontal, 4)
+        Rectangle()
+            .fill(Color.line)
+            .frame(width: 2, height: 16)
+            .padding(.horizontal, 5)
     }
 
     private func menu(_ title: String, _ style: Mark.Style, usual: String, _ all: [(id: String, name: String)], width: CGFloat) -> some View {
@@ -53,8 +54,7 @@ struct MacFormatBar: View {
                 Text(all.first { $0.id == chosen }?.name ?? usual)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                LineIcon("chevron.down")
-                    .font(.system(size: 8))
+                LineIcon("chevron.down", size: 12)
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 6)
@@ -71,19 +71,17 @@ struct MacFormatBar: View {
     }
 
     private func toggle(_ name: String, _ icon: String, keys: String, _ style: Mark.Style) -> some View {
-        button(name, keys: keys, on: control.active.contains(style)) { control.toggle(style) } label: { LineIcon(icon) }
+        button(name, keys: keys, on: control.active.contains(style)) { control.toggle(style) } label: { LineIcon(icon, size: 17) }
     }
 
     /// A button with the color it's on under its icon.
     private func swatch(_ name: String, _ icon: String, _ style: Mark.Style, _ color: Color, showing: Binding<Bool>) -> some View {
         button(name, keys: nil, on: showing.wrappedValue) { showing.wrappedValue.toggle() } label: {
             VStack(spacing: 2) {
-                LineIcon(icon)
-                    .font(.system(size: 11))
-                    .frame(height: 13)
-                Capsule()
+                LineIcon(icon, size: 14)
+                Rectangle()
                     .fill(color)
-                    .strokeBorder(.separator, lineWidth: control.chosen[style] == nil ? 0.5 : 0)
+                    .strokeBorder(Color.soft, lineWidth: control.chosen[style] == nil ? 0.5 : 0)
                     .frame(width: 14, height: 3)
             }
         }
@@ -93,11 +91,8 @@ struct MacFormatBar: View {
     private func button(_ name: String, keys: String?, on: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             label()
-                .foregroundStyle(on ? Color.ink : Color.primary.opacity(0.75))
-                .frame(width: 27, height: 26)
-                .background(on ? Color.ink.opacity(0.15) : Color.clear, in: .rect)
-                .contentShape(.rect)
         }
+        .buttonStyle(IconButtonStyle(on: on))
         .help(keys.map { "\(name) (\($0))" } ?? name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -112,12 +107,11 @@ struct MacFormatBar: View {
         }
         return VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.caption)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(22), spacing: 10), count: 5), alignment: .leading, spacing: 10) {
                 dot(usual, on: chosen == nil) { pick(nil) } fill: {
                     if style == .color {
-                        Circle().fill(Color.primary)
+                        Rectangle().fill(Color.ink)
                     } else {
                         LineIcon("circle.slash", size: 22)
                             .foregroundStyle(.secondary)
@@ -125,23 +119,24 @@ struct MacFormatBar: View {
                 }
                 ForEach(all) { choice in
                     dot(choice.name, on: chosen == choice.id) { pick(choice.id) } fill: {
-                        Circle()
+                        Rectangle()
                             .fill(choice.shown)
-                            .strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5)
+                            .strokeBorder(Color.soft.opacity(0.4), lineWidth: 0.5)
                     }
                 }
             }
         }
-        .padding(14)
+        .padding(16)
+        .background(Color.paper)
     }
 
     private func dot(_ name: String, on: Bool, action: @escaping () -> Void, @ViewBuilder fill: () -> some View) -> some View {
         Button(action: action) {
             fill()
                 .frame(width: 20, height: 20)
-                .overlay { if on { Circle().strokeBorder(Color.primary, lineWidth: 1.5).padding(-3.5) } }
+                .overlay { if on { Rectangle().strokeBorder(Color.ink, lineWidth: 2).padding(-4) } }
                 .frame(width: 22, height: 22)
-                .contentShape(.circle)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .help(name)

@@ -247,6 +247,7 @@ struct SquareToggleStyle: ToggleStyle {
     private static let size = CGSize(width: 38, height: 22)
     #endif
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.labelsVisibility) private var labels
 
     func makeBody(configuration: Configuration) -> some View {
         let on = configuration.isOn
@@ -255,8 +256,10 @@ struct SquareToggleStyle: ToggleStyle {
             configuration.isOn.toggle()
         } label: {
             HStack(spacing: 16) {
-                configuration.label
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if labels != .hidden {
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Rectangle()
                     .fill(on ? Color.ink : Color.paper)
                     .strokeBorder(on ? Color.ink : Color.line, lineWidth: Look.edge)

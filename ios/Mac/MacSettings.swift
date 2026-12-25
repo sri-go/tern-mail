@@ -115,7 +115,6 @@ struct MacSettingsView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(Accounts.self) private var accounts
-    @Environment(\.colorScheme) private var scheme
     /// Opens where you left it.
     @AppStorage("settingsPage") private var page = Page.account
     /// Held here, since it shows only once and you may look at another page before copying it.
@@ -131,9 +130,8 @@ struct MacSettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             side
-                .frame(width: 210)
-                .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
-            Divider()
+                .frame(width: 216)
+            Upright()
                 .ignoresSafeArea()
             Group {
                 if model.signedIn {
@@ -150,9 +148,9 @@ struct MacSettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MacComposeColors.page(scheme))
         }
-        .frame(width: 800, height: 540)
+        .frame(width: 840, height: 600)
+        .background { Color.paper.ignoresSafeArea() }
         .focusedSceneValue(\.searchSettings) { searching = true }
         .task(id: model.signedIn) {
             if model.signedIn { await model.loadSorter() } else { newToken = nil }
@@ -180,9 +178,8 @@ struct MacSettingsView: View {
         let found = Setting.matching(text, in: accounts)
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
-                LineIcon("magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search settings", text: $text)
+                LineIcon("magnifyingglass", size: 17)
+                TextField("Search settings", text: $text, prompt: Text("Search settings").foregroundStyle(Color.soft))
                     .textFieldStyle(.plain)
                     .focused($searching)
                     .onSubmit { open(found, at: selection) }
@@ -194,23 +191,29 @@ struct MacSettingsView: View {
                         return .handled
                     }
                 if !text.isEmpty {
-                    Button("Clear", icon: "xmark.circle.fill") { text = "" }
-                        .labelStyle(.iconOnly)
+                    Button { text = "" } label: { LineIcon("xmark", size: 14) }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Clear")
                 }
             }
             .font(.system(size: 13))
             .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(Color.primary.opacity(0.07), in: .rect)
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 8, trailing: 12))
+            .frame(height: 34)
+            .overlay { Rectangle().strokeBorder(searching ? Color.ink : Color.line, lineWidth: Look.edge) }
+            .padding(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
-                List(selection: Binding<Page?>(get: { page }, set: { if let new = $0 { page = new } })) {
-                    ForEach(Page.allCases) { Label($0.title, icon: $0.icon) }
+                ForEach(Page.allCases) { one in
+                    Button { page = one } label: {
+                        HStack(spacing: 12) {
+                            LineIcon(one.icon, size: 19)
+                            Text(one.title)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .buttonStyle(MacSidebarButton(on: one == page))
+                    .accessibilityAddTraits(one == page ? .isSelected : [])
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
+                Spacer(minLength: 0)
             } else {
                 matches(found)
             }
@@ -229,13 +232,11 @@ struct MacSettingsView: View {
         } else {
             ScrollViewReader { scroller in
                 ScrollView {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 0) {
                         ForEach(Array(found.enumerated()), id: \.element) { i, setting in
                             Button { open(found, at: i) } label: {
                                 HStack(spacing: 10) {
-                                    LineIcon(setting.page.icon)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 18)
+                                    LineIcon(setting.page.icon, size: 18)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(setting.rawValue)
                                             .font(.system(size: 13))
@@ -245,16 +246,14 @@ struct MacSettingsView: View {
                                     }
                                     Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Color.primary.opacity(i == selection ? 0.09 : 0), in: .rect)
-                                .contentShape(.rect)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 7)
+                                .chosenRow(i == selection)
                             }
                             .buttonStyle(PressStyle())
                             .accessibilityAddTraits(i == selection ? .isSelected : [])
                         }
                     }
-                    .padding(.horizontal, 10)
                     .padding(.bottom, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -303,10 +302,10 @@ struct MacSettingsView: View {
     // ---------- the page ----------
 
     private var current: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(page.title)
-                    .font(.system(size: 26))
+                    .bigTitle()
                     .accessibilityAddTraits(.isHeader)
                 // Each account has its own.
                 if page != .account, let email = model.sendsFrom {
@@ -316,7 +315,8 @@ struct MacSettingsView: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, SettingsCard<EmptyView>.side)
+            .padding(.bottom, 16)
             switch page {
             case .account: AccountPage()
             case .inbox: InboxPage()
@@ -324,7 +324,8 @@ struct MacSettingsView: View {
             case .agents: AgentsPage(newToken: $newToken)
             }
         }
-        .padding(EdgeInsets(top: 4, leading: 32, bottom: 32, trailing: 32))
+        .buttonStyle(.square(small: true))
+        .padding(.bottom, 32)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -398,6 +399,7 @@ private struct AccountPage: View {
                     .popover(isPresented: $choosingCalendars, arrowEdge: .bottom) {
                         CalendarChoices()
                             .frame(width: 340, height: 420)
+                            .ternLook()
                     }
             }
             SettingsRow(.server, model.serverURL)
@@ -459,7 +461,7 @@ private struct InboxPage: View {
                         .accessibilityLabel("Open Clean Up")
                 }
             }
-            .sheet(isPresented: $cleaning) { MacCleanupSheet().environment(model) }
+            .sheet(isPresented: $cleaning) { MacCleanupSheet().environment(model).ternLook() }
         }
         SettingsCard {
             VStack(alignment: .leading, spacing: 0) {
@@ -477,11 +479,13 @@ private struct InboxPage: View {
         .sheet(isPresented: $showingLessons) {
             NavigationStack { LessonsPage() }
                 .environment(model)
+                .ternLook()
                 .frame(width: 520, height: 480)
         }
         .sheet(isPresented: $editingSplits) {
             NavigationStack { SplitsEditor() }
                 .environment(model)
+                .ternLook()
                 .frame(width: 520, height: 560)
         }
     }
@@ -577,7 +581,8 @@ private struct AgentsPage: View {
         Text("Agents can read, sort and draft. Only you can send.")
             .font(.system(size: 12.5))
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, SettingsCard<EmptyView>.side)
+            .padding(.top, 4)
     }
 
     private func makeToken() {
@@ -587,28 +592,22 @@ private struct AgentsPage: View {
 
 // ---------- pieces ----------
 
-/// A card like the composer's, with a line between its rows.
+/// Settings that belong together, with a thick line over each.
 private struct SettingsCard<Rows: View>: View {
-    @Environment(\.colorScheme) private var scheme
+    static var side: CGFloat { 32 }
     @ViewBuilder let rows: Rows
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group(subviews: rows) { rows in
                 ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider() }
+                    Rule()
                     row
+                        .padding(.horizontal, Self.side)
                 }
             }
         }
-        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            MacComposeColors.card(scheme)
-                .clipShape(.rect)
-                .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.08), radius: 8, y: 3)
-        }
-        .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
     }
 }
 
@@ -646,7 +645,6 @@ private struct SettingsRow<Control: View>: View {
             Spacer(minLength: 0)
             control
                 .labelsHidden()
-                .toggleStyle(.switch)
                 .tint(.control)
         }
         .padding(.vertical, 15)
@@ -662,7 +660,7 @@ private struct FoundMark: ViewModifier {
     func body(content: Content) -> some View {
         content.background {
             Rectangle()
-                .fill(Color.ink.opacity(found == setting ? 0.16 : 0))
+                .fill(found == setting ? Color.wash : .clear)
                 .padding(.horizontal, -14)
                 .padding(.vertical, 5)
                 .id(setting)
@@ -749,34 +747,35 @@ struct MacSignInView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 22) {
-            VStack(spacing: 18) {
-                TernName()
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
+                TernName(height: 84)
                 Text("Your agents sort and draft. Only you send.")
                     .foregroundStyle(.secondary)
             }
             TextField("Server", text: $model.serverURL)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 320)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12)
+                .frame(width: 340, height: 40)
+                .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) }
             if let error {
                 Text(error)
-                    .font(.callout)
                     .foregroundStyle(Color.problem)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
+                    .frame(maxWidth: 360, alignment: .leading)
             }
             Button {
                 Task { await signIn() }
             } label: {
-                BusyLabel(title: "Sign In", busy: busy).frame(width: 120)
+                BusyLabel(title: "Sign In", busy: busy).frame(minWidth: 100)
             }
             .buttonStyle(.filled)
-            .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(busy)
         }
+        .font(.system(size: 14))
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.paper.ignoresSafeArea() }
     }
 
     private func signIn() async {

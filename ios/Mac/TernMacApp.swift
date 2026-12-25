@@ -85,6 +85,7 @@ struct TernMacApp: App {
             OpenAccount(accounts: accounts) { model in
                 MacSettingsView()
                     .id(model.accountId)
+                    .ternLook()
                     .windowMinimizeBehavior(.disabled)
             }
         }
