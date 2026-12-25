@@ -8,6 +8,8 @@ struct ComposeContext {
     var draftId: Int?
     /// The email being passed on, for a forward.
     var forwardOf: String?
+    /// The email a reply answers, when you picked one. Otherwise it's the thread's newest.
+    var answering: String?
     var to = ""
     var cc = ""
     var bcc = ""
@@ -81,6 +83,7 @@ final class DraftWriter: Identifiable {
     let id: UUID
     let threadId: String?
     let forwardOf: String?
+    private let answering: String?
     private(set) var draftId: Int?
     var fields: Fields {
         didSet {
@@ -135,6 +138,7 @@ final class DraftWriter: Identifiable {
         id = context.id
         threadId = context.threadId
         forwardOf = context.forwardOf
+        answering = context.answering
         draftId = context.draftId
         filesToCopy = context.filesToCopy
         resumed = context.draftId != nil || context.unsaved
@@ -285,7 +289,7 @@ final class DraftWriter: Identifiable {
     }
 
     private func waiting(sending: Bool = false, at: Date? = nil) -> WaitingEmail {
-        WaitingEmail(id: id, threadId: threadId, forwardOf: forwardOf, draftId: draftId, to: Addresses.trimmed(fields.to), cc: Addresses.trimmed(fields.cc),
+        WaitingEmail(id: id, threadId: threadId, forwardOf: forwardOf, answering: answering, draftId: draftId, to: Addresses.trimmed(fields.to), cc: Addresses.trimmed(fields.cc),
                      bcc: Addresses.trimmed(fields.bcc), subject: fields.subject, content: fields.content, signature: fields.signature, files: files,
                      filesToCopy: filesToCopy ?? [], sending: sending, sendAt: at)
     }
@@ -310,7 +314,7 @@ final class DraftWriter: Identifiable {
             if let draftId {
                 draft = try await model.api.updateDraft(draftId, now)
             } else {
-                draft = try await model.api.createDraft(threadId: threadId, forwardOf: forwardOf, now)
+                draft = try await model.api.createDraft(threadId: threadId, forwardOf: forwardOf, answering: answering, now)
                 draftId = draft.id
             }
             saved = now
