@@ -223,9 +223,8 @@ struct SettingsView: View {
                             }
                             Spacer(minLength: 0)
                             if account.id == accounts.openId {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.accentColor)
-                                    .fontWeight(.semibold)
+                                LineIcon("checkmark")
+                                    .foregroundStyle(Color.ink)
                             }
                         }
                         .contentShape(.rect)

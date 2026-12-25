@@ -32,7 +32,7 @@ struct CalendarScreen: View {
                 }
                 if calendar.canAdd {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("New event", systemImage: "plus") { calendar.plan() }
+                        Button("New event", icon: "plus") { calendar.plan() }
                     }
                 }
                 if calendar.hasCalendar {
@@ -40,11 +40,11 @@ struct CalendarScreen: View {
                         Button("Calendars") { choosing = true }
                     }
                     ToolbarItemGroup(placement: .bottomBar) {
-                        Button("Last week", systemImage: "chevron.left") { calendar.move(weeks: -1) }
+                        Button("Last week", icon: "chevron.left") { calendar.move(weeks: -1) }
                         Spacer()
                         Button("Today") { calendar.pick(.now) }
                         Spacer()
-                        Button("Next week", systemImage: "chevron.right") { calendar.move(weeks: 1) }
+                        Button("Next week", icon: "chevron.right") { calendar.move(weeks: 1) }
                     }
                 }
             }
@@ -114,13 +114,15 @@ private struct NewEventScreen: View {
             Form {
                 Section {
                     TextField("Title", text: draft.title)
-                        .font(.title3.weight(.semibold))
+                        .font(.title3)
                         .focused($naming)
                 }
                 Section {
                     Toggle("All day", isOn: draft.allDay)
                     DatePicker("Starts", selection: draft.start, displayedComponents: parts)
+                        .tint(.control)
                     DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts)
+                        .tint(.control)
                 }
                 Section {
                     if calendar.own.count > 1 {
@@ -194,7 +196,7 @@ private struct WeekStrip: View {
                             .font(.body.weight(today || picked ? .semibold : .regular))
                             .foregroundStyle(today ? (scheme == .dark ? Color.black : .white) : .primary)
                             .frame(width: 34, height: 34)
-                            .background(today ? Color.accentColor : Color.primary.opacity(picked ? 0.12 : 0), in: .circle)
+                            .background(today ? Color.ink : Color.primary.opacity(picked ? 0.12 : 0), in: .circle)
                         Circle()
                             .fill(.secondary)
                             .frame(width: 4, height: 4)

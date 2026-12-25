@@ -139,7 +139,7 @@ struct SendLaterMenu: View {
             if inWords {
                 Text("Send later")
             } else {
-                Label("Send later", systemImage: "clock")
+                Label("Send later", icon: "clock")
                     .labelStyle(.iconOnly)
             }
         }
@@ -181,9 +181,10 @@ private struct SendLaterPicker: View {
     var body: some View {
         VStack(spacing: 20) {
             Text("Send later")
-                .font(.headline)
+                .font(.body)
             DatePicker("Send at", selection: $date, in: Date.now.addingTimeInterval(60)..., displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.graphical)
+                .tint(.control)
                 .labelsHidden()
             HStack {
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -193,7 +194,7 @@ private struct SendLaterPicker: View {
                     dismiss()
                     send(date)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.filled)
                 .disabled(date <= .now)
             }
         }
@@ -216,16 +217,15 @@ struct ScheduledRow: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
-                    .fontWeight(.medium)
                     .lineLimit(1)
                 Text(draft.recipients)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if let at = draft.sendAt {
-                    Label("Sends \(SendLater.time(at.serverDate))", systemImage: "clock")
+                    Label("Sends \(SendLater.time(at.serverDate))", icon: "clock")
                         .font(.caption)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.ink)
                 }
             }
             Spacer()
@@ -234,7 +234,7 @@ struct ScheduledRow: View {
                 Button("Send now") { Task { await model.sendNow(draft) } }
                 Button("Cancel send", role: .destructive) { Task { await model.cancelSend(draft) } }
             } label: {
-                Label("Scheduled message options", systemImage: "ellipsis.circle")
+                Label("Scheduled message options", icon: "ellipsis.circle")
                     .labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
@@ -251,7 +251,7 @@ struct SendProblem: View {
 
     var body: some View {
         if let problem = draft.sendError {
-            Label(problem, systemImage: "exclamationmark.triangle")
+            Label(problem, icon: "exclamationmark.triangle")
                 .font(.caption)
                 .foregroundStyle(.red)
         }

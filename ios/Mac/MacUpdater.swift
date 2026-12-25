@@ -240,11 +240,11 @@ struct MacRelaunchRow: View {
                 HStack {
                     Text(updater.relaunching ? "Updating…" : "Relaunch to update")
                     Spacer()
-                    Image(systemName: "arrow.right")
+                    LineIcon("arrow.right")
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .background(.quaternary, in: .rect(cornerRadius: 8))
+                .background(.quaternary, in: .rect)
                 .contentShape(.rect)
             }
             .buttonStyle(PressStyle(shrinks: false))

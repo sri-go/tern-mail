@@ -70,7 +70,7 @@ struct MacCommandPalette: View {
                 VStack(spacing: 0) {
                     // A title, a hairline, then a tall, quiet field: Superhuman's proportions.
                     VStack(alignment: .leading, spacing: 0) {
-                        Label("Tern Command", systemImage: "command")
+                        Label("Tern Command", icon: "command")
                             .font(.system(size: 17))
                             .foregroundStyle(.secondary)
                             .padding(.top, 22)
@@ -90,10 +90,10 @@ struct MacCommandPalette: View {
                     list(shown, grouped: grouped, maxHeight: max(220, window.size.height * 0.85 - 260))
                 }
                 .frame(width: min(760, window.size.width - 80))
-                .clipShape(.rect(cornerRadius: 16))
+                .clipShape(.rect)
                 // On the card alone, so typing doesn't redraw a shadow this wide from every row.
-                .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.3), radius: 40, y: 16)), in: .rect(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator, lineWidth: 0.5))
+                .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.3), radius: 40, y: 16)), in: .rect)
+                .overlay(Rectangle().strokeBorder(.separator, lineWidth: 0.5))
                 .padding(.top, window.size.height * 0.08)
             }
         }
@@ -111,7 +111,7 @@ struct MacCommandPalette: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, command in
                         if grouped && (i == 0 || shown[i - 1].group != command.group) {
                             header(command.group)
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 12))
                                 .tracking(0.6)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -144,7 +144,7 @@ struct MacCommandPalette: View {
 
     private func row(_ command: MacCommand, title: String, selected: Bool) -> some View {
         HStack(spacing: 18) {
-            Image(systemName: command.icon)
+            LineIcon(command.icon)
                 .font(.system(size: 19, weight: .light))
                 .foregroundStyle(.secondary)
                 .frame(width: 26)

@@ -292,11 +292,10 @@ struct SplitTabBar: View {
             HStack(spacing: 4) {
                 // The semibold copy holds the width, so tabs don't shift when the bold one moves.
                 Text(tab.name)
-                    .fontWeight(.semibold)
                     .hidden()
                     .overlay {
                         // Two copies that crossfade: a weight change can't animate smoothly.
-                        Text(tab.name).fontWeight(.semibold).opacity(on ? 1 : 0)
+                        Text(tab.name).opacity(on ? 1 : 0)
                         Text(tab.name).foregroundStyle(held ? .primary : .secondary).opacity(on ? 0 : 1)
                     }
                 if tab.count > 0 {
@@ -310,7 +309,7 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
-                        .fill(Color.accentColor)
+                        .fill(Color.ink)
                         .frame(height: 2)
                         .matchedGeometryEffect(id: "underline", in: underline)
                 }
@@ -334,7 +333,7 @@ private struct Lifted: ViewModifier {
         let up = lift?.id == id
         content
             .background {
-                RoundedRectangle(cornerRadius: 7)
+                Rectangle()
                     .fill(.background)
                     .shadow(color: .black.opacity(0.22), radius: 4, y: 1)
                     .padding(.horizontal, -8)
@@ -649,9 +648,8 @@ struct SplitDetail: View {
                                 .foregroundStyle(.primary)
                             Spacer()
                             if on {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.accentColor)
-                                    .fontWeight(.semibold)
+                                LineIcon("checkmark")
+                                    .foregroundStyle(Color.ink)
                             }
                         }
                         .contentShape(Rectangle())

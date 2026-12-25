@@ -221,7 +221,7 @@ struct OpenAccount<Content: View>: View {
 extension MailAccount {
     /// Two accounts often start with the same letter, so each has a color as well.
     var color: Color { Self.colors[(id - 1) % Self.colors.count] }
-    private static let colors: [Color] = [.accentColor, .indigo, .orange, .pink, .teal]
+    private static let colors: [Color] = [.ink, .indigo, .orange, .pink, .teal]
 
     /// What to know before switching to it.
     var note: String? {
@@ -237,10 +237,10 @@ struct AccountBadge: View {
 
     var body: some View {
         Text(account.email.prefix(1).uppercased())
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.42))
+            .foregroundStyle(account.color == .ink ? Color.paper : .white)
             .frame(width: size, height: size)
-            .background(account.color.gradient, in: .circle)
+            .background(account.color, in: .rect)
             .accessibilityHidden(true)
     }
 }

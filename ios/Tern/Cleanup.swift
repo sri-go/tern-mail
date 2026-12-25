@@ -163,7 +163,7 @@ struct CleanupView: View {
                                     .monospacedDigit()
                             } else if never.count > 1 {
                                 Button("Unsubscribe from All") { confirmAll = true }
-                                    .font(.subheadline.weight(.medium))
+                                    .font(.subheadline)
                                     .buttonStyle(.borderless)
                                     .disabled(!desk.busy.isEmpty)
                                     .confirmationDialog("Unsubscribe from \(never.count) senders?", isPresented: $confirmAll, titleVisibility: .visible) {
@@ -363,7 +363,6 @@ private struct CleanupRow: View {
     @ViewBuilder
     private var name: some View {
         let title = Text(sender.title)
-            .fontWeight(.medium)
             .lineLimit(2)
         if let open {
             Button(action: open) { title }
@@ -377,8 +376,8 @@ private struct CleanupRow: View {
     @ViewBuilder
     private var chevron: some View {
         if open != nil {
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
+            LineIcon("chevron.right")
+                .font(.footnote)
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
@@ -420,11 +419,11 @@ private struct CleanupRow: View {
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Keep \(sender.title)")
                     Button("Auto-archive") { decide(.archive) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.square(small: true))
                         .accessibilityLabel("Auto-archive mail from \(sender.title)")
                     if sender.canUnsubscribe {
                         Button("Unsubscribe") { decide(.unsubscribed) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.square(small: true))
                             .accessibilityLabel("Unsubscribe from \(sender.title)")
                     }
                 case .unsubscribed:
@@ -507,7 +506,7 @@ private struct CleanupMailView: View {
         Button { reading = thread } label: {
             HStack(alignment: .top, spacing: 10) {
                 Circle()
-                    .fill(thread.unread ? Color.accentColor : .clear)
+                    .fill(thread.unread ? Color.ink : .clear)
                     .frame(width: 8, height: 8)
                     .padding(.top, 5)
                     .accessibilityLabel("Not opened")
@@ -530,12 +529,12 @@ private struct CleanupMailView: View {
                     if stays {
                         // Not a Label, which a form sets apart like a row's icon.
                         HStack(spacing: 4) {
-                            Image(systemName: "tray")
+                            LineIcon("tray")
                                 .accessibilityHidden(true)
                             Text("Would stay in your inbox")
                         }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
+                        .font(.caption)
+                        .foregroundStyle(Color.ink)
                     }
                 }
             }
@@ -568,13 +567,13 @@ private struct CleanupEmailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .font(.title2.bold())
+                    .font(.title2)
                 if let detail {
                     ForEach(detail.messages) { message in
                         VStack(alignment: .leading, spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(message.sender)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.subheadline)
                                 Text(Fmt.long(message.date))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -619,7 +618,7 @@ struct CleanupHint: View {
     var body: some View {
         let count = model.cleanupCount ?? 0
         HStack(spacing: 10) {
-            Image(systemName: "archivebox")
+            LineIcon("archivebox")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text("You often skip mail from \(count == 1 ? "1 sender" : "\(count.formatted()) senders")")
@@ -628,11 +627,10 @@ struct CleanupHint: View {
             Spacer(minLength: 4)
             Button("Clean Up", action: open)
                 .buttonStyle(.borderless)
-                .fontWeight(.medium)
                 .fixedSize()
             Button { withAnimation(Motion.move) { model.cleanupClosed = count } } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
+                LineIcon("xmark")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(4)
                     .contentShape(.rect)

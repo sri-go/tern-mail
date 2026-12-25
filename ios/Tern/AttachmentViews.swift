@@ -91,8 +91,8 @@ struct AttachmentList: View {
         HStack(spacing: 10) {
             Button { open(file) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: AttachmentFile.icon(file.mimeType, file.filename))
-                        .foregroundStyle(Color.accentColor)
+                    LineIcon(AttachmentFile.icon(file.mimeType, file.filename))
+                        .foregroundStyle(Color.ink)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(file.filename)
                             .font(.callout)
@@ -112,7 +112,7 @@ struct AttachmentList: View {
                 ProgressView().controlSize(.small)
             } else {
                 #if os(macOS)
-                Button { save(file) } label: { Image(systemName: "arrow.down.circle") }
+                Button { save(file) } label: { LineIcon("arrow.down.circle") }
                     .buttonStyle(.borderless)
                     .help("Save \(file.filename)…")
                     .accessibilityLabel("Save \(file.filename)")
@@ -121,7 +121,7 @@ struct AttachmentList: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: 8))
+        .background(Color.secondary.opacity(0.1), in: .rect)
         .help(file.filename)
     }
 
@@ -183,7 +183,7 @@ struct DraftFiles: View {
         // A problem is a sentence, so it goes under the name instead of squeezing it out.
         let words = bad ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(spacing: 8))
         return HStack(spacing: 8) {
-            Image(systemName: icon)
+            LineIcon(icon)
                 .foregroundStyle(.secondary)
             words {
                 Text(name)
@@ -197,7 +197,7 @@ struct DraftFiles: View {
             }
             Spacer(minLength: 4)
             Button(action: remove) {
-                Image(systemName: "xmark.circle.fill")
+                LineIcon("xmark.circle.fill")
                     #if os(iOS)
                     .frame(width: 44, height: 44, alignment: .trailing)
                     .contentShape(.rect)
@@ -218,17 +218,17 @@ struct DraftExtras: View {
 
     var body: some View {
         if draft.signature == true, model.signature?.isBlank == false {
-            Label("Your signature goes below this", systemImage: "signature")
+            Label("Your signature goes below this", icon: "signature")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         if draft.forwardOfMessageId != nil {
-            Label("The forwarded email goes below this", systemImage: "arrowshape.turn.up.right")
+            Label("The forwarded email goes below this", icon: "arrowshape.turn.up.right")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
         if let files = draft.attachments, !files.isEmpty {
-            Label(files.map(\.filename).joined(separator: ", "), systemImage: "paperclip")
+            Label(files.map(\.filename).joined(separator: ", "), icon: "paperclip")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)

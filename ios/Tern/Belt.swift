@@ -104,7 +104,7 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
                 let current = each.id == middle.id
                 Button { withAnimation(Motion.page) { shown = each.id } } label: {
                     Capsule()
-                        .fill(Color.accentColor.opacity(current ? 1 : 0.3))
+                        .fill(Color.ink.opacity(current ? 1 : 0.3))
                         .frame(width: current ? 18 : 7, height: 7)
                         .frame(minWidth: 24, minHeight: 32)
                         .contentShape(.rect)
@@ -114,15 +114,6 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
         }
         // The things themselves are the way to choose one without seeing them.
         .accessibilityHidden(true)
-    }
-}
-
-/// The tint behind the top of a page, as on Today.
-struct PageSky: View {
-    var body: some View {
-        LinearGradient(colors: [.accentColor.opacity(0.13), .accentColor.opacity(0)], startPoint: .top, endPoint: .bottom)
-            .frame(height: 340)
-            .ignoresSafeArea()
     }
 }
 
@@ -193,12 +184,12 @@ private struct Stamping: ViewModifier {
 
     private func face(_ stamp: Stamp) -> some View {
         Text(stamp.text)
-            .font(.system(size: 17, weight: .heavy))
+            .font(.system(size: 17))
             .foregroundStyle(stamp.color)
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
-            .background(stamp.paper.opacity(0.9), in: .rect(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(stamp.color, lineWidth: 3) }
+            .background(stamp.paper.opacity(0.9), in: .rect)
+            .overlay { Rectangle().strokeBorder(stamp.color, lineWidth: 3) }
             .rotationEffect(.degrees(-11))
     }
 
@@ -300,13 +291,9 @@ struct PackingSlip: View {
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .fontWeight(.semibold)
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(.filled)
             #if os(iOS)
             .controlSize(.large)
-            // Dark on the lighter accent of dark mode.
-            .foregroundStyle(Color(.systemBackground))
             #endif
     }
 
@@ -334,7 +321,7 @@ struct PackingSlip: View {
                 .buttonStyle(PressStyle(shrinks: false))
                 .accessibilityHint("Opens the email")
                 .background {
-                    if reading == thread.id { RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.07)).padding(.horizontal, -6) }
+                    if reading == thread.id { Rectangle().fill(.primary.opacity(0.07)).padding(.horizontal, -6) }
                 }
         } else {
             row.accessibilityElement(children: .combine)

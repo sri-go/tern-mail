@@ -14,14 +14,14 @@ struct SignaturePreview: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { writer.fields.signature = false } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { writer.fields.signature = false } label: { LineIcon("xmark.circle.fill") }
                         .buttonStyle(.borderless)
                         .foregroundStyle(.tertiary)
                         .help("Leave your signature off this email")
                         .accessibilityLabel("Leave your signature off this email")
                 }
             } else {
-                Button("Add your signature", systemImage: "signature") { writer.fields.signature = true }
+                Button("Add your signature", icon: "signature") { writer.fields.signature = true }
                     .buttonStyle(.borderless)
                     .font(.callout)
             }
@@ -67,7 +67,7 @@ struct SignatureEditor: View {
             MacFormatBar(control: control)
                 .padding(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 8))
+                .background(Color.primary.opacity(0.05), in: .rect)
                 .padding(.horizontal, -11)
             #else
             RichTextEditor(content: $content, control: control, minHeight: 120)

@@ -100,7 +100,7 @@ private struct DoneButton: View {
         Button {
             ui.done(threads, model: model)
         } label: {
-            Label(away ? "Move to Inbox" : "Done", systemImage: away ? "tray.and.arrow.down" : "checkmark")
+            Label(away ? "Move to Inbox" : "Done", icon: away ? "tray.and.arrow.down" : "checkmark")
         }
         .help("Mark done (E)")
         .disabled(threads.isEmpty)
@@ -117,7 +117,7 @@ private struct StarButton: View {
         Button {
             ui.toggleStar(threads, model: model)
         } label: {
-            Label(starred ? "Unstar" : "Star", systemImage: starred ? "star.fill" : "star")
+            Label(starred ? "Unstar" : "Star", icon: starred ? "star.fill" : "star")
         }
         .help("Star (S)")
         .disabled(threads.isEmpty)
@@ -136,7 +136,7 @@ private struct SnoozeButton: View {
                 }
             }
         } label: {
-            Label("Snooze", systemImage: "clock")
+            Label("Snooze", icon: "clock")
         }
         .help("Snooze (H)")
         .disabled(ui.openSummary(model: model) == nil)
@@ -154,7 +154,7 @@ private struct CategoryButton: View {
                 ui.act({ _ in action }, on: ui.openTargets(model: model), model: model)
             }
         } label: {
-            Label("Category", systemImage: "tag")
+            Label("Category", icon: "tag")
         }
         .help("Category (L)")
         .disabled(threads.isEmpty)
@@ -170,7 +170,7 @@ private struct ReplyButton: View {
         Button {
             if let id = ui.selectedThread { ui.reply(id, all: all, model: model) }
         } label: {
-            Label(all ? "Reply All" : "Reply", systemImage: all ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left")
+            Label(all ? "Reply All" : "Reply", icon: all ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left")
         }
         .help(all ? "Reply all (A)" : "Reply (R)")
     }
@@ -184,7 +184,7 @@ private struct WriteReplyButton: View {
         Button {
             if let id = ui.selectedThread { ui.writeReply(id, model: model) }
         } label: {
-            Label("Write a Reply for Me", systemImage: "sparkles")
+            Label("Write a Reply for Me", icon: "sparkles")
         }
         .help("Write a reply for me (D)")
     }
@@ -198,7 +198,7 @@ private struct ForwardButton: View {
         Button {
             if let id = ui.selectedThread { ui.forward(id, model: model) }
         } label: {
-            Label("Forward", systemImage: "arrowshape.turn.up.right")
+            Label("Forward", icon: "arrowshape.turn.up.right")
         }
         .help("Forward (F)")
     }
@@ -239,7 +239,7 @@ private struct MacThreadPane: View {
             // The list already knows the subject, so it's up before the thread arrives.
             let subject = detail?.subject ?? summary?.subject ?? ""
             Text(subject.isEmpty ? "(no subject)" : subject)
-                .font(.title2.weight(.semibold))
+                .font(.title2)
                 .textSelection(.enabled)
                 .padding(.horizontal, 16)
             // So are its labels, so the email doesn't move down when they come.
@@ -286,7 +286,7 @@ private struct MacThreadPane: View {
                         .id("reply")
                 }
             } else if let error {
-                ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
+                EmptyNote("Couldn't open this thread", error)
             } else {
                 LoadingIndicator()
                     .frame(maxWidth: .infinity, minHeight: 200)
@@ -354,11 +354,11 @@ struct MacCollapsedMessage: View {
     var body: some View {
         Button(action: expand) {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
+                LineIcon("chevron.right")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(message.sender)
-                    .font(.headline)
+                    .font(.body)
                     .lineLimit(1)
                     .layoutPriority(1)
                 Text(message.snippet)
@@ -392,7 +392,7 @@ struct MacMessageCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(message.sender)
-                            .font(.headline)
+                            .font(.body)
                         Text(message.fromEmail)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -407,8 +407,8 @@ struct MacMessageCard: View {
                         .foregroundStyle(.secondary)
                     if let collapse {
                         Button(action: collapse) {
-                            Image(systemName: "chevron.up")
-                                .font(.caption.weight(.semibold))
+                            LineIcon("chevron.up")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .frame(width: 20, height: 20)
                                 .contentShape(.rect)
@@ -448,7 +448,7 @@ struct MacMessageCard: View {
                     .padding(16)
             }
             if let status = message.readStatus {
-                Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
+                Label(status.label, icon: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(16)
@@ -466,9 +466,9 @@ struct MacDraftCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(draft.isMine ? "Your draft" : "Draft, waiting for you", systemImage: draft.isMine ? "pencil" : "sparkles")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
+            Label(draft.isMine ? "Your draft" : "Draft, waiting for you", icon: draft.isMine ? "pencil" : "sparkles")
+                .font(.caption)
+                .foregroundStyle(Color.ink)
             if !draft.reason.isEmpty {
                 Text(draft.reason)
                     .font(.caption)
@@ -488,7 +488,7 @@ struct MacDraftCard: View {
                 } label: {
                     BusyLabel(title: "Send", busy: sending)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.filled)
                 .disabled(sending || !draft.hasRecipient)
 
                 SendLaterMenu { send(at: $0) }
@@ -506,8 +506,8 @@ struct MacDraftCard: View {
             }
         }
         .padding(16)
-        .background(Color.accentColor.opacity(0.07), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        .background(Color.ink.opacity(0.07), in: .rect)
+        .overlay(Rectangle().strokeBorder(Color.ink.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
     }
 
     private func send(at: Date? = nil) {
@@ -557,7 +557,7 @@ struct MacInlineReply: View {
                 } label: {
                     BusyLabel(title: "Send", busy: writer.sending)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.filled)
                 .fixedSize()
                 .keyboardShortcut(ui.dockFocused ? nil : .send)
                 .disabled(!writer.canSend)
@@ -578,7 +578,7 @@ struct MacInlineReply: View {
                 .buttonStyle(.borderless)
                 .lineLimit(1)
 
-                Button("Open in full", systemImage: "arrow.up.left.and.arrow.down.right") {
+                Button("Open in full", icon: "arrow.up.left.and.arrow.down.right") {
                     // The same draft fills the pane, so nothing is saved twice.
                     ui.inlineReply = nil
                     ui.compose = writer
@@ -599,8 +599,8 @@ struct MacInlineReply: View {
             }
         }
         .padding(16)
-        .background(.background, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(control.focused ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
+        .background(.background, in: .rect)
+        .overlay(Rectangle().strokeBorder(control.focused ? Color.ink.opacity(0.6) : Color(nsColor: .separatorColor)))
         .macFileDrop(writer)
         .task(id: writer.id) { await writer.start() }
         // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.

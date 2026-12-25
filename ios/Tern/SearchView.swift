@@ -46,7 +46,7 @@ struct SearchScreen: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
+                    LineIcon("magnifyingglass")
                     TextField("Search mail", text: $query)
                         .focused($typing)
                         // Or iOS brings the keyboard back with the results, over what was found.
@@ -61,7 +61,7 @@ struct SearchScreen: View {
                             query = ""
                             typing = true
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            LineIcon("xmark.circle.fill")
                                 .foregroundStyle(.secondary)
                                 .frame(width: 32, height: 44)
                                 .contentShape(.rect)
@@ -75,7 +75,7 @@ struct SearchScreen: View {
                 .frame(minHeight: 44)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    LineIcon("xmark")
                         .frame(width: 44, height: 44)
                         .contentShape(.circle)
                 }
@@ -108,7 +108,7 @@ private struct SearchChips: View {
                 HStack(spacing: 8) {
                     ForEach(suggestions) { suggestion in
                         Button { choose(suggestion) } label: {
-                            Label(suggestion.title, systemImage: suggestion.icon)
+                            Label(suggestion.title, icon: suggestion.icon)
                                 .font(.subheadline)
                                 .lineLimit(1)
                                 .padding(.horizontal, 12)
@@ -169,12 +169,12 @@ private struct SearchResults: View {
         .overlay {
             if query.isEmpty {
                 if typed.isEmpty, model.recentSearches.isEmpty {
-                    ContentUnavailableView("Search your mail", systemImage: "magnifyingglass", description: Text("Find a sender, a subject or words in a message."))
+                    EmptyNote("Search your mail", "Find a sender, a subject or words in a message.")
                 }
             } else if let problem, results.isEmpty {
-                ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(problem))
+                EmptyNote("Couldn't search", problem)
             } else if searched && results.isEmpty {
-                ContentUnavailableView.search(text: query)
+                EmptyNote("Nothing found", "No email matches “\(query)”.")
             }
         }
         .task(id: query) {
@@ -212,7 +212,7 @@ private struct SearchResults: View {
             ForEach(model.recentSearches.prefix(10), id: \.self) { search in
                 Button { again(search) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "clock")
+                        LineIcon("clock")
                             .foregroundStyle(.secondary)
                         Text(search)
                             .lineLimit(1)
@@ -325,7 +325,7 @@ struct PulledBar: View {
             // Clear until there's nearly room for it, so it never covers the title.
             let shown = min(1, max(0, (pull.distance - 24) / (SearchPull.enough - 24)))
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
+                LineIcon("magnifyingglass")
                 Text(pull.ready ? "Release to search" : "Pull to search")
                     .foregroundStyle(.secondary)
                 Spacer()

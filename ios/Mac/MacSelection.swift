@@ -164,7 +164,7 @@ struct MacPickedPane: View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
                 Text("\(threads.count) selected")
-                    .font(.title2.weight(.semibold))
+                    .font(.title2)
                     .monospacedDigit()
                 Text(senders(threads))
                     .foregroundStyle(.secondary)
@@ -198,7 +198,7 @@ struct MacPickedPane: View {
             ui.listFocus += 1
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon)
+                LineIcon(icon)
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
                 Text(title)
@@ -229,7 +229,7 @@ private struct MacPickedButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color.primary.opacity(configuration.isPressed ? 0.14 : hovering ? 0.07 : 0), in: .rect(cornerRadius: 8))
+            .background(Color.primary.opacity(configuration.isPressed ? 0.14 : hovering ? 0.07 : 0), in: .rect)
             .onHover { hovering = $0 }
     }
 }

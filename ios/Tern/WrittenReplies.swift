@@ -15,7 +15,7 @@ struct WriteForMe: View {
             HStack(spacing: 14) {
                 Button { writer.writeForYou() } label: {
                     HStack(spacing: 6) {
-                        if writer.drafting { ProgressView().controlSize(.small) } else { Image(systemName: "sparkles") }
+                        if writer.drafting { ProgressView().controlSize(.small) } else { LineIcon("sparkles") }
                         Text(writer.drafting ? "Writing…" : writer.isWritten ? "Try again" : "Write it for me")
                     }
                 }

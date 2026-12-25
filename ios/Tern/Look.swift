@@ -1,0 +1,350 @@
+import SwiftUI
+
+// Tern's look: paper and ink, one red, thick lines and square corners. The type is Apple's, at its regular
+// weight. The icons are in LineIcon.swift and the name in TernMark.swift.
+
+extension Color {
+    /// The page.
+    static let paper = Looks.ColorChoice("paper", 0xFFFFFF, 0x1C1B1A).shown
+    /// Words and icons, and what a filled button is made of.
+    static let ink = Looks.ColorChoice("ink", 0x000000, 0xECE9E4).shown
+    /// Words that matter less.
+    static let soft = Looks.ColorChoice("soft", 0x5C5C5C, 0xA29E97).shown
+    /// The thick lines, and what's drawn around a button.
+    static let line = Looks.ColorChoice("line", 0x000000, 0x484542).shown
+    /// What you're on or press, and the events along the day.
+    static let block = Looks.ColorChoice("block", 0x000000, 0x4B4844).shown
+    static let onBlock = Looks.ColorChoice("on block", 0xFFFFFF, 0xECE9E4).shown
+    /// A quiet fill, behind a field or under the pointer.
+    static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x302E2C).shown
+    /// What waits for you: a reply, a draft to check, an invitation. Nothing else is this red.
+    static let needsYou = Looks.ColorChoice("needs you", 0xFF2E12, 0xFF5E40).shown
+    /// For Apple's date pickers and spinners, which put white on it in dark mode too.
+    static let control = Looks.ColorChoice("control", 0x000000, 0x7C7873).shown
+}
+
+enum Look {
+    /// How thick the lines are.
+    static let line: CGFloat = 3
+    #if os(iOS)
+    static let margin: CGFloat = 24
+    static let button: CGFloat = 48
+    static let smallButton: CGFloat = 40
+    #else
+    static let margin: CGFloat = 24
+    static let button: CGFloat = 36
+    static let smallButton: CGFloat = 28
+    #endif
+    /// Around a button. The Mac's are smaller, so their edges are finer too.
+    static let edge: CGFloat = button > 40 ? 3 : 2
+}
+
+extension View {
+    /// Tern's colors for everything in it. Set on each window and sheet.
+    func ternLook() -> some View {
+        foregroundStyle(Color.ink, Color.soft, Color.soft.opacity(0.7))
+            .backgroundStyle(Color.paper)
+            .tint(.ink)
+            .toggleStyle(SquareToggleStyle())
+    }
+
+    /// The title of a screen.
+    func bigTitle(_ size: CGFloat = TypeSize.big) -> some View { modifier(LargeType(size: size)) }
+    /// The heading of a part of a screen.
+    func heading() -> some View { font(.system(size: TypeSize.heading)).tracking(-0.012 * TypeSize.heading) }
+    func smallHeading() -> some View { font(.system(size: TypeSize.smallHeading)).tracking(-0.012 * TypeSize.smallHeading) }
+}
+
+enum TypeSize {
+    #if os(iOS)
+    static let big: CGFloat = 60
+    static let subject: CGFloat = 46
+    static let heading: CGFloat = 28
+    static let smallHeading: CGFloat = 22
+    #else
+    static let big: CGFloat = 44
+    static let subject: CGFloat = 44
+    static let heading: CGFloat = 22
+    static let smallHeading: CGFloat = 18
+    #endif
+}
+
+/// Big words, set a little tighter the bigger they are, as large type needs.
+private struct LargeType: ViewModifier {
+    @ScaledMetric(relativeTo: .largeTitle) private var grown: CGFloat = 100
+    let size: CGFloat
+
+    func body(content: Content) -> some View {
+        // Big already, so it grows less than the rest when you ask for larger text.
+        let points = size * (1 + (grown / 100 - 1) * 0.4)
+        content
+            .font(.system(size: points))
+            .tracking(-0.018 * points)
+    }
+}
+
+/// The thick line.
+struct Rule: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.line)
+            .frame(height: Look.line)
+            .accessibilityHidden(true)
+    }
+}
+
+// ---------- buttons ----------
+
+/// A square button. It flips its colors when you press it, and shrinks for nobody.
+struct SquareButton: ButtonStyle {
+    enum Kind { case filled, outlined, quiet }
+
+    var kind = Kind.outlined
+    var small = false
+    /// As wide as there's room for.
+    var wide = false
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let filled = kind == .filled
+        configuration.label
+            .labelStyle(SquareLabel())
+            .font(font)
+            .lineLimit(1)
+            .foregroundStyle(words(pressed))
+            .padding(.horizontal, kind == .quiet ? 4 : small ? 14 : Look.button / 2)
+            .frame(maxWidth: wide ? .infinity : nil)
+            .frame(minHeight: small ? Look.smallButton : Look.button)
+            .background { Rectangle().fill(fill(pressed)) }
+            .overlay {
+                if kind == .outlined || filled && pressed { Rectangle().strokeBorder(filled ? Color.ink : Color.line, lineWidth: Look.edge) }
+            }
+            .contentShape(.rect)
+            .opacity(enabled ? 1 : 0.35)
+            .onHover { hovering = $0 }
+            // At once as it goes down, and a moment to come back.
+            .animation(pressed ? nil : Motion.easeOut(0.16), value: pressed)
+    }
+
+    private var font: Font {
+        #if os(iOS)
+        .system(small ? .subheadline : .body, weight: .medium)
+        #else
+        .system(size: small ? 12 : 13, weight: .medium)
+        #endif
+    }
+
+    private func words(_ pressed: Bool) -> Color {
+        switch kind {
+        case .filled: pressed ? .ink : .paper
+        case .outlined: pressed ? .onBlock : .ink
+        case .quiet: pressed || hovering ? .ink : .soft
+        }
+    }
+
+    private func fill(_ pressed: Bool) -> Color {
+        switch kind {
+        case .filled: pressed ? .paper : .ink
+        case .outlined: pressed ? .block : hovering ? .wash : .paper
+        case .quiet: .clear
+        }
+    }
+}
+
+private struct SquareLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+extension ButtonStyle where Self == SquareButton {
+    static var filled: SquareButton { SquareButton(kind: .filled) }
+    static var outlined: SquareButton { SquareButton() }
+    static var quiet: SquareButton { SquareButton(kind: .quiet) }
+    static func square(_ kind: SquareButton.Kind = .outlined, small: Bool = false, wide: Bool = false) -> SquareButton {
+        SquareButton(kind: kind, small: small, wide: wide)
+    }
+}
+
+/// An icon on its own that you can press. A square fills behind it while you do.
+struct IconButtonStyle: ButtonStyle {
+    #if os(iOS)
+    var side: CGFloat = 44
+    #else
+    var side: CGFloat = 28
+    #endif
+    /// It's on, as Bold is while you type in bold.
+    var on = false
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let lit = on || configuration.isPressed
+        configuration.label
+            .labelStyle(.iconOnly)
+            .foregroundStyle(lit ? Color.onBlock : Color.ink)
+            .frame(minWidth: side, minHeight: side)
+            .background(lit ? Color.block : hovering ? Color.wash : Color.clear)
+            .contentShape(.rect)
+            .opacity(enabled ? 1 : 0.35)
+            .onHover { hovering = $0 }
+            .animation(lit ? nil : Motion.easeOut(0.16), value: lit)
+    }
+}
+
+/// One of Tern's icons as a button.
+struct IconButton: View {
+    let icon: String
+    let label: String
+    #if os(iOS)
+    var size: CGFloat = 26
+    #else
+    var size: CGFloat = 18
+    #endif
+    let action: () -> Void
+
+    init(_ icon: String, _ label: String, size: CGFloat? = nil, action: @escaping () -> Void) {
+        self.icon = icon
+        self.label = label
+        self.action = action
+        if let size { self.size = size }
+    }
+
+    var body: some View {
+        Button(action: action) { LineIcon(icon, size: size) }
+            .buttonStyle(IconButtonStyle())
+            .accessibilityLabel(label)
+            .help(label)
+    }
+}
+
+// ---------- switches and choices ----------
+
+/// A square switch: filled when it's on, an outline when it's off.
+struct SquareToggleStyle: ToggleStyle {
+    #if os(iOS)
+    private static let size = CGSize(width: 56, height: 32)
+    #else
+    private static let size = CGSize(width: 38, height: 22)
+    #endif
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        let gap = Self.size.height * 0.28
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 16) {
+                configuration.label
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Rectangle()
+                    .fill(on ? Color.ink : Color.paper)
+                    .strokeBorder(on ? Color.ink : Color.line, lineWidth: Look.edge)
+                    .overlay(alignment: on ? .trailing : .leading) {
+                        Rectangle()
+                            .fill(on ? Color.paper : Color.ink)
+                            .frame(width: Self.size.height - gap * 2, height: Self.size.height - gap * 2)
+                            .padding(.horizontal, gap)
+                    }
+                    .frame(width: Self.size.width, height: Self.size.height)
+                    .animation(Motion.quick, value: on)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.automatic) }
+    }
+}
+
+/// A few choices side by side, the one you're on filled.
+struct SquareChoices<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(value: Value, name: String)]
+
+    var body: some View {
+        HStack(spacing: -Look.edge) {
+            ForEach(choices, id: \.value) { choice in
+                let on = choice.value == selection
+                Button { selection = choice.value } label: {
+                    Text(choice.name)
+                        .font(.system(.subheadline, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(on ? Color.onBlock : Color.ink)
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, minHeight: Look.smallButton)
+                        .background { Rectangle().fill(on ? Color.block : Color.paper).strokeBorder(on ? Color.block : Color.line, lineWidth: Look.edge) }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .zIndex(on ? 1 : 0)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+}
+
+// ---------- small pieces ----------
+
+/// In front of an email: the red mark when it waits for your answer, a dot when it's new.
+struct MailMark: View {
+    let needsYou: Bool
+    let unread: Bool
+    var size: CGFloat = 18
+
+    var body: some View {
+        Group {
+            if needsYou {
+                LineIcon("needs", size: size).foregroundStyle(Color.needsYou)
+            } else if unread {
+                LineIcon("unread", size: size * 0.8)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What an empty page says: a few words where the first row would be.
+struct EmptyNote<Actions: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder let actions: Actions
+
+    init(_ title: String, _ detail: String? = nil, @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.detail = detail
+        self.actions = actions()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .heading()
+            if let detail {
+                Text(detail)
+                    .foregroundStyle(Color.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 12) { actions }
+                .buttonStyle(.outlined)
+                .padding(.top, 12)
+        }
+        .frame(maxWidth: 440, alignment: .leading)
+        .padding(Look.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+extension EmptyNote where Actions == EmptyView {
+    init(_ title: String, _ detail: String? = nil) { self.init(title, detail) { EmptyView() } }
+}

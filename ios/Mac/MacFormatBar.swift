@@ -25,9 +25,9 @@ struct MacFormatBar: View {
                     palette("Highlight", .highlight, usual: "None", Looks.highlights, showing: $highlighting)
                 }
             gap
-            button("Bulleted list", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) } label: { Image(systemName: "list.bullet") }
-            button("Numbered list", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) } label: { Image(systemName: "list.number") }
-            button("Link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() } label: { Image(systemName: "link") }
+            button("Bulleted list", keys: "⇧⌘8", on: control.list == .bullet) { control.toggle(.bullet) } label: { LineIcon("list.bullet") }
+            button("Numbered list", keys: "⇧⌘7", on: control.list == .number) { control.toggle(.number) } label: { LineIcon("list.number") }
+            button("Link", keys: "⌘K with text selected", on: control.active.contains(.link)) { control.askForLink() } label: { LineIcon("link") }
         }
         .buttonStyle(.plain)
         .font(.system(size: 13))
@@ -53,8 +53,8 @@ struct MacFormatBar: View {
                 Text(all.first { $0.id == chosen }?.name ?? usual)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                LineIcon("chevron.down")
+                    .font(.system(size: 8))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 6)
@@ -71,15 +71,15 @@ struct MacFormatBar: View {
     }
 
     private func toggle(_ name: String, _ icon: String, keys: String, _ style: Mark.Style) -> some View {
-        button(name, keys: keys, on: control.active.contains(style)) { control.toggle(style) } label: { Image(systemName: icon) }
+        button(name, keys: keys, on: control.active.contains(style)) { control.toggle(style) } label: { LineIcon(icon) }
     }
 
     /// A button with the color it's on under its icon.
     private func swatch(_ name: String, _ icon: String, _ style: Mark.Style, _ color: Color, showing: Binding<Bool>) -> some View {
         button(name, keys: nil, on: showing.wrappedValue) { showing.wrappedValue.toggle() } label: {
             VStack(spacing: 2) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .medium))
+                LineIcon(icon)
+                    .font(.system(size: 11))
                     .frame(height: 13)
                 Capsule()
                     .fill(color)
@@ -93,9 +93,9 @@ struct MacFormatBar: View {
     private func button(_ name: String, keys: String?, on: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             label()
-                .foregroundStyle(on ? Color.accentColor : Color.primary.opacity(0.75))
+                .foregroundStyle(on ? Color.ink : Color.primary.opacity(0.75))
                 .frame(width: 27, height: 26)
-                .background(on ? Color.accentColor.opacity(0.15) : Color.clear, in: .rect(cornerRadius: 6))
+                .background(on ? Color.ink.opacity(0.15) : Color.clear, in: .rect)
                 .contentShape(.rect)
         }
         .help(keys.map { "\(name) (\($0))" } ?? name)
@@ -119,9 +119,7 @@ struct MacFormatBar: View {
                     if style == .color {
                         Circle().fill(Color.primary)
                     } else {
-                        Image(systemName: "circle.slash")
-                            .resizable()
-                            .fontWeight(.light)
+                        LineIcon("circle.slash", size: 22)
                             .foregroundStyle(.secondary)
                     }
                 }

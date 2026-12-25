@@ -88,7 +88,7 @@ struct MailView: View {
                         Button {
                             menu.open()
                         } label: {
-                            Image(systemName: "line.3.horizontal")
+                            LineIcon("line.3.horizontal")
                         }
                         .accessibilityLabel("Menu")
                     }
@@ -96,7 +96,7 @@ struct MailView: View {
                         Button {
                             showCalendar = true
                         } label: {
-                            Image(systemName: "calendar")
+                            LineIcon("calendar")
                         }
                         .accessibilityLabel("Calendar")
                     }
@@ -105,7 +105,7 @@ struct MailView: View {
                             Button {
                                 picking.start()
                             } label: {
-                                Image(systemName: "checkmark.circle")
+                                LineIcon("checkmark.circle")
                             }
                             .accessibilityLabel("Select")
                             .disabled(model.threads.isEmpty)
@@ -115,7 +115,7 @@ struct MailView: View {
                         Button {
                             compose = DraftWriter(ComposeContext(), model: model)
                         } label: {
-                            Image(systemName: "square.and.pencil")
+                            LineIcon("square.and.pencil")
                         }
                         .accessibilityLabel("New message")
                     }
@@ -283,13 +283,13 @@ struct ThreadList: View {
                         Button(role: leaves(thread) ? .destructive : nil) {
                             Task.immediate { await model.perform(.archive, on: thread) }
                         } label: {
-                            Label("Done", systemImage: "checkmark")
+                            Label("Done", icon: "checkmark")
                         }
                         .tint(.green)
                         Button {
                             Task.immediate { await model.perform(thread.starred ? .unstar : .star, on: thread) }
                         } label: {
-                            Label(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star")
+                            Label(thread.starred ? "Unstar" : "Star", icon: thread.starred ? "star.slash" : "star")
                         }
                         .tint(.yellow)
                     }
@@ -299,13 +299,13 @@ struct ThreadList: View {
                         Button {
                             snoozing = thread
                         } label: {
-                            Label("Snooze", systemImage: "clock")
+                            Label("Snooze", icon: "clock")
                         }
                         .tint(.orange)
                         Button {
                             Task.immediate { await model.perform(thread.unread ? .read : .unread, on: thread) }
                         } label: {
-                            Label(thread.unread ? "Read" : "Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge")
+                            Label(thread.unread ? "Read" : "Unread", icon: thread.unread ? "envelope.open" : "envelope.badge")
                         }
                         .tint(.blue)
                     }
@@ -332,7 +332,7 @@ struct ThreadList: View {
             if threads.isEmpty, !model.loading, let problem = model.loadProblem {
                 LoadProblem(problem: problem) { Task { await model.refreshAll() } }
             } else if threads.isEmpty && !model.loading {
-                ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(title) right now."))
+                EmptyNote("All clear", "Nothing in \(title) right now.")
                     // The empty list under it can still be pulled down.
                     .allowsHitTesting(false)
             } else if threads.isEmpty {
@@ -354,19 +354,19 @@ struct ThreadList: View {
     /// Holding a row: Select, which starts with it, and what the swipes do.
     @ViewBuilder
     private func menu(_ thread: ThreadSummary) -> some View {
-        Button("Select", systemImage: "checkmark.circle") { picking.start(with: [thread.id]) }
+        Button("Select", icon: "checkmark.circle") { picking.start(with: [thread.id]) }
         Divider()
-        Button(thread.inInbox ? "Done" : "Move to Inbox", systemImage: thread.inInbox ? "checkmark" : "tray.and.arrow.down") {
+        Button(thread.inInbox ? "Done" : "Move to Inbox", icon: thread.inInbox ? "checkmark" : "tray.and.arrow.down") {
             act(thread.inInbox ? .archive : .unarchive, on: thread)
         }
-        Button(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star") {
+        Button(thread.starred ? "Unstar" : "Star", icon: thread.starred ? "star.slash" : "star") {
             act(thread.starred ? .unstar : .star, on: thread)
         }
-        Button("Snooze", systemImage: "clock") { snoozing = thread }
-        Menu("Category", systemImage: "tag") {
+        Button("Snooze", icon: "clock") { snoozing = thread }
+        Menu("Category", icon: "tag") {
             CategoryChoices(current: model.category(of: thread)) { act($0, on: thread) }
         }
-        Button(thread.unread ? "Mark Read" : "Mark Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge") {
+        Button(thread.unread ? "Mark Read" : "Mark Unread", icon: thread.unread ? "envelope.open" : "envelope.badge") {
             act(thread.unread ? .read : .unread, on: thread)
         }
     }
@@ -387,7 +387,7 @@ struct ThreadRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(thread.unread ? Color.accentColor : .clear)
+                .fill(thread.unread ? Color.ink : .clear)
                 .frame(width: 8, height: 8)
                 .padding(.top, 6)
             VStack(alignment: .leading, spacing: 3) {
@@ -402,7 +402,7 @@ struct ThreadRow: View {
                     }
                     Spacer(minLength: 4)
                     if thread.starred {
-                        Image(systemName: "star.fill")
+                        LineIcon("star.fill")
                             .font(.caption)
                             .foregroundStyle(.yellow)
                     }

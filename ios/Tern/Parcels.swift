@@ -20,9 +20,9 @@ struct ParcelsPage: View {
             PackingSlip(steps: package.steps(), reference: package.reference, action: action(package), reading: reading, openEmail: openEmail)
         } menu: { package in
             if let page = package.trackingPage {
-                Link(destination: page) { Label("Track Package", systemImage: "arrow.up.right") }
+                Link(destination: page) { Label("Track Package", icon: "arrow.up.right") }
             }
-            Button("Show Latest Email", systemImage: "envelope") { openEmail(package.thread) }
+            Button("Show Latest Email", icon: "envelope") { openEmail(package.thread) }
             CopyTrackingButton(package: package)
         }
     }
@@ -34,7 +34,7 @@ struct ParcelsPage: View {
     }
 
     static var none: some View {
-        ContentUnavailableView("No packages", systemImage: "shippingbox", description: Text("When a store or carrier emails you that something shipped, it shows up here."))
+        EmptyNote("No packages", "When a store or carrier emails you that something shipped, it shows up here.")
     }
 }
 
@@ -46,7 +46,7 @@ private enum Card {
     static let label = shade(0xFFFDF7, 0xFFFDF7)
     static let ink = shade(0x1D1710, 0x1D1710)
     static let faded = shade(0x5D564D, 0x5D564D)
-    static let stamp = shade(0x127A72, 0x127A72)
+    static let stamp = ink
 
     private static func shade(_ light: UInt32, _ dark: UInt32) -> Color { Looks.ColorChoice("card", light, dark).shown }
 }
@@ -81,7 +81,7 @@ struct ParcelBox: View {
                 .padding(EdgeInsets(top: Self.size.height * 0.275, leading: 18, bottom: 16, trailing: 18))
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .clipShape(.rect(cornerRadius: 10))
+        .clipShape(.rect)
         .shadow(color: .black.opacity(0.28), radius: 9, y: 9)
         .stamped(package.status == .delivered ? Stamp(id: package.id, text: "Delivered", color: Card.stamp, paper: Card.label) : nil, current: current,
                  inset: EdgeInsets(top: 0, leading: 0, bottom: 24, trailing: 10))
@@ -92,9 +92,9 @@ struct ParcelBox: View {
     private var label: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(package.store)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline)
             Text(day)
-                .font(.title.weight(.bold))
+                .font(.title)
                 .minimumScaleFactor(0.6)
             Text(note)
                 .font(.footnote)
@@ -110,6 +110,6 @@ struct ParcelBox: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Card.label, in: .rect(cornerRadius: 4))
+        .background(Card.label, in: .rect)
     }
 }

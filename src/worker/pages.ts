@@ -2,8 +2,8 @@
 // before an app may leave Testing. They hold no name or address of whoever runs this Worker.
 
 const STYLE = `
-:root { color-scheme: light dark; --page: #fff; --ink: #1b1f1e; --soft: #5d6664; --line: #e2e6e5; --accent: #127a72; }
-@media (prefers-color-scheme: dark) { :root { --page: #151817; --ink: #e9edec; --soft: #9aa5a2; --line: #2b3130; --accent: #4fc2b5; } }
+:root { color-scheme: light dark; --page: #fff; --ink: #000; --soft: #5e5e5e; --line: #e2e2e2; --accent: #000; }
+@media (prefers-color-scheme: dark) { :root { --page: #000; --ink: #fff; --soft: #a0a0a0; --line: #2c2c2c; --accent: #fff; } }
 body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 38rem; margin: 0 auto; padding: 4.5rem 1.5rem 4rem; }
 h1 { font-size: 2.1rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 1rem; }
@@ -12,10 +12,14 @@ p, ul { margin: 0 0 1rem; }
 ul { padding-left: 1.2rem; }
 li { margin-bottom: 0.45rem; }
 a { color: var(--accent); }
+h1 svg { display: block; height: 4.5rem; }
 .lead { font-size: 1.2rem; line-height: 1.5; }
 .soft { color: var(--soft); }
 footer { margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--soft); font-size: 0.95rem; }
 `;
+
+/** The name as the apps draw it (`ios/Tern/TernMark.swift`): the r is a tern. */
+const NAME = `<svg role="img" aria-label="Tern" viewBox="0 -690 1727 690" fill="currentColor"><path d="M80-690H220V-460H320V-340H220V0H80V-340H0V-460H80Z"/><path d="M489-230H813A230 230 0 1 0 813-184H489Z"/><path d="M873 0V-280A180 180 0 0 1 1233-280H1013V0Z"/><path fill="#ff2e12" d="M1013-280H1313L1013-164Z"/><path d="M1357 0V-275A185 185 0 0 1 1727-275V0H1587V-275H1497V0Z"/></svg>`;
 
 const page = (title: string, body: string) => `<!doctype html>
 <html lang="en">
@@ -43,7 +47,7 @@ export const PAGE_HEADERS = {
 export const HOME_PAGE = page(
   "Tern",
   `
-<h1>Tern</h1>
+<h1>${NAME}</h1>
 <p class="lead">An email and calendar app for Gmail, on the Mac and iPhone.</p>
 <p>Tern shows your Gmail inbox in its own apps. You read, search, write and send mail there, and archive, label, star or snooze it. It can also:</p>
 <ul>

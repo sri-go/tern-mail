@@ -161,7 +161,7 @@ private struct SideMenuPanel: View {
         .clipShape(Self.shape)
     }
 
-    private static let shape = RoundedRectangle(cornerRadius: 38, style: .continuous)
+    private static let shape = Rectangle()
 
     /// Whose mail it is. With several accounts, a tap switches.
     @ViewBuilder
@@ -171,8 +171,8 @@ private struct SideMenuPanel: View {
                 HStack {
                     name
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.footnote.weight(.semibold))
+                    LineIcon("chevron.up.chevron.down")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
                 .contentShape(.rect)
@@ -188,7 +188,7 @@ private struct SideMenuPanel: View {
         HStack(spacing: 10) {
             if let account = accounts.all.first(where: { $0.id == accounts.openId }) { AccountBadge(account: account, size: 32) }
             Text(model.email ?? "Tern")
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -197,7 +197,7 @@ private struct SideMenuPanel: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.footnote.weight(.semibold))
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .padding(EdgeInsets(top: 16, leading: 12, bottom: 4, trailing: 12))
             .accessibilityAddTraits(.isHeader)
@@ -218,7 +218,7 @@ private struct SideMenuPanel: View {
             row(place.name, icon: place.icon, count: place.count, on: place.id == chosen, held: up) { open(place.id) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
                 .background {
-                    RoundedRectangle(cornerRadius: 14)
+                    Rectangle()
                         .fill(Color(scheme == .dark ? .tertiarySystemBackground : .systemBackground))
                         .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
                         .opacity(up ? 1 : 0)
@@ -263,9 +263,9 @@ private struct SideMenuPanel: View {
             pull.close()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(on ? Color.accentColor : .secondary)
+                LineIcon(icon)
+                    .font(.system(size: 17))
+                    .foregroundStyle(on ? Color.ink : .secondary)
                     .frame(width: 26)
                 Text(title)
                     .fontWeight(on ? .semibold : .regular)
@@ -280,7 +280,7 @@ private struct SideMenuPanel: View {
             }
             .padding(.horizontal, 10)
             .frame(minHeight: 44)
-            .background(Color.accentColor.opacity(on ? 0.14 : 0), in: .rect(cornerRadius: 14))
+            .background(Color.ink.opacity(on ? 0.14 : 0), in: .rect)
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle(shrinks: false, dims: !held))

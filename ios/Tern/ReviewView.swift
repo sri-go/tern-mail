@@ -37,7 +37,7 @@ struct ReviewView: View {
             .listStyle(.insetGrouped)
             .overlay {
                 if model.nothingToReview {
-                    ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
+                    EmptyNote("Nothing to review", "When an agent drafts a reply or changes your mail, it shows up here.")
                         // The empty list under it can still be pulled down.
                         .allowsHitTesting(false)
                 }
@@ -106,15 +106,15 @@ struct DraftRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(draft.isMine ? "Your draft" : "Draft, waiting for you")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.caption)
+                    .foregroundStyle(Color.ink)
                 Spacer()
                 Text(Fmt.relative(draft.updatedAt))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Text(draft.recipients)
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline)
                 .lineLimit(whole ? nil : 1)
             if !draft.subject.isEmpty, !whole {
                 Text(draft.subject)
@@ -135,10 +135,10 @@ struct DraftRow: View {
             }
             HStack(spacing: 10) {
                 Button("Send", action: send)
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.filled)
                     .disabled(!draft.hasRecipient)
                 Button("Edit", action: edit)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.outlined)
                 Spacer()
                 Button("Discard", role: .destructive, action: discard)
                     .buttonStyle(.borderless)
@@ -178,7 +178,7 @@ struct AgentActionRow: View {
                 Button("Undo") {
                     Task { await model.undo(action.id) }
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.outlined)
                 .controlSize(.small)
             }
         }

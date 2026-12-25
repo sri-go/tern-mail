@@ -37,7 +37,7 @@ struct ComposerView: View {
                         DraftFiles(writer: writer)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 4)
-                            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+                            .background(Color.primary.opacity(0.05), in: .rect)
                             .padding(.horizontal, PhoneCompose.margin)
                             .padding(.bottom, 14)
                     }
@@ -112,7 +112,7 @@ struct ComposerView: View {
             SignaturePreview(writer: writer)
             KeptHereNote(writer: writer)
             if writer.forwardOf != nil {
-                Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
+                Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -126,7 +126,7 @@ struct ComposerView: View {
     private var placeholder: Text {
         if writer.drafting { return Text("Writing…") }
         guard writer.canBeWritten else { return Text("Write your message") }
-        return Text("Write your reply, or a few words and tap \(Image(systemName: "sparkles"))")
+        return Text("Write your reply, or a few words and tap \(LineIcon.image("sparkles", size: 18))")
     }
 
     private func send(_ date: Date? = nil) {
@@ -151,12 +151,12 @@ private struct ComposeHeader: View {
         let email = model.account?.email ?? ""
         HStack(spacing: 0) {
             Group {
-                if let letter = email.first { Text(letter.uppercased()) } else { Image(systemName: "person.fill") }
+                if let letter = email.first { Text(letter.uppercased()) } else { LineIcon("person.fill") }
             }
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: 18))
             .foregroundStyle(Color(.systemBackground))
             .frame(width: 40, height: 40)
-            .background(Color.accentColor, in: .circle)
+            .background(Color.ink, in: .circle)
             .accessibilityHidden(true)
             .frame(minWidth: PhoneCompose.labels, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
@@ -173,8 +173,8 @@ private struct ComposeHeader: View {
             .lineLimit(1)
             Spacer(minLength: 12)
             Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .medium))
+                LineIcon("xmark")
+                    .font(.system(size: 17))
                     .frame(width: 44, height: 44)
                     .contentShape(.circle)
             }
@@ -236,16 +236,16 @@ private struct ComposeBar: View {
 
     private var more: some View {
         Menu {
-            Button("Photos", systemImage: "photo") { pickPhotos = true }
-            Button("Files", systemImage: "folder") { pickFiles = true }
+            Button("Photos", icon: "photo") { pickPhotos = true }
+            Button("Files", icon: "folder") { pickFiles = true }
             Divider()
-            Menu("Send later", systemImage: "clock") { SendLaterChoices(picking: $pickTime) { send($0) } }
+            Menu("Send later", icon: "clock") { SendLaterChoices(picking: $pickTime) { send($0) } }
                 .disabled(!writer.canSend)
             Divider()
-            Button("Discard draft", systemImage: "trash", role: .destructive, action: discard)
+            Button("Discard draft", icon: "trash", role: .destructive, action: discard)
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 19, weight: .medium))
+            LineIcon("plus")
+                .font(.system(size: 19))
                 .foregroundStyle(Color.primary)
                 .frame(width: Self.button, height: Self.button)
                 .background(Color.primary.opacity(0.1), in: .circle)
@@ -258,10 +258,10 @@ private struct ComposeBar: View {
     private var write: some View {
         Button { writer.writeForYou() } label: {
             Group {
-                if writer.drafting { ProgressView() } else { Image(systemName: "sparkles") }
+                if writer.drafting { ProgressView() } else { LineIcon("sparkles") }
             }
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(Color.accentColor)
+            .font(.system(size: 18))
+            .foregroundStyle(Color.ink)
             .frame(width: Self.button, height: Self.button)
             .contentShape(.rect)
         }
@@ -276,9 +276,9 @@ private struct ComposeBar: View {
             SendLaterChoices(picking: $pickTime) { send($0) }
         } label: {
             Group {
-                if writer.sending { ProgressView() } else { Image(systemName: "paperplane.fill") }
+                if writer.sending { ProgressView() } else { LineIcon("paperplane.fill") }
             }
-            .font(.system(size: 19, weight: .medium))
+            .font(.system(size: 19))
             // Dark on the lighter accent of dark mode.
             .foregroundStyle(writer.canSend ? Color(.systemBackground) : Color(.tertiaryLabel))
             .frame(width: Self.height, height: Self.height)
@@ -294,8 +294,8 @@ private struct ComposeBar: View {
 
     private func icon(_ name: String, _ label: String, width: CGFloat = button, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name)
-                .font(.system(size: 18, weight: .medium))
+            LineIcon(name)
+                .font(.system(size: 18))
                 .frame(width: width, height: Self.button)
                 .contentShape(.rect)
         }
@@ -315,7 +315,7 @@ private struct WrittenChoices: View {
             Divider().frame(height: 16)
             choice("Put back") { writer.putBack() }
         }
-        .font(.subheadline.weight(.medium))
+        .font(.subheadline)
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,14 +342,14 @@ private struct ComposeProblem: View {
                 .font(.footnote)
                 .foregroundStyle(.red)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Dismiss", systemImage: "xmark", action: close)
+            Button("Dismiss", icon: "xmark", action: close)
                 .labelStyle(.iconOnly)
-                .font(.footnote.weight(.semibold))
+                .font(.footnote)
                 .foregroundStyle(.secondary)
                 .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .glassEffect(.regular, in: .rect)
     }
 }

@@ -223,15 +223,15 @@ struct TravelHint: View {
         if let next = model.comingBookings.first {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    Image(systemName: "airplane.departure")
-                        .foregroundStyle(Color.accentColor)
+                    LineIcon("airplane.departure")
+                        .foregroundStyle(Color.ink)
                         .accessibilityHidden(true)
-                    Text("\(Text(next.headline).fontWeight(.medium)), \(next.when(now: .now))")
+                    Text("\(Text(next.headline)), \(next.when(now: .now))")
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                    LineIcon("chevron.right")
+                        .font(.caption)
                         .foregroundStyle(.tertiary)
                         .accessibilityHidden(true)
                 }
@@ -262,7 +262,6 @@ struct TravelView: View {
             .padding(.bottom, 24)
         }
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .background(alignment: .top) { PageSky() }
         .overlay {
             // The empty page under it can still be pulled down.
             if model.bookings.isEmpty { PassesPage.none.allowsHitTesting(false) }

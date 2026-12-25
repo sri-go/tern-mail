@@ -168,7 +168,7 @@ struct CopyTrackingButton: View {
 
     var body: some View {
         if let number = package.tracking {
-            Button("Copy Tracking Number", systemImage: "doc.on.doc") { copyText(number) }
+            Button("Copy Tracking Number", icon: "doc.on.doc") { copyText(number) }
         }
     }
 }
@@ -198,7 +198,6 @@ struct PackagesView: View {
             .padding(.bottom, 24)
         }
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .background(alignment: .top) { PageSky() }
         .overlay {
             // The empty page under it can still be pulled down.
             if model.packages.isEmpty { ParcelsPage.none.allowsHitTesting(false) }

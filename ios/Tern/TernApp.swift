@@ -81,14 +81,14 @@ private struct ToastBar: View {
     var body: some View {
         HStack(spacing: 16) {
             Text(toast.text)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline)
                 .lineLimit(2)
                 .contentTransition(.opacity)
             if toast.canUndo {
                 Button("Undo") {
                     Task { await model.undoToast() }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline)
             }
         }
         .padding(.horizontal, 20)

@@ -34,7 +34,6 @@ struct PassesPage: View {
     private func trip(_ trip: Booking.Trip) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(trip.name)
-                .fontWeight(.semibold)
             Text(trip.dates)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -65,17 +64,17 @@ struct PassesPage: View {
 
     @ViewBuilder
     private func menu(_ booking: Booking) -> some View {
-        if let page = booking.checkInPage { Link(destination: page) { Label("Check In", systemImage: "checkmark.circle") } }
-        if let page = booking.statusPage { Link(destination: page) { Label("Flight Status", systemImage: "airplane") } }
-        if let page = booking.directions { Link(destination: page) { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") } }
-        Button("Show Latest Email", systemImage: "envelope") { openEmail(booking.thread) }
+        if let page = booking.checkInPage { Link(destination: page) { Label("Check In", icon: "checkmark.circle") } }
+        if let page = booking.statusPage { Link(destination: page) { Label("Flight Status", icon: "airplane") } }
+        if let page = booking.directions { Link(destination: page) { Label("Directions", icon: "arrow.triangle.turn.up.right.diamond") } }
+        Button("Show Latest Email", icon: "envelope") { openEmail(booking.thread) }
         if let code = booking.code {
-            Button("Copy Confirmation Code", systemImage: "doc.on.doc") { copyText(code) }
+            Button("Copy Confirmation Code", icon: "doc.on.doc") { copyText(code) }
         }
     }
 
     static var none: some View {
-        ContentUnavailableView("No trips", systemImage: "airplane", description: Text("When an airline or a hotel emails you a booking, it shows up here."))
+        EmptyNote("No trips", "When an airline or a hotel emails you a booking, it shows up here.")
     }
 }
 
@@ -86,7 +85,6 @@ private enum Pass {
     static let faded = Color(red: 0.4, green: 0.37, blue: 0.33)
     static let late = Color(red: 0.702, green: 0.259, blue: 0.059)
     static let gone = Color(red: 0.69, green: 0.13, blue: 0.13)
-    static let flown = Color(red: 0.071, green: 0.478, blue: 0.447)
     static let brick = Color(red: 0.635, green: 0.29, blue: 0.184)
     static let yellow = Color(red: 0.965, green: 0.79, blue: 0.27)
     static let amber = Color(red: 0.96, green: 0.69, blue: 0.3)
@@ -135,7 +133,7 @@ struct PassCard: View {
     private var stamp: Stamp? {
         func stamp(_ text: String, _ color: Color, _ which: String = "") -> Stamp { Stamp(id: "\(booking.id) \(text)\(which)", text: text, color: color, paper: Pass.paper) }
         if booking.status == .canceled { return stamp("Canceled", Pass.gone) }
-        if travels, booking.over(now) { return stamp(booking.kind == .flight ? "Flown" : "Arrived", Pass.flown) }
+        if travels, booking.over(now) { return stamp(booking.kind == .flight ? "Flown" : "Arrived", Pass.ink) }
         // Later still is another stamp.
         return booking.status == .delayed && !booking.started(now) ? stamp("Delayed", Pass.late, booking.time ?? "") : nil
     }
@@ -164,7 +162,7 @@ private struct BoardingPass: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(booking.company).fontWeight(.semibold)
+                    Text(booking.company)
                     Spacer(minLength: 8)
                     if let number = booking.number { Text(number).monospacedDigit() }
                 }
@@ -195,7 +193,7 @@ private struct BoardingPass: View {
                             .font(.caption2)
                             .foregroundStyle(Pass.faded)
                         Text(value)
-                            .font(.headline)
+                            .font(.body)
                             .minimumScaleFactor(0.5)
                     }
                 }
@@ -228,9 +226,9 @@ private struct BoardingPass: View {
             end(booking.from, .leading)
             Group {
                 if booking.kind == .flight {
-                    TernShape().fill(color).frame(width: 34, height: 17)
+                    LineIcon("airplane").font(.title3).foregroundStyle(color)
                 } else {
-                    Image(systemName: "arrow.right").font(.headline).foregroundStyle(color)
+                    LineIcon("arrow.right").font(.body).foregroundStyle(color)
                 }
             }
             .frame(height: 38)
@@ -243,7 +241,7 @@ private struct BoardingPass: View {
         VStack(alignment: side, spacing: 0) {
             if let code = place?.code {
                 Text(code)
-                    .font(.system(size: 32, weight: .heavy))
+                    .font(.system(size: 32))
                     .frame(height: 38)
                 Text(place?.name ?? "")
                     .font(.caption)
@@ -251,7 +249,7 @@ private struct BoardingPass: View {
                     .minimumScaleFactor(0.75)
             } else {
                 Text(place?.name ?? "")
-                    .font(.headline)
+                    .font(.body)
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
                     .multilineTextAlignment(side == .leading ? .leading : .trailing)
@@ -264,7 +262,6 @@ private struct BoardingPass: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text(Booking.dayName(booking.day, now: now))
-                    .fontWeight(.medium)
                 if let was = Booking.clock(booking.wasTime) {
                     Text(was)
                         .strikethrough()
@@ -273,7 +270,7 @@ private struct BoardingPass: View {
             }
             .font(.footnote)
             Text(Booking.clock(booking.time) ?? "")
-                .font(.title2.weight(.bold))
+                .font(.title2)
                 .monospacedDigit()
                 .foregroundStyle(booking.status == .delayed ? Pass.late : Pass.ink)
                 .contentTransition(.numericText())
@@ -311,12 +308,12 @@ private struct KeyCard: View {
         let inside = booking.started(now)
         VStack(alignment: .leading, spacing: 0) {
             Text(booking.company)
-                .font(.headline)
+                .font(.body)
                 .lineLimit(2)
                 .padding(.trailing, 56)
             Spacer(minLength: 0)
             Text(Booking.dayName(inside ? booking.endDay ?? booking.day : booking.day, now: now))
-                .font(.title.weight(.bold))
+                .font(.title)
                 .minimumScaleFactor(0.6)
             Text(inside ? hour("Check out", "by", booking.endTime) : hour("Check in", "from", booking.time))
                 .font(.subheadline)
@@ -340,7 +337,7 @@ private struct KeyCard: View {
                 .padding(18)
                 .accessibilityHidden(true)
         }
-        .clipShape(.rect(cornerRadius: 15))
+        .clipShape(.rect)
     }
 
     private func hour(_ what: String, _ side: String, _ time: String?) -> String {
@@ -370,15 +367,15 @@ private struct CabCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(booking.company)
-                .font(.headline)
+                .font(.body)
                 .padding(EdgeInsets(top: 14, leading: 18, bottom: 10, trailing: 18))
             Checks()
                 .frame(height: 18)
             VStack(alignment: .leading, spacing: 0) {
                 Text(Booking.dayName(booking.day, now: now))
-                    .font(.footnote.weight(.medium))
+                    .font(.footnote)
                 Text(Booking.clock(booking.time) ?? "")
-                    .font(.title.weight(.bold))
+                    .font(.title)
                     .monospacedDigit()
                 Spacer(minLength: 0)
                 if let from = booking.from { stop("circle", from) }
@@ -389,13 +386,13 @@ private struct CabCard: View {
         .foregroundStyle(Pass.ink)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Pass.yellow)
-        .clipShape(.rect(cornerRadius: 13))
+        .clipShape(.rect)
     }
 
     private func stop(_ icon: String, _ place: Booking.Place) -> some View {
         HStack(spacing: 7) {
-            Image(systemName: icon)
-                .font(.caption2.weight(.bold))
+            LineIcon(icon)
+                .font(.caption2)
                 .frame(width: 12)
             Text(place.name)
                 .font(.footnote)

@@ -18,7 +18,7 @@ struct MacCalendarSide: View {
                 if let event = calendar.selectedEvent {
                     EventDetail(event: event)
                         .overlay(alignment: .topTrailing) {
-                            Button("Close", systemImage: "xmark") { calendar.selected = nil }
+                            Button("Close", icon: "xmark") { calendar.selected = nil }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .help("Close (Esc)")
@@ -87,7 +87,7 @@ private struct MacNewEvent: View {
         let draft = calendar.editing(planned)
         VStack(alignment: .leading, spacing: 16) {
             TextField("Title", text: draft.title, axis: .vertical)
-                .font(.title2.weight(.semibold))
+                .font(.title2)
                 .focused($focus, equals: .title)
                 .onSubmit { add(draft.wrappedValue) }
                 .padding(.trailing, 24)
@@ -97,18 +97,18 @@ private struct MacNewEvent: View {
                     .focused($focus, equals: .location)
                     .onSubmit { add(draft.wrappedValue) }
             } icon: {
-                Image(systemName: "mappin.and.ellipse").foregroundStyle(.secondary)
+                LineIcon("mappin.and.ellipse").foregroundStyle(.secondary)
             }
             Label {
                 TextField("Notes", text: draft.notes, axis: .vertical)
                     .lineLimit(1...12)
                     .focused($focus, equals: .notes)
             } icon: {
-                Image(systemName: "text.alignleft").foregroundStyle(.secondary)
+                LineIcon("text.alignleft").foregroundStyle(.secondary)
             }
             if calendar.canAnswer {
                 Button { add(draft.wrappedValue) } label: { BusyLabel(title: "Add Event", busy: busy) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.filled)
                     .disabled(!draft.wrappedValue.isReady)
                     .help("Add it to your calendar (Return)")
             } else {
@@ -123,7 +123,7 @@ private struct MacNewEvent: View {
         .textFieldStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            Button("Discard", systemImage: "xmark") { calendar.draft = nil }
+            Button("Discard", icon: "xmark") { calendar.draft = nil }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Discard this event")
@@ -142,10 +142,11 @@ private struct MacNewEvent: View {
             row("All day") {
                 Toggle("All day", isOn: draft.allDay)
                     .toggleStyle(.switch)
+                    .tint(.control)
                     .controlSize(.mini)
             }
-            row("Starts") { DatePicker("Starts", selection: draft.start, displayedComponents: parts) }
-            row("Ends") { DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts) }
+            row("Starts") { DatePicker("Starts", selection: draft.start, displayedComponents: parts).tint(.control) }
+            row("Ends") { DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts).tint(.control) }
             if own.count > 1 {
                 row("Calendar") {
                     HStack(spacing: 6) {
@@ -192,7 +193,7 @@ private struct HoverRowStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .background(Color.primary.opacity(configuration.isPressed ? 0.1 : hovering ? 0.05 : 0), in: .rect(cornerRadius: 6))
+                .background(Color.primary.opacity(configuration.isPressed ? 0.1 : hovering ? 0.05 : 0), in: .rect)
                 .contentShape(.rect)
                 .onHover { hovering = $0 }
         }
@@ -211,7 +212,6 @@ private struct MacMonth: View {
         VStack(spacing: 2) {
             HStack(spacing: 4) {
                 Text(calendar.month.formatted(.dateTime.month(.wide)))
-                    .fontWeight(.semibold)
                 Text(calendar.month.formatted(.dateTime.year()))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -233,15 +233,15 @@ private struct MacMonth: View {
                 HStack(spacing: 0) {
                     ForEach(CalendarStore.days(of: week), id: \.self) { cell($0) }
                 }
-                .background(Color.primary.opacity(week == calendar.week ? 0.06 : 0), in: .rect(cornerRadius: 8))
+                .background(Color.primary.opacity(week == calendar.week ? 0.06 : 0), in: .rect)
             }
         }
     }
 
     private func arrow(_ title: String, _ icon: String, _ step: Int) -> some View {
         Button { model.calendar.leaf(months: step) } label: {
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
+            LineIcon(icon)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(width: 26, height: 24)
                 .contentShape(.rect)
@@ -267,7 +267,7 @@ private struct MacMonth: View {
                 .monospacedDigit()
                 .foregroundStyle(today ? AnyShapeStyle(scheme == .dark ? Color.black : .white) : inMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
                 .frame(width: 24, height: 24)
-                .background(today ? Color.accentColor : Color.primary.opacity(picked ? 0.14 : 0), in: .circle)
+                .background(today ? Color.ink : Color.primary.opacity(picked ? 0.14 : 0), in: .circle)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .overlay(alignment: .bottom) {
@@ -351,7 +351,6 @@ struct MacCalendarPane: View {
         return HStack(spacing: 8) {
             HStack(spacing: 7) {
                 Text(calendar.monthTitle.month)
-                    .fontWeight(.semibold)
                 Text(calendar.monthTitle.year)
                     .foregroundStyle(.secondary)
             }
@@ -361,7 +360,7 @@ struct MacCalendarPane: View {
             Spacer()
             CalendarNotice()
             if calendar.canAdd {
-                Button("New event", systemImage: "plus") { calendar.plan() }
+                Button("New event", icon: "plus") { calendar.plan() }
                     .labelStyle(.iconOnly)
                     .help("New event (N), or double-click a time")
             }
@@ -372,12 +371,12 @@ struct MacCalendarPane: View {
                         .frame(width: 340, height: 420)
                 }
             ControlGroup {
-                Button("Last week", systemImage: "chevron.left") { withAnimation(Motion.move) { calendar.move(weeks: -1) } }
+                Button("Last week", icon: "chevron.left") { withAnimation(Motion.move) { calendar.move(weeks: -1) } }
                     .labelStyle(.iconOnly)
                     .help("Last week (←)")
                 Button("Today") { withAnimation(Motion.move) { calendar.pick(.now) } }
                     .help("Today (T)")
-                Button("Next week", systemImage: "chevron.right") { withAnimation(Motion.move) { calendar.move(weeks: 1) } }
+                Button("Next week", icon: "chevron.right") { withAnimation(Motion.move) { calendar.move(weeks: 1) } }
                     .labelStyle(.iconOnly)
                     .help("Next week (→)")
             }
@@ -423,10 +422,10 @@ struct MacCalendarPane: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(day.formatted(.dateTime.day()))
                         .font(.title3.weight(today ? .bold : .medium))
-                        .foregroundStyle(today ? AnyShapeStyle(Color.accentColor) : Calendar.current.isDateInWeekend(day) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(today ? AnyShapeStyle(Color.ink) : Calendar.current.isDateInWeekend(day) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                     Text(day.formatted(.dateTime.weekday(.abbreviated)))
                         .font(.callout)
-                        .foregroundStyle(today ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(today ? AnyShapeStyle(Color.ink) : AnyShapeStyle(.secondary))
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -506,7 +505,6 @@ struct MacCalendarPane: View {
                     .padding(.leading, Self.gutter)
                     .overlay(alignment: .leading) {
                         gutterLabel(now.clock)
-                            .fontWeight(.semibold)
                             .foregroundStyle(.red)
                     }
                     .offset(y: clock * Self.hour)
@@ -548,7 +546,7 @@ struct MacCalendarPane: View {
         .frame(maxWidth: .infinity)
         .contentShape(.rect)
         .onTapGesture(count: 2) { calendar.plan(at: Self.time(on: day, at: $0.y)) }
-        .background(today ? Color.accentColor.opacity(0.05) : .clear)
+        .background(today ? Color.ink.opacity(0.05) : .clear)
         .overlay(alignment: .leading) {
             Rectangle().fill(Color.primary.opacity(0.06)).frame(width: 1)
         }
@@ -641,7 +639,6 @@ private struct MacEventBlock: View {
     @ViewBuilder
     private var words: some View {
         let title = Text(event.title)
-            .fontWeight(.medium)
             .strikethrough(event.declined)
         if lines > 1 {
             VStack(alignment: .leading, spacing: 1) {

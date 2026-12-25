@@ -43,9 +43,9 @@ struct MacHoverSidebar: View {
             // A click here takes the keys; hand them back so E, S, J and K keep working on the mail.
             .onChange(of: focused) { if focused { ui.listFocus += 1 } }
             .frame(width: Self.width)
-            .clipShape(.rect(cornerRadius: 12))
-            .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 14, y: 4)), in: .rect(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator, lineWidth: 0.5))
+            .clipShape(.rect)
+            .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 14, y: 4)), in: .rect)
+            .overlay(Rectangle().strokeBorder(.separator, lineWidth: 0.5))
             .padding(8)
     }
 

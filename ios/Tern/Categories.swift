@@ -81,7 +81,7 @@ struct CategoryChoices: View {
                     get: { category == current },
                     set: { _ in if category != current { choose(model.filing(under: category)) } }
                 )) {
-                    Label(category.name, systemImage: category.icon)
+                    Label(category.name, icon: category.icon)
                 }
             }
         }
@@ -108,7 +108,7 @@ struct LessonsPage: View {
         }
         .formStyle(.grouped)
         .overlay {
-            if lessons.isEmpty { ContentUnavailableView("Nothing Yet", systemImage: "tag", description: Text(Self.help)) }
+            if lessons.isEmpty { EmptyNote("Nothing Yet", Self.help) }
         }
         .navigationTitle("Corrections")
         #if os(iOS)
@@ -140,7 +140,7 @@ struct LessonsPage: View {
             Button {
                 Task { await model.forget(lesson) }
             } label: {
-                Image(systemName: "minus.circle")
+                LineIcon("minus.circle")
                     .foregroundStyle(.red)
             }
             .buttonStyle(.borderless)

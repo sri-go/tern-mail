@@ -64,7 +64,7 @@ struct PickToolbar: ToolbarContent {
             Button {
                 picking.stop()
             } label: {
-                Image(systemName: "xmark")
+                LineIcon("xmark")
             }
             .accessibilityLabel("Cancel")
         }
@@ -115,11 +115,11 @@ struct PickBar: View {
 
     private func face(_ title: String, icon: String) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.body.weight(.medium))
+            LineIcon(icon)
+                .font(.body)
                 .frame(height: 20)
             Text(title)
-                .font(.caption2.weight(.medium))
+                .font(.caption2)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)

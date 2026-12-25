@@ -12,10 +12,10 @@ struct MacComposer: View {
             MacDraftForm(writer: writer, onEscape: close, takesFocus: true, discarded: { ui.finishWriting(writer) },
                          failed: { ui.sendFailed(writer, model: model) }, sent: { ui.finishWriting(writer) })
         } buttons: {
-            Button("Pop out", systemImage: "rectangle.inset.bottomright.filled") { ui.dock() }
+            Button("Pop out", icon: "rectangle.inset.bottomright.filled") { ui.dock() }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .help("Write in the corner, to read other emails beside it (⇧⌘P)")
-            Button("Close", systemImage: "xmark", action: close)
+            Button("Close", icon: "xmark", action: close)
                 .keyboardShortcut(.cancelAction)
                 .help("Close and keep the draft (Esc)")
         }
@@ -55,10 +55,10 @@ struct MacComposePage<Card: View, Buttons: View>: View {
                 .padding(.top, 24)
                 .background {
                     MacComposeColors.card(scheme)
-                        .clipShape(.rect(cornerRadius: 10))
+                        .clipShape(.rect)
                         .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 12, y: 4)
                 }
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+                .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.08)))
         }
         .frame(maxWidth: 800)
         .padding(EdgeInsets(top: 24, leading: 28, bottom: 28, trailing: 28))
@@ -145,7 +145,7 @@ struct MacDraftForm: View {
                 WriteForMe(writer: writer, keys: hasKeys)
                 KeptHereNote(writer: writer)
                 if writer.forwardOf != nil {
-                    Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
+                    Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -165,7 +165,7 @@ struct MacDraftForm: View {
                     MacFormatBar(control: control)
                         .padding(5)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 8))
+                        .background(Color.primary.opacity(0.05), in: .rect)
                         .padding(.horizontal, -11)
                 }
             }
@@ -194,7 +194,6 @@ struct MacDraftForm: View {
         HStack(spacing: 22) {
             Button { send() } label: {
                 BusyLabel(title: "Send", busy: writer.sending)
-                    .fontWeight(.semibold)
                     .foregroundStyle(writer.canSend ? .primary : .tertiary)
                     .frame(maxHeight: .infinity)
                     .contentShape(.rect)
@@ -222,7 +221,7 @@ struct MacDraftForm: View {
             Button { formatting.toggle() } label: {
                 Text("Aa")
                     .font(.system(size: 16))
-                    .foregroundStyle(formatting ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(formatting ? Color.ink : Color.secondary)
             }
             .help(formatting ? "Hide the format controls" : "Font, size, color and more")
             .accessibilityLabel("Format controls")
@@ -231,7 +230,7 @@ struct MacDraftForm: View {
             Button {
                 // Throwing it away can't be undone, and this is a small target beside others.
                 if writer.worthKeeping { discarding = true } else { discard() }
-            } label: { Image(systemName: "trash") }
+            } label: { LineIcon("trash") }
                 .help("Discard")
                 .accessibilityLabel("Discard")
                 .confirmationDialog("Discard this draft?", isPresented: $discarding) {
@@ -297,7 +296,7 @@ struct MacAttachButton: View {
     @State private var picking = false
 
     var body: some View {
-        Button { picking = true } label: { Image(systemName: "paperclip") }
+        Button { picking = true } label: { LineIcon("paperclip") }
             .buttonStyle(.borderless)
             .keyboardShortcut(keys ? KeyboardShortcut("a", modifiers: [.command, .shift]) : nil)
             .help("Attach files (⇧⌘A), or drop them here")
@@ -373,10 +372,10 @@ private struct MacDockButtons: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Button("Move back", systemImage: "arrow.up.left.and.arrow.down.right") { ui.resumeWriting() }
+            Button("Move back", icon: "arrow.up.left.and.arrow.down.right") { ui.resumeWriting() }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .help("Move back to the right pane (⇧⌘P)")
-            Button("Close", systemImage: "xmark", action: close)
+            Button("Close", icon: "xmark", action: close)
                 .help("Close and keep the draft (Esc)")
         }
         .labelStyle(.iconOnly)

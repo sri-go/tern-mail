@@ -196,15 +196,15 @@ struct MacToast: View {
                         Task { await model.undoToast() }
                     }
                     .buttonStyle(PressStyle())
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.callout)
+                    .foregroundStyle(Color.ink)
                     .help("Undo (Z)")
                 }
                 Button {
                     withAnimation(Motion.bar) { model.toast = nil }
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
+                    LineIcon("xmark")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(width: 24, height: 24)
                         .contentShape(.rect)
@@ -217,13 +217,13 @@ struct MacToast: View {
             .padding(.trailing, 8)
             .padding(.vertical, 8)
             // On the card alone: a shadow around everything is redrawn from the text and buttons too.
-            .background(Color(nsColor: .controlBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 3)), in: .rect(cornerRadius: 6))
+            .background(Color(nsColor: .controlBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 3)), in: .rect)
             .overlay(alignment: .leading) {
                 UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6)
-                    .fill(Color.accentColor)
+                    .fill(Color.ink)
                     .frame(width: 3)
             }
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
+            .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
             .onHover { model.holdingToast = $0 }
             .onDisappear { model.holdingToast = false }
             .padding(20)

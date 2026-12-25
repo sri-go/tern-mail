@@ -54,11 +54,6 @@ struct TodayView: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         }
-        .background(alignment: .top) {
-            LinearGradient(colors: [.accentColor.opacity(0.13), .accentColor.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 340)
-                .ignoresSafeArea()
-        }
         .onAppear { model.showsToday = true }
         .onDisappear {
             model.showsToday = false
@@ -131,7 +126,7 @@ struct TodayView: View {
     private func stop(_ stop: DayRoute.Stop, before after: DayRoute.Stop?, page: TodayPage, now: Date, last: Bool, first: Bool, scroller: ScrollViewProxy) -> some View {
         switch stop {
         case .free(let from, let until):
-            RouteStop(mark: first ? .now : .none, last: last, top: 14, bottom: 8) {
+            RouteStop(mark: first ? .now : .none, needsYou: !page.mail.isEmpty, last: last, top: 14, bottom: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     FreeTimeLabel(from: from, until: until, now: now, knowsDay: page.knowsDay)
                     if first { TodayAside(page: page) }
@@ -139,7 +134,7 @@ struct TodayView: View {
             }
         case .event(let id, let isNow):
             if let found = page.events[id] {
-                RouteStop(mark: first ? .now : .stop, last: last, top: 14, bottom: 14) {
+                RouteStop(mark: first ? .now : .stop, needsYou: !page.mail.isEmpty, last: last, top: 14, bottom: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         TodayEventRow(event: found, isNow: isNow, joinable: page.joinable == id) { event = found }
                         if first { TodayAside(page: page) }
@@ -157,10 +152,10 @@ struct TodayView: View {
             }
         case .more(let count):
             RouteStop(last: last, top: 8, bottom: 10) {
-                Button("\(count.formatted()) more need a reply") { openPlace(needsReplyPlace) }
+                Button("\(count.formatted()) more need a reply") { openPlace(model.needsReplyPlace ?? "inbox") }
                     .font(.callout)
                     .buttonStyle(PressStyle())
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.ink)
             }
         case .package(let id):
             if let package = page.packages[id] {
@@ -207,7 +202,7 @@ struct TodayView: View {
             .buttonStyle(PressStyle(shrinks: false))
             .accessibilityHint("Opens it here to answer")
             .contextMenu {
-                Button("Open Email", systemImage: "envelope.open") { openEmail(thread) }
+                Button("Open Email", icon: "envelope.open") { openEmail(thread) }
                 Divider()
                 menu(thread)
             }
@@ -217,19 +212,12 @@ struct TodayView: View {
 
     @ViewBuilder
     private func menu(_ thread: ThreadSummary) -> some View {
-        Button("Done", systemImage: "checkmark") { act(.archive, on: thread) }
-        Button("Snooze", systemImage: "clock") { snoozing = thread }
-        Button(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star") { act(thread.starred ? .unstar : .star, on: thread) }
-        Menu("Category", systemImage: "tag") {
+        Button("Done", icon: "checkmark") { act(.archive, on: thread) }
+        Button("Snooze", icon: "clock") { snoozing = thread }
+        Button(thread.starred ? "Unstar" : "Star", icon: thread.starred ? "star.slash" : "star") { act(thread.starred ? .unstar : .star, on: thread) }
+        Menu("Category", icon: "tag") {
             CategoryChoices(current: model.category(of: thread)) { act($0, on: thread) }
         }
-    }
-
-    /// The list with all of them: the split or the label, whichever this inbox has.
-    private var needsReplyPlace: String {
-        guard let label = model.categories.first(where: { $0.value == .needsReply })?.key else { return "inbox" }
-        if let split = model.splits.first(where: { $0.labels.contains(label) }) { return "split:\(split.id)" }
-        return model.splits.isEmpty ? "label:\(label)" : "inbox"
     }
 
     // ---------- answering ----------
@@ -318,10 +306,9 @@ private struct TodayAnswer<Actions: View>: View {
                 Button(action: fold) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(thread.correspondent)
-                            .fontWeight(.semibold)
                             .lineLimit(1)
                         Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                            .font(.callout.weight(.semibold))
+                            .font(.callout)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
@@ -333,11 +320,11 @@ private struct TodayAnswer<Actions: View>: View {
                     .foregroundStyle(.secondary)
                     .fixedSize()
                 Menu {
-                    Button("Open Email", systemImage: "envelope.open", action: openEmail)
+                    Button("Open Email", icon: "envelope.open", action: openEmail)
                     Divider()
                     actions
                 } label: {
-                    Image(systemName: "ellipsis")
+                    LineIcon("ellipsis")
                         .frame(width: 32, height: 32)
                         .contentShape(.rect)
                 }
@@ -352,9 +339,9 @@ private struct TodayAnswer<Actions: View>: View {
                 if message.hasInvitation { InvitationCard(message: message) }
                 if hasMore(message, text) {
                     Button(more(message), action: openEmail)
-                        .font(.callout.weight(.medium))
+                        .font(.callout)
                         .buttonStyle(PressStyle())
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.ink)
                 }
             } else {
                 Text(problem ?? thread.snippet)
@@ -436,11 +423,10 @@ private struct TodayReplyBox: View {
                     SendLaterChoices(picking: $pickTime) { send($0) }
                 } label: {
                     BusyLabel(title: "Send", busy: writer.sending)
-                        .fontWeight(.semibold)
                         .foregroundStyle(writer.canSend ? Color(.systemBackground) : Color(.tertiaryLabel))
                         .padding(.horizontal, 20)
                         .frame(height: 40)
-                        .background(writer.canSend ? Color.accentColor : Color(.tertiarySystemFill), in: .capsule)
+                        .background(writer.canSend ? Color.ink : Color(.tertiarySystemFill), in: .capsule)
                 } primaryAction: {
                     send(nil)
                 }
@@ -450,8 +436,8 @@ private struct TodayReplyBox: View {
         }
         .padding(.leading, 14)
         .padding([.vertical, .trailing], 12)
-        .background(Color(.systemBackground), in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(control.focused ? Color.accentColor.opacity(0.6) : Color(.separator)))
+        .background(Color(.systemBackground), in: .rect)
+        .overlay(Rectangle().strokeBorder(control.focused ? Color.ink.opacity(0.6) : Color(.separator)))
         .contentShape(.rect)
         .onTapGesture { control.focus() }
         .disabled(writer.sending)
@@ -474,14 +460,14 @@ private struct TodayReplyBox: View {
     private func icon(_ name: String, _ label: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
-                if busy { ProgressView() } else { Image(systemName: name) }
+                if busy { ProgressView() } else { LineIcon(name) }
             }
-            .font(.system(size: 16, weight: .medium))
+            .font(.system(size: 16))
             .frame(width: 40, height: 40)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
+        .foregroundStyle(Color.ink)
         .accessibilityLabel(label)
     }
 }

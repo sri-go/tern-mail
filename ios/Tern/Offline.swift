@@ -411,7 +411,7 @@ struct OfflineNote: View {
     var body: some View {
         if Connection.shared.showsOffline {
             let count = model.waitingCount
-            Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", systemImage: "wifi.slash")
+            Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", icon: "wifi.slash")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -446,22 +446,21 @@ struct WaitingEmailRow: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(email.subject.isEmpty ? "(no subject)" : email.subject)
-                    .fontWeight(.medium)
                     .lineLimit(1)
                 Text(email.recipients)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Label(status, systemImage: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
+                Label(status, icon: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(email.problem == nil ? Color.accentColor : .red)
+                    .foregroundStyle(email.problem == nil ? Color.ink : .red)
             }
             Spacer()
             Menu {
                 Button("Edit") { model.takeBack(waiting: email.id) }
                 Button("Discard", role: .destructive) { Task { await model.discard(email) } }
             } label: {
-                Label("Waiting message options", systemImage: "ellipsis.circle")
+                Label("Waiting message options", icon: "ellipsis.circle")
                     .labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
@@ -485,7 +484,7 @@ struct KeptHereNote: View {
 
     var body: some View {
         if writer.keptHere {
-            Label("Offline. Saved on this device.", systemImage: "wifi.slash")
+            Label("Offline. Saved on this device.", icon: "wifi.slash")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

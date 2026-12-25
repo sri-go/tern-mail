@@ -22,31 +22,19 @@ struct CalendarSetup: View {
     var body: some View {
         switch model.calendar.status {
         case .notConnected:
-            ContentUnavailableView {
-                Label("Connect your calendar", systemImage: "calendar")
-            } description: {
-                Text("See your events beside your mail. With Google Calendar you can add events and answer invitations too.")
-            } actions: {
+            EmptyNote("Connect your calendar", "See your events beside your mail. With Google Calendar you can add events and answer invitations too.") {
                 ConnectCalendarButton()
                 ShowAppleCalendarButton()
             }
         case .apiOff(let url):
-            ContentUnavailableView {
-                Label("One switch left in Google Cloud", systemImage: "switch.2")
-            } description: {
-                Text("The Google Calendar API is off in your Google Cloud project. Turn it on, wait a minute, then try again.")
-            } actions: {
+            EmptyNote("One switch left in Google Cloud", "The Google Calendar API is off in your Google Cloud project. Turn it on, wait a minute, then try again.") {
                 if let url { Link("Open Google Cloud", destination: url) }
                 tryAgain
                 ShowAppleCalendarButton()
             }
         case .connected, nil:
             if let problem = model.calendar.problem {
-                ContentUnavailableView {
-                    Label("Couldn't load your calendar", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(problem)
-                } actions: {
+                EmptyNote("Couldn't load your calendar", problem) {
                     tryAgain
                 }
             } else {
@@ -79,7 +67,7 @@ struct ConnectCalendarButton: View {
             } label: {
                 BusyLabel(title: allowing ?? "Connect Google Calendar", busy: busy)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.filled)
             .disabled(busy)
             if let error {
                 Text(error)
@@ -215,7 +203,7 @@ struct CalendarNotice: View {
 
     var body: some View {
         if let text {
-            Label(text, systemImage: "exclamationmark.triangle")
+            Label(text, icon: "exclamationmark.triangle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -240,7 +228,6 @@ struct DayTitle: View {
         let date = Date.FormatStyle.dateTime.month(.abbreviated).day()
         HStack(spacing: 6) {
             Text(near ?? day.formatted(.dateTime.weekday(.wide)))
-                .fontWeight(.semibold)
                 // Colors by name: a list's section header fades the plain styles.
                 .foregroundStyle(Color.primary)
             Text(day.formatted(near == nil ? date : date.weekday(.abbreviated)))
@@ -306,13 +293,13 @@ private struct AnswerButtons: View {
                     ForEach(InviteAnswer.allCases, id: \.self) { choice in
                         if event.myResponse == choice.rawValue, !wholeSeries {
                             // The check still shows once the window is in the background and the tint is gone.
-                            Button { answer(choice) } label: { Label(choice.label, systemImage: "checkmark") }
+                            Button { answer(choice) } label: { Label(choice.label, icon: "checkmark") }
                                 .labelStyle(.titleAndIcon)
-                                .buttonStyle(.borderedProminent)
+                                .buttonStyle(.filled)
                                 .accessibilityAddTraits(.isSelected)
                         } else {
                             Button(choice.label) { answer(choice) }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.square(small: true))
                         }
                     }
                 }
@@ -366,7 +353,7 @@ struct InvitationCard: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(14)
-                .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: 12))
+                .background(Color.secondary.opacity(0.1), in: .rect)
             }
         }
         .task(id: Reading(message: message.id, round: model.calendar.invitationRound)) { await load() }
@@ -377,7 +364,7 @@ struct InvitationCard: View {
         if let event = reply?.event {
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.title)
-                    .font(.headline)
+                    .font(.body)
                 Text(event.when)
                 if !event.location.isEmpty {
                     Text(event.location)
@@ -438,7 +425,7 @@ struct EventDetail: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(event.title)
-                    .font(.title2.weight(.semibold))
+                    .font(.title2)
                     .textSelection(.enabled)
                 Text(event.when)
                 HStack(spacing: 6) {
@@ -457,25 +444,25 @@ struct EventDetail: View {
                     .foregroundStyle(.secondary)
             }
             if let meet = event.meetUrl.flatMap({ URL(string: $0) }) {
-                Link(destination: meet) { Label("Join call", systemImage: "video") }
-                    .buttonStyle(.borderedProminent)
+                Link(destination: meet) { Label("Join call", icon: "video") }
+                    .buttonStyle(.filled)
                     .help(meet.absoluteString)
             }
             if !event.location.isEmpty {
-                Label(event.location, systemImage: "mappin.and.ellipse")
+                Label(event.location, icon: "mappin.and.ellipse")
                     .textSelection(.enabled)
             }
             if !event.guests.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(event.guests.count == 1 ? "1 guest" : "\(event.guests.count) guests")
-                        .font(.callout.weight(.medium))
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                     ForEach(event.guests, id: \.self) { guest in
                         Label {
                             Text(guest.isYou ? "\(guest.label) (you)" : guest.label)
                                 .lineLimit(1)
                         } icon: {
-                            Image(systemName: icon(guest.response))
+                            LineIcon(icon(guest.response))
                                 .foregroundStyle(guest.response == "accepted" ? Color.green : .secondary)
                                 .accessibilityLabel(answer(guest.response))
                         }

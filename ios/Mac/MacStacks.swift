@@ -131,8 +131,8 @@ struct PaperStack: ViewModifier {
                 .environment(\.backgroundProminence, .standard)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
-                .background(.background, in: .rect(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+                .background(.background, in: .rect)
+                .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
                 .background(alignment: .bottom) {
                     ZStack(alignment: .bottom) {
                         edge.padding(.horizontal, 12).offset(y: 8)
@@ -146,9 +146,9 @@ struct PaperStack: ViewModifier {
     }
 
     private var edge: some View {
-        RoundedRectangle(cornerRadius: 8)
+        Rectangle()
             .fill(.background)
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+            .overlay(Rectangle().strokeBorder(Color(nsColor: .separatorColor)))
             .frame(height: 20)
     }
 }
@@ -168,11 +168,10 @@ struct MacStackHeader: View {
             ui.focusedMessage = nil
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
+                LineIcon("chevron.up")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(threads[0].sender)
-                    .fontWeight(.semibold)
                     .lineLimit(1)
                 Text("\(count ?? threads.count) emails")
                     .font(.caption)
@@ -264,7 +263,7 @@ struct MacConversationMessageRow: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
-        .background(picked ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 6))
+        .background(picked ? Color.ink.opacity(0.22) : .clear, in: .rect)
         .contentShape(.rect)
         .padding(.leading, 10)
         .overlay(alignment: .leading) {

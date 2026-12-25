@@ -57,10 +57,10 @@ struct SectionBar: View {
         var items = model.barPlaces.map { place -> Item in
             // Starred, Snoozed and Sent hold mail you've dealt with, so they stay plain.
             guard place.inInbox else { return Item(id: place.id, name: place.name, icon: place.icon) }
-            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread > 0 ? .accentColor : nil)
+            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .accentColor)
         }
         if showsReview {
-            items.append(Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting, light: waiting > 0 ? .orange : nil))
+            items.append(Item(id: Self.review, name: "Review", icon: waiting > 0 ? "text.bubble.fill" : "text.bubble", count: waiting, light: waiting > 0 ? .needsYou : nil))
         }
         return items
     }
@@ -156,12 +156,12 @@ struct SectionBar: View {
                 .fill(item.light ?? .secondary)
                 .frame(width: on ? 60 : lit ? 30 : 24, height: on || lit ? 30 : 24)
                 .opacity(out ? 0 : lit ? 1 : on ? 0.8 : 0.45)
-            RoundedRectangle(cornerRadius: 13)
+            Rectangle()
                 .fill((item.light ?? .primary).opacity(0.14))
                 .frame(width: 48, height: 48)
                 .opacity(out && on && !sliding ? 1 : 0)
-            Image(systemName: item.icon)
-                .font(.system(size: Row.largest, weight: .medium))
+            LineIcon(item.icon)
+                .font(.system(size: Row.largest))
                 .foregroundStyle(item.light.map { AnyShapeStyle($0) } ?? (on || under ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
                 .opacity(out ? 1 : 0)
         }
@@ -171,14 +171,14 @@ struct SectionBar: View {
 
     private func name(_ item: Item) -> some View {
         Text(Self.title(item))
-            .font(.headline)
+            .font(.body)
             .monospacedDigit()
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onAccent)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 18)
             .frame(height: 42)
-            .background(Color.accentColor, in: .capsule)
+            .background(Color.ink, in: .capsule)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { nameWidth = $0 }
     }
 

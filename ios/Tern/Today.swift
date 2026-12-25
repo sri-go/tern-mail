@@ -142,31 +142,13 @@ struct TodayPage {
 
 // ---------- the line down the day ----------
 
-/// The app's bird, which marks now.
-nonisolated struct TernShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var bird = Path()
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-        bird.move(to: at(210, 429))
-        bird.addCurve(to: at(512, 552), control1: at(330, 418), control2: at(430, 450))
-        bird.addCurve(to: at(814, 402), control1: at(590, 440), control2: at(690, 402))
-        bird.addCurve(to: at(622, 622), control1: at(720, 452), control2: at(660, 520))
-        bird.addLine(to: at(512, 581))
-        bird.addLine(to: at(402, 690))
-        bird.addLine(to: at(429, 540))
-        bird.addCurve(to: at(210, 429), control1: at(350, 492), control2: at(290, 455))
-        bird.closeSubpath()
-        let box = CGRect(x: 210, y: 402, width: 604, height: 288)
-        let scale = min(rect.width / box.width, rect.height / box.height)
-        return bird.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY).scaledBy(x: scale, y: scale).translatedBy(x: -box.midX, y: -box.midY))
-    }
-}
-
 enum RouteMark { case none, now, stop }
 
 /// One stop: its mark on the dotted line, and what's there beside it.
 struct RouteStop<Content: View>: View {
     var mark = RouteMark.none
+    /// Mail waits for a reply, which turns the bird's bill red.
+    var needsYou = false
     /// The line ends here.
     var last = false
     var top: CGFloat = 10
@@ -182,7 +164,7 @@ struct RouteStop<Content: View>: View {
             .padding(.bottom, bottom)
             .padding(.leading, RouteRail.width + RouteRail.gap)
             .background(alignment: .topLeading) {
-                RouteRail(mark: mark, center: top + half, last: last)
+                RouteRail(mark: mark, needsYou: needsYou, center: top + half, last: last)
                     .frame(width: RouteRail.width)
                     .accessibilityHidden(true)
             }
@@ -200,6 +182,7 @@ struct RouteRail: View {
     static let gap: CGFloat = 10
 
     let mark: RouteMark
+    let needsYou: Bool
     /// How far down the mark is.
     let center: CGFloat
     let last: Bool
@@ -220,10 +203,11 @@ struct RouteRail: View {
             case .none:
                 dots(from: 2, to: end)
             case .now:
-                // It starts here.
-                dots(from: center + 16, to: size.height)
-                let wing = size.width * 0.95
-                context.fill(TernShape().path(in: CGRect(x: x - wing / 2, y: center - wing / 4, width: wing, height: wing / 2)), with: .color(.accentColor))
+                // It starts here, under the bird's stem.
+                let tall = size.width * 0.6, scale = tall / TernLetters.birdSize.height
+                TernLetters.drawBird(in: context, foot: CGPoint(x: x - TernLetters.stem * scale / 2, y: center + tall / 2), scale: scale,
+                                     ink: .accentColor, bill: needsYou ? .needsYou : .accentColor)
+                dots(from: center + tall / 2 + 5, to: size.height)
             case .stop:
                 dots(from: 2, to: center - 8)
                 if !last { dots(from: center + 10, to: size.height) }
@@ -246,15 +230,15 @@ struct FreeTimeLabel: View {
         let isNow = from == now
         Group {
             if let until {
-                Text("\(DayRoute.length(from: from, to: until)) free").fontWeight(.semibold)
+                Text("\(DayRoute.length(from: from, to: until)) free")
                     + Text(" until \(until.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
             } else if !knowsDay {
                 // Without a calendar there's no telling whether it's free.
-                Text("Now").fontWeight(.semibold)
+                Text("Now")
             } else if isNow {
-                Text("Free").fontWeight(.semibold) + Text(" for the rest of the day").foregroundStyle(.secondary)
+                Text("Free") + Text(" for the rest of the day").foregroundStyle(.secondary)
             } else {
-                Text("Free").fontWeight(.semibold) + Text(" after \(from.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
+                Text("Free") + Text(" after \(from.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
             }
         }
         .accessibilityAddTraits(.isHeader)
@@ -297,7 +281,6 @@ struct TodayEventRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(event.title.isEmpty ? "(no title)" : event.title)
-                            .fontWeight(.semibold)
                             .lineLimit(2)
                         if !detail.isEmpty {
                             Text(detail)
@@ -320,8 +303,7 @@ struct TodayEventRow: View {
             .accessibilityHint("Shows the event")
             if let call {
                 Button("Join") { openURL(call) }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.filled)
                     .fixedSize()
                     .help(call.absoluteString)
             }
@@ -359,9 +341,9 @@ struct TodayMailRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if reply.yours || reply.ready {
-                    Label(reply.yours ? "Your draft" : "Draft ready", systemImage: "pencil")
+                    Label(reply.yours ? "Your draft" : "Draft ready", icon: "pencil")
                         .labelStyle(DraftTag())
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.ink)
                         .fixedSize()
                 }
             }
@@ -382,7 +364,7 @@ private struct DraftTag: LabelStyle {
             configuration.icon
             configuration.title
         }
-        .font(.footnote.weight(.semibold))
+        .font(.footnote)
     }
 }
 
@@ -394,9 +376,9 @@ struct TodaySentRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
+            LineIcon("checkmark")
+                .font(.callout)
+                .foregroundStyle(Color.ink)
             Text("Replied to \(thread.sender)")
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -408,8 +390,7 @@ struct TodaySentRow: View {
                     undoing = false
                 }
             }
-            .fontWeight(.semibold)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Color.ink)
             .buttonStyle(PressStyle())
             .disabled(undoing)
         }
@@ -432,7 +413,6 @@ struct TodayPackageRow: View {
         Button(action: open) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("\(package.store) package")
-                    .fontWeight(.medium)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Text(when)
@@ -497,8 +477,8 @@ struct TodayFoot: View {
     private func row(_ title: String, icon: String, detail: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .foregroundStyle(Color.accentColor)
+                LineIcon(icon)
+                    .foregroundStyle(Color.ink)
                     .frame(width: 24)
                 Text(title)
                     .lineLimit(1)
@@ -508,8 +488,8 @@ struct TodayFoot: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .layoutPriority(1)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                LineIcon("chevron.right")
+                    .font(.footnote)
                     .foregroundStyle(.tertiary)
             }
             .padding(.vertical, 12)
@@ -522,6 +502,13 @@ struct TodayFoot: View {
 extension AppModel {
     /// Whether the sorter has made its label for mail that needs a reply.
     var needsReplyLabel: Bool { categories.values.contains(.needsReply) }
+
+    /// The list with all the mail that needs a reply: the split or the label, whichever this inbox has.
+    var needsReplyPlace: String? {
+        guard let label = categories.first(where: { $0.value == .needsReply })?.key else { return nil }
+        if let split = splits.first(where: { $0.labels.contains(label) }) { return "split:\(split.id)" }
+        return splits.isEmpty ? "label:\(label)" : nil
+    }
 
     /// Whether to say that nobody waits: the mail is here, and it's sorted.
     var nobodyWaits: Bool { needsReplyLabel && !sections.isEmpty && todayMail.isEmpty }

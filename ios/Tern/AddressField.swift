@@ -218,7 +218,7 @@ struct AddressField<Trailing: View>: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(i == choice ? Color.accentColor.opacity(0.18) : Color.clear, in: .rect(cornerRadius: 5))
+                        .background(i == choice ? Color.ink.opacity(0.18) : Color.clear, in: .rect)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -226,8 +226,8 @@ struct AddressField<Trailing: View>: View {
         }
         .padding(5)
         .frame(width: 400)
-        .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 4)), in: .rect(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.separator))
+        .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 4)), in: .rect)
+        .overlay(Rectangle().strokeBorder(.separator))
     }
     #endif
 }
@@ -280,7 +280,7 @@ struct RecipientFields<Buttons: View>: View {
             // Each line's choices drop down over the lines after it.
             AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo) {
                 if !cc {
-                    Button("Add Cc and Bcc", systemImage: "chevron.down") { (addingCc, addingBcc) = (true, true) }
+                    Button("Add Cc and Bcc", icon: "chevron.down") { (addingCc, addingBcc) = (true, true) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
                         .help("Add Cc and Bcc")
@@ -315,7 +315,7 @@ struct RecipientFields<Buttons: View>: View {
                         let show = !(cc && bcc)
                         withAnimation(Motion.quick) { (addingCc, addingBcc) = (show, show) }
                     } label: {
-                        Image(systemName: "chevron.down")
+                        LineIcon("chevron.down")
                             .foregroundStyle(.secondary)
                             .rotationEffect(.degrees(cc && bcc ? 180 : 0))
                             .frame(width: 44, height: 44)

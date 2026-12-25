@@ -146,8 +146,7 @@ struct MacSettingsView: View {
                             .task(id: jump?.count) { await point(scroller) }
                     }
                 } else {
-                    ContentUnavailableView("You're signed out", systemImage: "person.crop.circle",
-                                           description: Text("Sign in from Tern's main window to change your settings."))
+                    EmptyNote("You\'re signed out", "Sign in from Tern's main window to change your settings.")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -181,7 +180,7 @@ struct MacSettingsView: View {
         let found = Setting.matching(text, in: accounts)
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
+                LineIcon("magnifyingglass")
                     .foregroundStyle(.secondary)
                 TextField("Search settings", text: $text)
                     .textFieldStyle(.plain)
@@ -195,7 +194,7 @@ struct MacSettingsView: View {
                         return .handled
                     }
                 if !text.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                    Button("Clear", icon: "xmark.circle.fill") { text = "" }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
@@ -204,11 +203,11 @@ struct MacSettingsView: View {
             .font(.system(size: 13))
             .padding(.horizontal, 9)
             .frame(height: 30)
-            .background(Color.primary.opacity(0.07), in: .rect(cornerRadius: 8))
+            .background(Color.primary.opacity(0.07), in: .rect)
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 8, trailing: 12))
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 List(selection: Binding<Page?>(get: { page }, set: { if let new = $0 { page = new } })) {
-                    ForEach(Page.allCases) { Label($0.title, systemImage: $0.icon) }
+                    ForEach(Page.allCases) { Label($0.title, icon: $0.icon) }
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
@@ -234,7 +233,7 @@ struct MacSettingsView: View {
                         ForEach(Array(found.enumerated()), id: \.element) { i, setting in
                             Button { open(found, at: i) } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: setting.page.icon)
+                                    LineIcon(setting.page.icon)
                                         .foregroundStyle(.secondary)
                                         .frame(width: 18)
                                     VStack(alignment: .leading, spacing: 1) {
@@ -248,7 +247,7 @@ struct MacSettingsView: View {
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(Color.primary.opacity(i == selection ? 0.09 : 0), in: .rect(cornerRadius: 8))
+                                .background(Color.primary.opacity(i == selection ? 0.09 : 0), in: .rect)
                                 .contentShape(.rect)
                             }
                             .buttonStyle(PressStyle(shrinks: false))
@@ -606,10 +605,10 @@ private struct SettingsCard<Rows: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             MacComposeColors.card(scheme)
-                .clipShape(.rect(cornerRadius: 10))
+                .clipShape(.rect)
                 .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.08), radius: 8, y: 3)
         }
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
+        .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
     }
 }
 
@@ -630,7 +629,7 @@ private struct SettingsRow<Control: View>: View {
             // Room for the found setting's line between the two.
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14))
                     .overlay(alignment: .bottom) { FoundLine(setting: setting) }
                 Text(detail)
                     .font(.system(size: 12.5))
@@ -648,6 +647,7 @@ private struct SettingsRow<Control: View>: View {
             control
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .tint(.control)
         }
         .padding(.vertical, 15)
         .found(setting, partOfMore: [.account, .splits, .signature].contains(setting))
@@ -661,8 +661,8 @@ private struct FoundMark: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.accentColor.opacity(found == setting ? 0.16 : 0))
+            Rectangle()
+                .fill(Color.ink.opacity(found == setting ? 0.16 : 0))
                 .padding(.horizontal, -14)
                 .padding(.vertical, 5)
                 .id(setting)
@@ -681,7 +681,7 @@ private struct FoundLine: View {
     var body: some View {
         Squiggle()
             .trim(from: 0, to: drawn)
-            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            .stroke(Color.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             .frame(height: 2.5)
             // Just under the letters, in the gap above the text that explains the setting.
             .offset(y: 3)
@@ -750,14 +750,8 @@ struct MacSignInView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 22) {
-            Image(systemName: "bird.fill")
-                .font(.system(size: 40, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 84, height: 84)
-                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 20))
-            VStack(spacing: 6) {
-                Text("Tern")
-                    .font(.largeTitle.bold())
+            VStack(spacing: 18) {
+                TernName()
                 Text("Your agents sort and draft. Only you send.")
                     .foregroundStyle(.secondary)
             }
@@ -776,7 +770,7 @@ struct MacSignInView: View {
             } label: {
                 BusyLabel(title: "Sign In", busy: busy).frame(width: 120)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.filled)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .disabled(busy)

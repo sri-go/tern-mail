@@ -102,7 +102,7 @@ struct MacMailWindow: View {
                 Button {
                     ui.write(model: model)
                 } label: {
-                    Label("New Message", systemImage: "square.and.pencil")
+                    Label("New Message", icon: "square.and.pencil")
                 }
                 .help("New message (C)")
             }
@@ -158,7 +158,7 @@ private struct MacAccountsMenu: ToolbarContent {
             Menu {
                 AccountChoices()
             } label: {
-                Label("Accounts", systemImage: "person.crop.circle")
+                Label("Accounts", icon: "person.crop.circle")
             }
             .help(unread > 0 ? "Switch account. \(unread.formatted()) unread in the others." : "Switch account")
             .badge(unread)
@@ -195,7 +195,7 @@ private struct MacSearchSuggestions: View {
             Label {
                 Text(suggestion.title) + Text(suggestion.detail.isEmpty ? "" : "  \(suggestion.detail)").foregroundStyle(.secondary)
             } icon: {
-                Image(systemName: suggestion.icon)
+                LineIcon(suggestion.icon)
             }
             .searchCompletion(suggestion.text)
         }
@@ -229,13 +229,13 @@ private struct MacSnoozeSheet: View {
         let options = Snooze.options()
         VStack(spacing: 8) {
             Text("Snooze until")
-                .font(.headline)
+                .font(.body)
                 .padding(.bottom, 6)
             ForEach(options) { option in
                 // Return takes the first.
                 if option.id == options.first?.id {
                     button(option)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.filled)
                         .keyboardShortcut(.defaultAction)
                 } else {
                     button(option)
@@ -271,7 +271,7 @@ private struct MacCategorySheet: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("Sort mail like this as")
-                .font(.headline)
+                .font(.body)
                 .padding(.bottom, 6)
             ForEach(Array(SortCategory.allCases.enumerated()), id: \.element) { i, category in
                 Button {
@@ -279,7 +279,7 @@ private struct MacCategorySheet: View {
                     if category != current { choose(category) }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: category == current ? "checkmark" : category.icon)
+                        LineIcon(category == current ? "checkmark" : category.icon)
                             .frame(width: 20)
                         Text(category.name)
                         Spacer(minLength: 8)
@@ -325,7 +325,7 @@ private struct MacDetail: View {
         } else if model.loading {
             Color.clear
         } else {
-            ContentUnavailableView("No message selected", systemImage: "envelope")
+            EmptyNote("No email open")
         }
     }
 }
@@ -339,27 +339,27 @@ struct MacSidebar: View {
     var body: some View {
         List(selection: Binding<String?>(get: { ui.sidebar }, set: { if let id = $0 { ui.choose(id, model: model) } })) {
             // Always all six, also when there's nothing in one, so the sidebar is the same in every view.
-            Label("Today", systemImage: "sun.max")
+            Label("Today", icon: "sun.max")
                 .badge(ui.todayStops(model).count)
                 .tag(AppModel.todayPlace)
-            Label("Calendar", systemImage: "calendar")
+            Label("Calendar", icon: "calendar")
                 .tag("calendar")
-            Label("Packages", systemImage: "shippingbox")
+            Label("Packages", icon: "shippingbox")
                 .badge(model.comingPackages.count)
                 .tag(AppModel.packagesPlace)
-            Label("Travel", systemImage: "airplane.departure")
+            Label("Travel", icon: "airplane.departure")
                 .badge(model.comingBookings.count)
                 .tag(AppModel.travelPlace)
-            Label("Clean Up", systemImage: "archivebox")
+            Label("Clean Up", icon: "archivebox")
                 .badge(model.cleanupCount ?? 0)
                 .tag(AppModel.cleanupPlace)
-            Label("Review", systemImage: "text.bubble")
+            Label("Review", icon: "text.bubble")
                 .badge(model.pendingCount)
                 .tag("review")
 
             Section("Mail") {
                 ForEach(MacUI.mailboxes, id: \.id) { box in
-                    Label(box.name, systemImage: box.icon)
+                    Label(box.name, icon: box.icon)
                         .badge(count(box.id))
                         .tag(box.id)
                 }
@@ -369,7 +369,7 @@ struct MacSidebar: View {
             if model.splits.isEmpty, !ui.sortedLabels.isEmpty {
                 Section("Sorted") {
                     ForEach(ui.sortedLabels) { label in
-                        Label(label.name, systemImage: MailLabel.icon(for: label.name))
+                        Label(label.name, icon: MailLabel.icon(for: label.name))
                             .badge(count("label:\(label.id)"))
                             .tag("label:\(label.id)")
                     }
@@ -447,10 +447,7 @@ struct MacThreadList: View {
             if threads.isEmpty, !model.loading, ui.searchResults == nil, let problem = model.loadProblem {
                 LoadProblem(problem: problem) { Task { await model.refreshAll() } }
             } else if threads.isEmpty && !model.loading {
-                ContentUnavailableView(
-                    ui.searchResults == nil ? "Nothing here" : "No matches",
-                    systemImage: ui.searchResults == nil ? "tray" : "magnifyingglass"
-                )
+                EmptyNote(ui.searchResults == nil ? "Nothing here" : "No matches")
             } else if threads.isEmpty {
                 LoadingIndicator()
             }
@@ -564,12 +561,11 @@ struct MacWritingRow: View {
     private func row(_ writer: DraftWriter, lit: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: "square.and.pencil")
-                    .foregroundStyle(Color.accentColor)
+                LineIcon("square.and.pencil")
+                    .foregroundStyle(Color.ink)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(writer.fields.subject.isEmpty ? writer.title : writer.fields.subject)
-                        .fontWeight(.medium)
                     status(writer)
                         .font(.callout)
                 }
@@ -578,7 +574,7 @@ struct MacWritingRow: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(lit ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
+            .background(lit ? Color.primary.opacity(0.09) : .clear, in: .rect)
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle(shrinks: false))
@@ -614,11 +610,11 @@ struct MacThreadRow: View {
         HStack(alignment: .top, spacing: 8) {
             // Selected with others, the row has a check where the unread dot goes.
             Circle()
-                .fill(unread && !picked ? Color.accentColor : Color.clear)
+                .fill(unread && !picked ? Color.ink : Color.clear)
                 .frame(width: 7, height: 7)
                 .overlay {
                     if picked {
-                        Image(systemName: "checkmark.circle.fill")
+                        LineIcon("checkmark.circle.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(.primary)
                             .fixedSize()
@@ -642,7 +638,7 @@ struct MacThreadRow: View {
                     }
                     Spacer(minLength: 4)
                     if thread.starred {
-                        Image(systemName: "star.fill")
+                        LineIcon("star.fill")
                             .font(.caption)
                             .foregroundStyle(.yellow)
                     }
@@ -669,7 +665,7 @@ struct MacThreadRow: View {
         // While several are selected, the highlight shows those, so where J and K are needs its own mark.
         .overlay {
             if ui.picking, ui.selectedThread == thread.id {
-                RoundedRectangle(cornerRadius: 6)
+                Rectangle()
                     .strokeBorder(Color.primary.opacity(0.3))
                     .padding(.horizontal, -5)
             }

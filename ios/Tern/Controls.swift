@@ -2,8 +2,8 @@ import SwiftUI
 
 // Small pieces the Mac and the phone share.
 
-/// The labels on an email, as small capsules on one line. A long name is cut short rather than
-/// wrapping inside its capsule, and past `limit` the rest are a count.
+/// The labels on an email, in small boxes on one line. A long name is cut short rather than
+/// wrapping inside its box, and past `limit` the rest are a count.
 struct LabelChips: View {
     let names: [String]
     var limit = 3
@@ -16,8 +16,8 @@ struct LabelChips: View {
                 Text(name)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .foregroundStyle(Color.accentColor)
-                    .background(Color.accentColor.opacity(0.14), in: .capsule)
+                    .foregroundStyle(Color.soft)
+                    .overlay(Rectangle().strokeBorder(Color.soft.opacity(0.5)))
             }
             if shown.count < names.count {
                 Text("+\(names.count - shown.count)")
@@ -26,7 +26,7 @@ struct LabelChips: View {
                     .accessibilityLabel("and \(names.count - shown.count) more labels")
             }
         }
-        .font(.caption2.weight(.medium))
+        .font(.caption2)
         .lineLimit(1)
     }
 }
@@ -50,11 +50,7 @@ struct LoadProblem: View {
     let retry: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Couldn't load your mail", systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(problem)
-        } actions: {
+        EmptyNote("Couldn't load your mail", problem) {
             Button("Try Again", action: retry)
         }
     }

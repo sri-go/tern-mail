@@ -36,11 +36,6 @@ struct MacTodayList: View {
                 if let id = ui.selectedThread { scroller.scrollTo("mail \(id)") }
             }
         }
-        .background(alignment: .top) {
-            LinearGradient(colors: [.accentColor.opacity(0.13), .accentColor.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 280)
-                .ignoresSafeArea()
-        }
         .background(.background)
         .focusable()
         .focusEffectDisabled()
@@ -133,7 +128,7 @@ struct MacTodayList: View {
     private func stop(_ stop: DayRoute.Stop, page: TodayPage, now: Date, last: Bool, first: Bool) -> some View {
         switch stop {
         case .free(let from, let until):
-            RouteStop(mark: first ? .now : .none, last: last, top: 12, bottom: 8) {
+            RouteStop(mark: first ? .now : .none, needsYou: !page.mail.isEmpty, last: last, top: 12, bottom: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     FreeTimeLabel(from: from, until: until, now: now, knowsDay: page.knowsDay)
                         .font(.title3)
@@ -142,7 +137,7 @@ struct MacTodayList: View {
             }
         case .event(let id, let isNow):
             if let event = page.events[id] {
-                RouteStop(mark: first ? .now : .stop, last: last, top: 12, bottom: 12) {
+                RouteStop(mark: first ? .now : .stop, needsYou: !page.mail.isEmpty, last: last, top: 12, bottom: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         TodayEventRow(event: event, isNow: isNow, joinable: page.joinable == id) { ui.showInCalendar(event, model: model) }
                         if first { TodayAside(page: page) }
@@ -157,7 +152,7 @@ struct MacTodayList: View {
             RouteStop(last: last, top: 8, bottom: 8) {
                 Button("\(count.formatted()) more need a reply") { ui.showNeedsReply(model: model) }
                     .buttonStyle(PressStyle())
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.ink)
             }
         case .package(let id):
             if let package = page.packages[id] {
@@ -179,7 +174,7 @@ struct MacTodayList: View {
             TodayMailRow(thread: thread)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
-                .background(on ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
+                .background(on ? Color.primary.opacity(0.09) : .clear, in: .rect)
                 // The words line up with the rest of the day, and the highlight reaches past them.
                 .padding(.horizontal, -10)
                 .onTapGesture {
@@ -221,7 +216,7 @@ struct MacTodayDone: View {
 
     var body: some View {
         if model.needsReplyLabel, !model.sections.isEmpty, ui.todayStops(model).isEmpty {
-            ContentUnavailableView("Nobody's waiting on you", systemImage: "checkmark.circle", description: Text("Mail that needs a reply shows up on your day, in the time you have free."))
+            EmptyNote("Nobody's waiting on you", "Mail that needs a reply shows up on your day, in the time you have free.")
         } else {
             Color.clear
         }

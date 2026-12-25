@@ -13,14 +13,8 @@ struct SignInView: View {
         @Bindable var model = model
         VStack(spacing: 28) {
             Spacer()
-            Image(systemName: "bird.fill")
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 96, height: 96)
-                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 26))
-            VStack(spacing: 8) {
-                Text("Tern")
-                    .font(.largeTitle.bold())
+            VStack(spacing: 20) {
+                TernName(height: 88)
                 Text("Your agents sort and draft. Only you send.")
                     .font(.body)
                     .foregroundStyle(.secondary)
@@ -39,7 +33,7 @@ struct SignInView: View {
                 BusyLabel(title: "Sign in", busy: busy)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.filled)
             .controlSize(.large)
             .disabled(busy)
 
@@ -50,7 +44,7 @@ struct SignInView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(12)
-                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
+                    .background(Color(.secondarySystemBackground), in: .rect)
                     .padding(.top, 8)
             }
             .font(.footnote)

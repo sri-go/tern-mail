@@ -27,7 +27,7 @@ struct ThreadDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .font(.title2.bold())
+                    .font(.title2)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 4)
                 if let detail {
@@ -41,7 +41,7 @@ struct ThreadDetailView: View {
                         }
                         .padding(.vertical, 10)
                         .padding(.horizontal, 16)
-                        .background(Color.accentColor.opacity(0.09), in: .rect(cornerRadius: 24))
+                        .background(Color.ink.opacity(0.09), in: .rect)
                         .padding(.horizontal, 12)
                     }
                     ForEach(detail.messages) { message in
@@ -52,7 +52,7 @@ struct ThreadDetailView: View {
                         }
                     }
                 } else if let error {
-                    ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
+                    EmptyNote("Couldn't open this thread", error)
                 } else {
                     LoadingIndicator()
                         .frame(maxWidth: .infinity)
@@ -74,14 +74,13 @@ struct ThreadDetailView: View {
                         if let row = model.threads.first(where: { $0.id == thread.id }) { starredNow = row.starred }
                     }
                 } label: {
-                    Image(systemName: starred ? "star.fill" : "star")
-                        .contentTransition(.symbolEffect(.replace))
+                    LineIcon(starred ? "star.fill" : "star")
                 }
                 .accessibilityLabel(starred ? "Unstar" : "Star")
                 Button {
                     showSnooze = true
                 } label: {
-                    Image(systemName: "clock")
+                    LineIcon("clock")
                 }
                 .accessibilityLabel("Snooze")
                 Menu {
@@ -90,14 +89,14 @@ struct ThreadDetailView: View {
                         Task { await model.perform(action, on: thread) }
                     }
                 } label: {
-                    Image(systemName: "tag")
+                    LineIcon("tag")
                 }
                 .accessibilityLabel("Category")
                 Button {
                     dismiss()
                     Task { await model.perform(.archive, on: thread) }
                 } label: {
-                    Image(systemName: "checkmark")
+                    LineIcon("checkmark")
                 }
                 .accessibilityLabel("Done")
             }
@@ -105,25 +104,25 @@ struct ThreadDetailView: View {
                 Button {
                     startReply(all: false)
                 } label: {
-                    Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    Label("Reply", icon: "arrowshape.turn.up.left")
                 }
                 Spacer()
                 Button {
                     startReply(all: true)
                 } label: {
-                    Label("Reply all", systemImage: "arrowshape.turn.up.left.2")
+                    Label("Reply all", icon: "arrowshape.turn.up.left.2")
                 }
                 Spacer()
                 Button {
                     Task { await forward(nil) }
                 } label: {
-                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                    Label("Forward", icon: "arrowshape.turn.up.right")
                 }
                 Spacer()
                 Button {
                     writeReply()
                 } label: {
-                    Label("Write a reply for me", systemImage: "sparkles")
+                    Label("Write a reply for me", icon: "sparkles")
                 }
             }
         }
@@ -215,7 +214,7 @@ struct MessageCard: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(message.sender)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline)
                     Text(message.fromEmail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -230,8 +229,8 @@ struct MessageCard: View {
             }
             .contentShape(.rect)
             .contextMenu {
-                Button("Reply to this email", systemImage: "arrowshape.turn.up.left", action: reply)
-                Button("Forward this email", systemImage: "arrowshape.turn.up.right", action: forward)
+                Button("Reply to this email", icon: "arrowshape.turn.up.left", action: reply)
+                Button("Forward this email", icon: "arrowshape.turn.up.right", action: forward)
             }
             if let recipients = message.recipients {
                 Text(recipients)
@@ -243,13 +242,13 @@ struct MessageCard: View {
             MessageBodyView(message: message)
             AttachmentList(message: message)
             if let status = message.readStatus {
-                Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
+                Label(status.label, icon: status.opens > 0 ? "eye" : "eye.slash")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+        .background(Color(.secondarySystemGroupedBackground), in: .rect)
         .padding(.horizontal, 12)
         .swipeToAnswer(reply: reply, forward: forward)
     }

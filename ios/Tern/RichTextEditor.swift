@@ -811,10 +811,10 @@ struct FormatBar: View {
 
     private func button(_ name: String, _ icon: String, keys: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+            LineIcon(icon)
+                .foregroundStyle(on ? Color.ink : Color.secondary)
                 .frame(width: tight ? 34 : Self.size.width, height: Self.size.height)
-                .background(on ? Color.accentColor.opacity(0.15) : Color.clear, in: .rect(cornerRadius: 6))
+                .background(on ? Color.ink.opacity(0.15) : Color.clear, in: .rect)
                 .contentShape(.rect)
         }
         .help("\(name) (\(keys))")
@@ -842,9 +842,9 @@ struct FormatMenu: View {
             item("Bulleted list", "list.bullet", on: control.list == .bullet) { control.toggle(.bullet) }
             item("Numbered list", "list.number", on: control.list == .number) { control.toggle(.number) }
             Divider()
-            Button("Link…", systemImage: "link") { control.askForLink() }
+            Button("Link…", icon: "link") { control.askForLink() }
         } label: {
-            Label("Format", systemImage: "textformat")
+            Label("Format", icon: "textformat")
                 .labelStyle(.iconOnly)
         }
         .menuIndicator(.hidden)
@@ -862,6 +862,6 @@ struct FormatMenu: View {
     }
 
     private func item(_ name: String, _ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Toggle(isOn: Binding(get: { on }, set: { _ in action() })) { Label(name, systemImage: icon) }
+        Toggle(isOn: Binding(get: { on }, set: { _ in action() })) { Label(name, icon: icon) }
     }
 }

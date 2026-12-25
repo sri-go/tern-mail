@@ -38,7 +38,6 @@ struct MacReviewList: View {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(action.verb)
-                                .fontWeight(.medium)
                             if let subject = action.threadSubject, !subject.isEmpty {
                                 Text(subject)
                                     .lineLimit(1)
@@ -79,7 +78,6 @@ struct MacReviewList: View {
     private func row(_ draft: Draft) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(draft.subject.isEmpty ? "(no subject)" : draft.subject)
-                .fontWeight(.medium)
                 .lineLimit(1)
             Text(draft.recipients)
                 .font(.caption)
@@ -107,9 +105,7 @@ struct MacDraftPane: View {
         if let writer = ui.compose, let id = writer.draftId, id == ui.selectedDraft {
             // Being written already: a second editor would save over it.
             if ui.docked {
-                ContentUnavailableView {
-                    Label("You're writing this one in the corner", systemImage: "rectangle.inset.bottomright.filled")
-                } actions: {
+                EmptyNote("You're writing this one in the corner") {
                     Button("Open It Here") { ui.resumeWriting() }
                 }
                 .padding(.bottom, ui.dockHeight)
@@ -121,11 +117,7 @@ struct MacDraftPane: View {
             MacDraftEditor(draft: draft, model: model)
                 .id(draft.id)
         } else {
-            ContentUnavailableView {
-                Label("Nothing to review", systemImage: "text.bubble")
-            } description: {
-                Text("Drafts from your agents wait here. Nothing goes out until you press Send.")
-            }
+            EmptyNote("Nothing to review", "Drafts from your agents wait here. Nothing goes out until you press Send.")
         }
     }
 }
@@ -145,7 +137,7 @@ struct MacDraftEditor: View {
         MacComposePage(title: writer.title) {
             VStack(alignment: .leading, spacing: 12) {
                 if !draft.reason.isEmpty {
-                    Label(draft.reason, systemImage: "sparkles")
+                    Label(draft.reason, icon: "sparkles")
                         .foregroundStyle(.secondary)
                 }
                 SendProblem(draft: draft)
