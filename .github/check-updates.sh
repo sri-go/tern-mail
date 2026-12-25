@@ -65,6 +65,10 @@ fail() {
   osascript -e 'tell application "System Events" to tell process "Tern" to get name of every menu item of menu 1 of menu bar item 2 of menu bar 1' || true
   tail -20 "$work/server.log"
   log show --last 3m --style compact --predicate 'process == "Tern" OR process == "Autoupdate" OR process == "Updater"' | grep -iE "sparkle|update|error" | grep -v appintents | cut -c1-300 | tail -30
+  echo "--- how Tern ended"
+  log show --last 3m --style compact --predicate 'process IN {"runningboardd","launchd","loginwindow","launchservicesd","ReportCrash","CoreServicesUIAgent"} AND eventMessage CONTAINS "dev.tern.mail.mac"' | grep -iE "exit|terminat|quit|kill|crash|signal" | cut -c1-400 | tail -20
+  local report; report=$(ls -t ~/Library/Logs/DiagnosticReports/Tern*.ips 2>/dev/null | head -1)
+  [ -z "$report" ] || { echo "--- $report"; python3 "$here/.github/crash-summary.py" "$report"; }
   exit 1
 }
 click() { before=$(pid); item click 'Relaunch to Update' >/dev/null; }
@@ -120,6 +124,9 @@ no_connection() { start 3600; kill "$server"; click; lands_on 2; }
 failed=0
 try() { echo "$2"; ("$1") || failed=1; }
 serve
+try download_fails "4a"
+try download_fails "4b"
+try download_fails "4c"
 try nothing_newer "1. Nothing newer is out"
 try just_before_the_click "2. A newer one comes out just before you click"
 try while_one_waits "3. A newer one comes out while one waits, and you quit"
