@@ -1,11 +1,13 @@
 // Used by .github/workflows/worker.yml before it deploys. The Worker's settings (the allowed
 // email, the database id, the Google project) come from a repository secret, but Wrangler prints
 // them when it deploys, and this repository's CI logs are public. This tells GitHub to hide each
-// value in the log. It fails, so nothing deploys, if the settings can't be read.
-import { readFileSync } from "node:fs";
+// value in the log. It also turns off `preview_urls`, whatever the secret says: with it on, every old
+// version of the Worker keeps its own public address, with the live mail and without later security
+// fixes. It fails, so nothing deploys, if the settings can't be read.
+import { readFileSync, writeFileSync } from "node:fs";
 
 const file = process.argv[2];
-if (!file) throw new Error("Usage: node scripts/mask-worker-config.mjs <wrangler config>");
+if (!file) throw new Error("Usage: node scripts/prepare-worker-config.mjs <wrangler config>");
 
 /** Wrangler's config allows comments and trailing commas; JSON.parse doesn't. */
 function parseJsonc(text) {
@@ -29,3 +31,5 @@ const names = whole.flatMap((v) => v.split(/[@/:.]/)).filter((part) => part.leng
 const secret = [...new Set([...whole, ...names])];
 for (const value of secret) console.log(`::add-mask::${value}`);
 console.log(`Hid ${secret.length} settings from this log.`);
+
+writeFileSync(file, JSON.stringify({ ...config, preview_urls: false }, null, 2));
