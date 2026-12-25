@@ -105,7 +105,7 @@ jobs:
           sleep 50
           (while true; do
             for r in /tmp/req/order-*; do [ -e "$r" ] || continue; rm "$r"; order "$(basename $r)"; done
-            for r in /tmp/req/shot-*; do [ -e "$r" ] || continue; rm "$r"; (sleep 5; for i in 1 2 3; do xcrun simctl io "$UDID" screenshot "/tmp/taps/$(basename $r)-$i.png" 2>/dev/null; sleep 1; done) & done
+            for r in /tmp/req/shot-*; do [ -e "$r" ] || continue; rm "$r"; (for i in 1 2 3 4 5 6 7 8; do xcrun simctl io "$UDID" screenshot "/tmp/taps/$(basename $r)-$i.png" 2>/dev/null; sleep 0.6; done) & done
             sleep 0.2; done) &
           LOOP=$!
           xcodebuild $T test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" | tee /tmp/tap.log || true

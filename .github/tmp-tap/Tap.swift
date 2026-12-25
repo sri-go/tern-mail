@@ -16,7 +16,7 @@ final class Tap: XCTestCase {
         app.activate()
         XCTAssert(app.buttons["Menu"].waitForExistence(timeout: 90))
         sleep(3); app.buttons["Menu"].tap(); state("t01-menu")
-        ask("order-0")
+        ask("order-0"); sleep(2)
         ask("shot-t02-lifted")
         row("Promos").press(forDuration: 0.7, thenDragTo: row("Important"), withVelocity: 120, thenHoldForDuration: 4); state("t03-promos-first")
         ask("order-1")

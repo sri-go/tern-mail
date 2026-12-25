@@ -295,13 +295,22 @@ private struct HoldAndDrag: UIGestureRecognizerRepresentable {
     let enabled: Bool
     let act: (Step) -> Void
 
-    final class Coordinator { var start: CGFloat = 0 }
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var start: CGFloat = 0
+
+        /// Together with the button's own, which would keep it from starting; `takesTaps` stops the tap at the end.
+        /// Not with the list's, which mustn't scroll meanwhile.
+        func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            !(other is UIPanGestureRecognizer)
+        }
+    }
 
     func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
-    func makeUIGestureRecognizer(context _: Context) -> UILongPressGestureRecognizer {
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let press = UILongPressGestureRecognizer()
         press.minimumPressDuration = 0.3
+        press.delegate = context.coordinator
         return press
     }
 
