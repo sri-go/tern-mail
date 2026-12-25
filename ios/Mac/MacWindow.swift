@@ -1,89 +1,17 @@
 import SwiftUI
 
-// The Mac window's own frame: the day along the top in place of a title bar, and what's over each column.
+// The Mac window's own frame: what stands in for its title bar, and what's over each column.
 
-/// The line across the top is your day: the bird stands on it at the time it is, and what's planned hangs
-/// under it. It's also what you drag the window by.
-struct MacTopBar: View {
-    @Environment(AppModel.self) private var model
-    @Environment(MacUI.self) private var ui
-    @EnvironmentObject private var updater: MacUpdater
-    @State private var width: CGFloat = 1000
-
-    static let height: CGFloat = 50
-    private static let bird: CGFloat = 25
-    private static let first = 8.0, last = 22.0
+/// The strip along the top that you drag the window by. The columns leave it empty.
+struct MacDragStrip: View {
+    static let height: CGFloat = 22
 
     var body: some View {
-        TimelineView(.everyMinute) { clock in
-            let now = debugClock(clock.date)
-            let status = DayStatus(model, at: now, now: now)
-            ZStack(alignment: .topLeading) {
-                Color.paper
-                    .contentShape(.rect)
-                    .gesture(WindowDragGesture())
-                    .simultaneousGesture(TapGesture(count: 2).onEnded { NSApp.keyWindow?.performZoom(nil) })
-                Rule()
-                    .offset(y: Self.height - Look.line)
-                ForEach(events(now)) { event in
-                    let from = x(event.from, now), to = x(event.to, now)
-                    Rectangle()
-                        .fill(Color.pine)
-                        .frame(width: max(4, to - from), height: 7)
-                        .offset(x: from, y: Self.height)
-                        .help("\(event.title), \(event.time)")
-                }
-                Button { ui.choose(AppModel.todayPlace, model: model) } label: {
-                    BirdMark(height: Self.bird, bill: needsYou ? .needsYou : .ink)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(PressStyle())
-                .help("Today")
-                .accessibilityLabel("Today")
-                .offset(x: x(now, now) - 4, y: Self.height - Look.line - Self.bird)
-                HStack(spacing: 6) {
-                    // The sidebar has this at its foot; it starts hidden, so it's here then.
-                    if ui.columns != .all, updater.ready != nil {
-                        Button(updater.relaunching ? "Updating…" : "Relaunch to update", action: updater.relaunch)
-                            .buttonStyle(.quiet)
-                            .disabled(ui.hasUnsentText)
-                            .help(ui.relaunchHelp)
-                            .padding(.trailing, 16)
-                    }
-                    if model.calendar.knowsToday {
-                        Text(status.title)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: 260, alignment: .trailing)
-                            .fixedSize(horizontal: true, vertical: false)
-                        Text(status.detail)
-                            .foregroundStyle(.softer)
-                            .fixedSize()
-                    }
-                }
-                .font(.tern(size: 13))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .frame(height: 30)
-                .padding(.trailing, Look.margin)
-                .allowsHitTesting(ui.columns != .all && updater.ready != nil)
-            }
-        }
-        .frame(height: Self.height, alignment: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task { await model.followToday() }
-    }
-
-    private var needsYou: Bool { !model.todayMail.isEmpty || model.pendingCount > 0 }
-
-    private func events(_ now: Date) -> [CalendarEvent] {
-        model.calendar.events(on: Calendar.current.startOfDay(for: now)).filter { !$0.declined && !$0.isBanner }
-    }
-
-    /// Clear of the window's own three buttons.
-    private func x(_ date: Date, _ now: Date) -> CGFloat {
-        let hour = date.timeIntervalSince(Calendar.current.startOfDay(for: now)) / 3600
-        let part = (min(max(hour, Self.first), Self.last) - Self.first) / (Self.last - Self.first)
-        return 94 + CGFloat(part) * max(width - 94 - Look.margin, 1)
+        Color.clear
+            .frame(height: Self.height)
+            .contentShape(.rect)
+            .gesture(WindowDragGesture())
+            .simultaneousGesture(TapGesture(count: 2).onEnded { NSApp.keyWindow?.performZoom(nil) })
     }
 }
 
@@ -124,6 +52,13 @@ struct MacColumnHeader: View {
     }
 
     var body: some View {
+        content
+            // Without the sidebar, the window's own three buttons are over this.
+            .padding(.top, ui.columns == .all ? 20 : 40)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if ui.searchOpen {
             MacSearchBar()
         } else {
@@ -156,7 +91,6 @@ struct MacColumnHeader: View {
             }
             .padding(.leading, Look.margin)
             .padding(.trailing, Look.margin - 5)
-            .padding(.top, 20)
             .padding(.bottom, 10)
         }
     }
@@ -173,7 +107,7 @@ struct MacColumnHeader: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .overlay(alignment: .topTrailing) {
-            if unread > 0 { Rectangle().fill(Color.pine).frame(width: 6, height: 6).allowsHitTesting(false) }
+            if unread > 0 { Rectangle().fill(Color.brightPine).frame(width: 6, height: 6).allowsHitTesting(false) }
         }
         .help(unread > 0 ? "Switch account. \(unread.formatted()) unread in the others." : "Switch account")
         .accessibilityLabel("Accounts")
@@ -268,7 +202,6 @@ private struct MacSearchBar: View {
                 .padding(.top, 10)
             }
         }
-        .padding(.top, 20)
         .padding(.bottom, 12)
         .task(id: ui.searchFocus) {
             // Dropped if it comes while the field is still appearing.

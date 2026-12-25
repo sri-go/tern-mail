@@ -201,21 +201,21 @@ struct DayRow<Content: View>: View {
     }
 }
 
-/// Whether you're free at a time of today, or what you're in, and until when.
+/// Whether you're free now, or what you're in, and until when.
 struct DayStatus {
     let title: String
     let detail: String
     /// What's under way.
     var event: CalendarEvent?
 
-    init(_ model: AppModel, at time: Date, now: Date) {
+    init(_ model: AppModel, now: Date) {
         let events = model.calendar.events(on: Calendar.current.startOfDay(for: now)).filter { !$0.declined && !$0.isBanner }
-        if let current = events.filter({ $0.from <= time && $0.to > time }).max(by: { $0.from < $1.from }) {
+        if let current = events.filter({ $0.from <= now && $0.to > now }).max(by: { $0.from < $1.from }) {
             event = current
             title = current.title.isEmpty ? "(no title)" : current.title
             detail = "until \(DayRow<EmptyView>.clock(current.to))"
-        } else if let next = events.filter({ $0.from > time }).min(by: { $0.from < $1.from }) {
-            title = "\(DayRoute.length(from: time, to: next.from)) free"
+        } else if let next = events.filter({ $0.from > now }).min(by: { $0.from < $1.from }) {
+            title = "\(DayRoute.length(from: now, to: next.from)) free"
             detail = "until \(DayRow<EmptyView>.clock(next.from))"
         } else if model.calendar.knowsToday {
             (title, detail) = ("Free", "for the rest of the day")
@@ -232,12 +232,10 @@ struct DayHeadline: View {
     @Environment(\.openURL) private var openURL
     let page: TodayPage
     let now: Date
-    /// Another time to tell about, while the bird is dragged there.
-    var at: Date?
     let open: (CalendarEvent) -> Void
 
     var body: some View {
-        let status = DayStatus(model, at: at ?? now, now: now)
+        let status = DayStatus(model, now: now)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -258,7 +256,7 @@ struct DayHeadline: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                if at == nil, let event = status.event, page.joinable == event.id, let call = event.meetUrl.flatMap({ URL(string: $0) }) {
+                if let event = status.event, page.joinable == event.id, let call = event.meetUrl.flatMap({ URL(string: $0) }) {
                     Spacer(minLength: 0)
                     Button("Join") { openURL(call) }
                         .buttonStyle(.filled)
@@ -266,16 +264,13 @@ struct DayHeadline: View {
                         .help(call.absoluteString)
                 }
             }
-            if at == nil {
-                if !page.allDay.isEmpty {
-                    words("All day: \(page.allDay.map(\.title).joined(separator: ", "))")
-                        .lineLimit(2)
-                }
-                if model.nobodyWaits { words("Nobody's waiting on you") }
+            if !page.allDay.isEmpty {
+                words("All day: \(page.allDay.map(\.title).joined(separator: ", "))")
+                    .lineLimit(2)
             }
+            if model.nobodyWaits { words("Nobody's waiting on you") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(nil, value: at)
     }
 
     private func words(_ text: String) -> some View {

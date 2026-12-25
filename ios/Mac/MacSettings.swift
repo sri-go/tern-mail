@@ -201,7 +201,7 @@ struct MacSettingsView: View {
             .font(.tern(size: 13))
             .padding(.horizontal, 9)
             .frame(height: 34)
-            .overlay { Rectangle().strokeBorder(searching ? Color.pine : Color.line, lineWidth: Look.line) }
+            .overlay { Rectangle().strokeBorder(searching ? Color.brightPine : Color.line, lineWidth: Look.line) }
             .padding(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 ForEach(Page.allCases) { one in
@@ -681,7 +681,7 @@ private struct FoundLine: View {
     var body: some View {
         Squiggle()
             .trim(from: 0, to: drawn)
-            .stroke(Color.pine, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            .stroke(Color.brightPine, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             .frame(height: 2.5)
             // Just under the letters, in the gap above the text that explains the setting.
             .offset(y: 3)

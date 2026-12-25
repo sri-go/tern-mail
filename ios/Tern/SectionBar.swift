@@ -56,7 +56,7 @@ struct SectionBar: View {
         var items = model.barPlaces.map { place -> Item in
             // Starred, Snoozed and Sent hold mail you've dealt with, so they stay plain.
             guard place.inInbox else { return Item(id: place.id, name: place.name, icon: place.icon) }
-            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .pine)
+            return Item(id: place.id, name: place.name, icon: place.icon, count: place.count, unread: place.unread, light: place.unread == 0 ? nil : place.id == model.needsReplyPlace ? .needsYou : .brightPine)
         }
         if showsReview {
             items.append(Item(id: Self.review, name: "Review", icon: "text.bubble", count: waiting, light: waiting > 0 ? .needsYou : nil))

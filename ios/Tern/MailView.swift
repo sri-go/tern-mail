@@ -53,7 +53,7 @@ struct MailView: View {
             ZStack {
                 Group {
                     if aside == AppModel.todayPlace {
-                        TodayView(typing: $typing, header: header, openEmail: { read($0) }, openPlace: { open($0) }, openCalendar: { showCalendar = true },
+                        TodayView(typing: $typing, openEmail: { read($0) }, openPlace: { open($0) }, openCalendar: { showCalendar = true },
                                   openSettings: { showSettings = true }, openReply: { compose = $0 })
                     } else if aside == SectionBar.review {
                         ReviewView()
@@ -66,7 +66,7 @@ struct MailView: View {
                                    showTrips: model.isTravelMail(page) ? { open(AppModel.travelPlace, fading: true) } : nil, open: read)
                     }
                 }
-                .underHeader(header, today: aside == AppModel.todayPlace)
+                .underHeader(header)
                 .pullToSearch(pull, enabled: !picking.on && !searching) {
                     searching = true
                     // A pull is also how you'd ask for new mail, so it's there when the search is done.

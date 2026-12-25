@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The main window: the day along the top, and under it the sections, the mail and the open email side by side
-/// with a line between them.
+/// The main window: the sections, the mail and the open email side by side, with a line between them.
 struct MacMailWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
@@ -9,29 +8,26 @@ struct MacMailWindow: View {
 
     var body: some View {
         @Bindable var ui = ui
-        VStack(spacing: 0) {
-            MacTopBar()
-                .zIndex(1)
-            HStack(spacing: 0) {
-                if ui.columns == .all {
-                    HStack(spacing: 0) {
-                        MacSidebar()
-                            .frame(width: MacSidebar.width)
-                        Upright()
-                    }
-                    .transition(.move(edge: .leading))
+        HStack(spacing: 0) {
+            if ui.columns == .all {
+                HStack(spacing: 0) {
+                    MacSidebar()
+                        .frame(width: MacSidebar.width)
+                    Upright()
                 }
-                MacMiddle()
-                    .frame(width: listWidth)
-                MacColumnHandle(width: $listWidth)
-                    .zIndex(1)
-                MacDetail()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
+                .transition(.move(edge: .leading))
             }
-            .overlay(alignment: .leading) { MacHoverSidebar() }
-            .clipped()
+            MacMiddle()
+                .frame(width: listWidth)
+            MacColumnHandle(width: $listWidth)
+                .zIndex(1)
+            MacDetail()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
         }
+        .overlay(alignment: .leading) { MacHoverSidebar() }
+        .clipped()
+        .overlay(alignment: .top) { MacDragStrip() }
         .background(Color.paper)
         .ignoresSafeArea(.container, edges: .top)
         .onChange(of: model.reopened?.id) {
@@ -109,6 +105,10 @@ private struct MacMiddle: View {
             }
         }
         .scrollEdgeEffectHidden(true, for: .all)
+        // The sidebar has this at its foot; it starts hidden, so it's here then.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if ui.columns != .all { MacRelaunchRow().background(Color.paper) }
+        }
         .background(Color.paper)
     }
 
@@ -286,7 +286,8 @@ struct MacSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             TernName(height: 30)
                 .padding(.leading, Look.margin)
-                .padding(.top, 34)
+                // Under the window's own three buttons.
+                .padding(.top, 44)
                 .padding(.bottom, 22)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -640,7 +641,7 @@ struct MacThreadRow: View {
         .overlay {
             if ui.picking, ui.selectedThread == thread.id {
                 Rectangle()
-                    .strokeBorder(Color.pine, lineWidth: Look.line)
+                    .strokeBorder(Color.brightPine, lineWidth: Look.line)
                     .padding(4)
             }
         }

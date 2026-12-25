@@ -6,27 +6,30 @@ import SwiftUI
 
 extension Color {
     /// The page.
-    static let paper = Looks.ColorChoice("paper", 0xFFFFFF, 0x1C1B1A).shown
+    static let paper = Looks.ColorChoice("paper", 0xFFFFFF, 0x121A17).shown
     /// Words and icons.
-    static let ink = Looks.ColorChoice("ink", 0x000000, 0xECE9E4).shown
+    static let ink = Looks.ColorChoice("ink", 0x000000, 0xE9EDEA).shown
     /// Words that matter less.
-    static let soft = Looks.ColorChoice("soft", 0x5C5C5C, 0xA29E97).shown
+    static let soft = Looks.ColorChoice("soft", 0x5C5C5C, 0x98A59E).shown
     /// The lines, and what's drawn around a button.
-    static let line = Looks.ColorChoice("line", 0xCFCBC4, 0x403D3A).shown
+    static let line = Looks.ColorChoice("line", 0xCFCBC4, 0x2F3B36).shown
     /// The lines between hours and days, which there are many of.
-    static let hairline = Looks.ColorChoice("hairline", 0xECEBE9, 0x292725).shown
+    static let hairline = Looks.ColorChoice("hairline", 0xECEBE9, 0x1D2723).shown
     /// A quiet fill, behind a field or under the pointer.
-    static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x302E2C).shown
+    static let wash = Looks.ColorChoice("wash", 0xF1F1F1, 0x222D28).shown
 
     /// The main color: buttons, switches, today, what's new, and events in the calendar you write in.
-    static let pine = Looks.ColorChoice("pine", 0x1F5A41, 0x8CC9AA).shown
-    static let onPine = Looks.ColorChoice("on pine", 0xFFFFFF, 0x0C2018).shown
+    static let pine = Looks.ColorChoice("pine", 0x1F5A41, 0x2C7052).shown
+    /// The same for what's small or thin, such as an icon or a dot, which has to be lighter to show in the dark.
+    static let brightPine = Looks.ColorChoice("bright pine", 0x1F5A41, 0x6FB594).shown
+    static let onPine = Looks.ColorChoice("on pine", 0xFFFFFF, 0xFFFFFF).shown
     /// The row you're on or press.
-    static let palePine = Looks.ColorChoice("pale pine", 0xE0ECE6, 0x21332A).shown
+    static let palePine = Looks.ColorChoice("pale pine", 0xE0ECE6, 0x1E3A2E).shown
     /// Travel, and events in your other calendars.
-    static let sea = Looks.ColorChoice("sea", 0x1F6F9F, 0x82C1E4).shown
-    static let onSea = Looks.ColorChoice("on sea", 0xFFFFFF, 0x0E1E28).shown
-    static let paleSea = Looks.ColorChoice("pale sea", 0xE4F0F6, 0x21323C).shown
+    static let sea = Looks.ColorChoice("sea", 0x1F6F9F, 0x1F6F9F).shown
+    static let brightSea = Looks.ColorChoice("bright sea", 0x1F6F9F, 0x62ABD6).shown
+    static let onSea = Looks.ColorChoice("on sea", 0xFFFFFF, 0xFFFFFF).shown
+    static let paleSea = Looks.ColorChoice("pale sea", 0xE4F0F6, 0x1D3442).shown
     /// Packages, stars, and what takes a whole day.
     static let sand = Looks.ColorChoice("sand", 0xEBB04A, 0xDDA648).shown
     static let onSand = Looks.ColorChoice("on sand", 0x000000, 0x1C1505).shown
@@ -40,13 +43,13 @@ extension Color {
     /// Something went wrong, or is late. Brown, so it's never taken for what waits for you.
     static let problem = Looks.ColorChoice("problem", 0x9A4A00, 0xE0A15C).shown
     /// For Apple's date pickers and spinners, which put white on it in dark mode too.
-    static let control = Looks.ColorChoice("control", 0x1F5A41, 0x3F8465).shown
+    static let control = Looks.ColorChoice("control", 0x1F5A41, 0x2C7052).shown
 
     /// The color of a place's icon. The mailboxes stay plain.
     static func place(_ icon: String) -> Color {
         switch icon {
-        case "calendar", "archivebox": .pine
-        case "airplane.departure": .sea
+        case "calendar", "archivebox": .brightPine
+        case "airplane.departure": .brightSea
         case "shippingbox", "text.bubble", "star": .deepSand
         default: .ink
         }
@@ -183,7 +186,7 @@ struct SquareButton: ButtonStyle {
 
     private func words(_ pressed: Bool) -> Color {
         switch kind {
-        case .filled: pressed ? .pine : .onPine
+        case .filled: pressed ? .ink : .onPine
         case .outlined: .ink
         case .quiet: pressed || hovering ? .ink : .soft
         }
@@ -364,7 +367,7 @@ struct MailMark: View {
             if needsYou {
                 LineIcon("needs", size: size).foregroundStyle(Color.needsYou)
             } else if unread {
-                LineIcon("unread", size: size * 0.8).foregroundStyle(Color.pine)
+                LineIcon("unread", size: size * 0.8).foregroundStyle(Color.brightPine)
             }
         }
         .frame(width: size, height: size)

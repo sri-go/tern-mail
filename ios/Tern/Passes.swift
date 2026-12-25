@@ -20,10 +20,10 @@ struct PassesPage: View {
             let middle = model.bookings.first { $0.id == shown } ?? model.nextBooking
             VStack(spacing: 0) {
                 if let middle { trip(middle.trip) }
-                Belt(items: model.bookings, shown: Binding(get: { middle?.id }, set: { shown = $0 }), size: PassCard.size, color: .sea) { booking, current in
+                Belt(items: model.bookings, shown: Binding(get: { middle?.id }, set: { shown = $0 }), size: PassCard.size, color: .brightSea) { booking, current in
                     PassCard(booking: booking, current: current, now: now)
                 } slip: { booking in
-                    PackingSlip(steps: booking.steps(now: now), color: .sea, reference: booking.code, action: action(booking, now: now), reading: reading, openEmail: openEmail)
+                    PackingSlip(steps: booking.steps(now: now), color: .brightSea, reference: booking.code, action: action(booking, now: now), reading: reading, openEmail: openEmail)
                 } menu: { booking in
                     menu(booking)
                 }

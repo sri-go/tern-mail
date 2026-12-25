@@ -270,7 +270,7 @@ struct EventMark: View {
                 LineIcon("needs", size: size * 1.6)
                     .foregroundStyle(Color.needsYou)
             } else {
-                Rectangle().fill(event.isBanner ? Color.sand : model.calendar.isYours(event) ? Color.pine : Color.sea)
+                Rectangle().fill(event.isBanner ? Color.sand : model.calendar.isYours(event) ? Color.brightPine : Color.brightSea)
             }
         }
         .frame(width: size, height: size)

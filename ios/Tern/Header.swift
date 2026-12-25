@@ -2,21 +2,15 @@
 import SwiftUI
 
 // The top of the phone's screen: a row of icons, a big title and the line under it. The line stays
-// while the pages turn below it. On Today it's your day, and the bird stands on it at the time it is; in a
-// list the bird waits in the corner, and takes you back to Today.
+// while the pages turn below it. In a list the bird waits in the corner, and takes you back to Today.
 
 /// What moves the header. Held by reference, so only the header redraws as you scroll.
 @Observable
 final class HeaderMotion {
     /// How far the page has been scrolled, up to where the title is folded away.
     fileprivate(set) var scrolled: CGFloat = 0
-    /// The time the bird has been dragged to.
-    fileprivate(set) var time: Date?
 
-    func reset() {
-        scrolled = 0
-        time = nil
-    }
+    func reset() { scrolled = 0 }
 }
 
 enum Header {
@@ -24,17 +18,13 @@ enum Header {
     static let row: CGFloat = 52
     /// The title and the room under it.
     static let title: CGFloat = 90
-    /// Where the bird stands, over the line.
-    static let perch: CGFloat = 46
-    static let bird: CGFloat = 32
-
     /// How far the line is below the status bar.
-    static func height(today: Bool) -> CGFloat { row + title + (today ? perch : 0) }
+    static let height = row + title
 }
 
 extension View {
     /// Makes room for the header over a page that scrolls, and folds the header as it does.
-    func underHeader(_ motion: HeaderMotion, today: Bool = false) -> some View { modifier(UnderHeader(motion: motion, today: today)) }
+    func underHeader(_ motion: HeaderMotion) -> some View { modifier(UnderHeader(motion: motion)) }
 
     /// The phone's own bar is off, so its swipe back from the edge has to be asked for.
     func ownTopRow() -> some View {
@@ -45,18 +35,17 @@ extension View {
 
 private struct UnderHeader: ViewModifier {
     let motion: HeaderMotion
-    let today: Bool
     @State private var there = false
 
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .top, spacing: 0) {
                 Color.clear
-                    .frame(height: Header.height(today: today) + Look.line)
+                    .frame(height: Header.height + Look.line)
                     .allowsHitTesting(false)
             }
             .onScrollGeometryChange(for: CGFloat.self) { area in
-                min(max(area.contentOffset.y + area.contentInsets.top, 0), Header.title + Header.perch)
+                min(max(area.contentOffset.y + area.contentInsets.top, 0), Header.title)
             } action: { _, now in
                 // Not from a page on its way out.
                 if there { motion.scrolled = now }
@@ -68,10 +57,9 @@ private struct UnderHeader: ViewModifier {
 
 struct MailHeader<Leading: View, Trailing: View>: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let subtitle: String
-    /// The day is on the line.
+    /// It's Today, where the bird has nowhere to take you.
     let today: Bool
     let motion: HeaderMotion
     let pull: SearchPull
@@ -82,11 +70,10 @@ struct MailHeader<Leading: View, Trailing: View>: View {
     @State private var titleWidth: CGFloat = 100
 
     var body: some View {
-        let tall = Header.title + (today ? Header.perch : 0)
-        let gone = min(max(motion.scrolled, 0), tall)
-        let folded = gone / tall
+        let gone = min(max(motion.scrolled, 0), Header.title)
+        let folded = gone / Header.title
         let pulled = pull.distance
-        let line = Header.row + tall - gone + pulled
+        let line = Header.height - gone + pulled
         ZStack(alignment: .topLeading) {
             Color.paper
                 .frame(height: line)
@@ -95,22 +82,18 @@ struct MailHeader<Leading: View, Trailing: View>: View {
             if pulled > 0 { caret(pulled) }
             HStack(spacing: 0) {
                 leading
-                // The bird's place in a list.
                 if !today {
-                    Button(action: openToday) { Color.clear }
+                    Button(action: openToday) { BirdMark(height: 25, bill: needsYou ? .needsYou : .ink) }
                         .buttonStyle(IconButtonStyle())
                         .accessibilityLabel("Today")
+                        .transition(.opacity)
                 }
                 Spacer(minLength: 0)
                 trailing
             }
             .padding(.horizontal, Look.margin - 9)
             .frame(height: Header.row)
-            TimelineView(.everyMinute) { clock in
-                let now = debugClock(clock.date)
-                DayLine(shown: today, folded: folded, now: now, motion: motion, line: line, width: width, needsYou: needsYou,
-                        reduceMotion: reduceMotion)
-            }
+            Rule().offset(y: line)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -123,9 +106,8 @@ struct MailHeader<Leading: View, Trailing: View>: View {
         let small = min(0.4, max(width - 280, 80) / max(titleWidth, 1))
         let scale = 1 - (1 - small) * folded
         let height: CGFloat = 72
-        let shown = motion.time.map { $0.formatted(date: .omitted, time: .shortened) } ?? title
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(shown)
+            Text(title)
                 .bigTitle()
                 .lineLimit(1)
                 .minimumScaleFactor(0.45)
@@ -147,7 +129,6 @@ struct MailHeader<Leading: View, Trailing: View>: View {
         .padding(.trailing, Look.margin)
         .offset(x: folded * 96, y: Header.row + 2 + (( Header.row - height * small) / 2 - Header.row - 2) * folded + pulled * 0.75)
         .opacity(1 - Double(min(max((pulled - 16) / 28, 0), 1)))
-        .animation(nil, value: motion.time)
         .allowsHitTesting(false)
     }
 
@@ -160,122 +141,6 @@ struct MailHeader<Leading: View, Trailing: View>: View {
             .offset(x: Look.margin, y: Header.row + 12 + pulled * 0.75)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
-    }
-}
-
-/// The line, the day that hangs from it, and the bird.
-private struct DayLine: View {
-    @Environment(AppModel.self) private var model
-    let shown: Bool
-    let folded: CGFloat
-    let now: Date
-    let motion: HeaderMotion
-    /// Where the line is, from the top.
-    let line: CGFloat
-    let width: CGFloat
-    let needsYou: Bool
-    let reduceMotion: Bool
-
-    private static let first = 8.0, last = 22.0
-
-    private func x(_ hour: Double) -> CGFloat {
-        Look.margin + CGFloat((min(max(hour, Self.first), Self.last) - Self.first) / (Self.last - Self.first)) * (width - Look.margin * 2)
-    }
-
-    private func hour(_ date: Date) -> Double {
-        let start = Calendar.current.startOfDay(for: now)
-        return date.timeIntervalSince(start) / 3600
-    }
-
-    private func time(at x: CGFloat) -> Date {
-        let part = min(max((x - Look.margin) / max(width - Look.margin * 2, 1), 0), 1)
-        // To five minutes, which is as fine as a finger is.
-        let minutes = ((Self.first + Double(part) * (Self.last - Self.first)) * 12).rounded() * 5
-        return Calendar.current.startOfDay(for: now).addingTimeInterval(minutes * 60)
-    }
-
-    var body: some View {
-        let events = model.calendar.events(on: Calendar.current.startOfDay(for: now)).filter { !$0.declined && !$0.isBanner }
-        let day = shown ? 1 - Double(min(folded * 2, 1)) : 0
-        ZStack(alignment: .topLeading) {
-            Rule().offset(y: line)
-            Group {
-                ForEach(events) { event in
-                    let from = x(hour(event.from)), to = x(hour(event.to))
-                    Rectangle()
-                        .fill(Color.pine)
-                        .frame(width: max(4, to - from), height: lit(event) ? 17 : 9)
-                        .offset(x: from, y: line + Look.line)
-                        .animation(Motion.quick, value: lit(event))
-                }
-                ForEach([8, 12, 16, 20], id: \.self) { hour in
-                    Text("\((hour + 11) % 12 + 1)")
-                        .font(.tern(.footnote))
-                        .foregroundStyle(Color.soft)
-                        .offset(x: x(Double(hour)), y: line + 18)
-                        .opacity(motion.time == nil ? 1 : 0)
-                }
-            }
-            .opacity(day)
-            .accessibilityHidden(true)
-            if shown {
-                Color.clear
-                    .frame(height: 84)
-                    .contentShape(.rect)
-                    .gesture(drag)
-                    .offset(y: line - 48)
-                    .allowsHitTesting(folded < 0.2)
-                    .accessibilityElement()
-                    .accessibilityLabel("Time of day")
-                    .accessibilityValue((motion.time ?? now).formatted(date: .omitted, time: .shortened))
-                    .accessibilityAdjustableAction { way in
-                        let from = motion.time ?? now
-                        motion.time = from.addingTimeInterval(way == .increment ? 1800 : -1800)
-                    }
-            }
-            BirdMark(height: Header.bird, bill: needsYou ? .needsYou : .ink)
-                .modifier(Flight(home: shown ? 0 : 1, line: CGPoint(x: x(hour(motion.time ?? now)) - 5, y: line - Header.bird), corner: Self.corner, leaps: !reduceMotion))
-                .opacity(shown ? day : 1)
-                .animation(Motion.page, value: shown)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .sensoryFeedback(.selection, trigger: motion.time.map { hour($0).rounded(.down) }) { _, now in now != nil }
-    }
-
-    /// In the row of icons, after the menu.
-    private static let corner = CGPoint(x: Look.margin - 9 + 44 + 10, y: (Header.row - Header.bird * 0.78) / 2)
-
-    private func lit(_ event: CalendarEvent) -> Bool { motion.time.map { event.from <= $0 && event.to > $0 } ?? false }
-
-    /// The bird follows the finger along the day, and goes back to now when you let go.
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { motion.time = time(at: $0.location.x) }
-            .onEnded { _ in withAnimation(Motion.menu) { motion.time = nil } }
-    }
-}
-
-/// From the line to the corner and back, over a small arc.
-private struct Flight: ViewModifier, Animatable {
-    var home: CGFloat
-    var line: CGPoint
-    let corner: CGPoint
-    let leaps: Bool
-
-    var animatableData: AnimatablePair<CGFloat, CGPoint.AnimatableData> {
-        get { AnimatablePair(home, line.animatableData) }
-        set {
-            home = newValue.first
-            line.animatableData = newValue.second
-        }
-    }
-
-    func body(content: Content) -> some View {
-        let arc = leaps ? sin(.pi * home) * -30 : 0
-        content
-            .scaleEffect(1 - 0.22 * home, anchor: .topLeading)
-            .offset(x: line.x + (corner.x - line.x) * home, y: line.y + (corner.y - line.y) * home + arc)
     }
 }
 

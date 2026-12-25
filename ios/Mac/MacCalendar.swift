@@ -257,7 +257,7 @@ private struct MacMonth: View {
                 .overlay(alignment: .bottom) {
                     if busy, !today {
                         Rectangle()
-                            .fill(Color.pine)
+                            .fill(Color.brightPine)
                             .frame(width: 3, height: 3)
                             .padding(.bottom, picked ? 6 : 3)
                             .opacity(inMonth ? 1 : 0.5)
@@ -598,7 +598,7 @@ private struct MacEventBlock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lines > 1 ? .topLeading : .leading)
                 .background(ground)
                 .overlay {
-                    if event.isPlan { Rectangle().strokeBorder(Color.pine, style: StrokeStyle(lineWidth: Look.line, dash: [5, 3])) }
+                    if event.isPlan { Rectangle().strokeBorder(Color.brightPine, style: StrokeStyle(lineWidth: Look.line, dash: [5, 3])) }
                     if picked { edge(filled ? Color.onPine : Color.ink, Look.line).padding(filled ? 2 : 0) }
                 }
                 .opacity(event.declined || over ? 0.45 : 1)

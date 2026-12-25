@@ -304,7 +304,7 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
-                        .fill(Color.pine)
+                        .fill(Color.brightPine)
                         .frame(height: 2)
                         .matchedGeometryEffect(id: "underline", in: underline)
                 }

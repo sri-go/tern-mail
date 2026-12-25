@@ -7,8 +7,6 @@ struct TodayView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// You're typing an answer, so the bar along the bottom makes room.
     @Binding var typing: Bool
-    /// The time the bird on the line has been dragged to.
-    let header: HeaderMotion
     let openEmail: (ThreadSummary) -> Void
     let openPlace: (String) -> Void
     let openCalendar: () -> Void
@@ -50,7 +48,7 @@ struct TodayView: View {
                         waiting
                     }
                 }
-                .padding(.top, 62)
+                .padding(.top, 28)
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -105,7 +103,7 @@ struct TodayView: View {
         let rest = page.stops.filter { !page.isNow($0, now) }
         let firstEvent = rest.first { if case .event = $0 { true } else { false } }
         VStack(alignment: .leading, spacing: 0) {
-            DayHeadline(page: page, now: now, at: header.time) { event = $0 }
+            DayHeadline(page: page, now: now) { event = $0 }
                 .padding(.horizontal, Look.margin)
                 .padding(.bottom, 14)
             ForEach(rest) { stop in

@@ -436,8 +436,8 @@ private struct EmailSquares: View {
         HStack(spacing: 4) {
             ForEach(0..<shown, id: \.self) { i in
                 Rectangle()
-                    .fill(i < filled ? Color.pine : Color.clear)
-                    .strokeBorder(i < filled ? Color.pine : Color.soft, lineWidth: Look.line)
+                    .fill(i < filled ? Color.brightPine : Color.clear)
+                    .strokeBorder(i < filled ? Color.brightPine : Color.soft, lineWidth: Look.line)
                     .frame(width: 11, height: 11)
             }
         }

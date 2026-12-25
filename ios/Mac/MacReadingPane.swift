@@ -655,7 +655,7 @@ struct MacInlineReply: View {
             }
         }
         .padding(18)
-        .overlay { Rectangle().strokeBorder(control.focused ? Color.pine : Color.line, lineWidth: Look.line) }
+        .overlay { Rectangle().strokeBorder(control.focused ? Color.brightPine : Color.line, lineWidth: Look.line) }
         .macFileDrop(writer)
         .task(id: writer.id) { await writer.start() }
         // SwiftUI drops a focus change made while the box is still appearing, so wait a beat.

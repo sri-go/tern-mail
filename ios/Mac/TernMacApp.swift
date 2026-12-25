@@ -27,7 +27,7 @@ struct TernMacApp: App {
                     .frame(minWidth: 960, minHeight: 600)
             }
         }
-        // The day along the top is the window's title bar.
+        // The columns go up to the top, in place of a title bar.
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1240, height: 780)
         .commands {
