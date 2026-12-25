@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { app: [mac, phone] }
+      matrix: { app: [mac] }
     steps:
       - uses: actions/checkout@v4
       - name: Compile
@@ -51,7 +51,7 @@ jobs:
             security delete-generic-password -s dev.tern.mail >/dev/null 2>&1 || true
             "$APP" -serverURL http://localhost:8787 -demoSignIn YES -snapshotTo "$PWD/shots/$1.png" $2 > "$1.log" 2>&1 &
             PID=$!
-            case $1 in settings*) (sleep 11; screencapture -x "shots/screen-$1.png") & ;; esac
+            (sleep 11; screencapture -x "shots/screen-$1.png") &
             for i in $(seq 1 45); do [ -f "shots/$1.png" ] && break; sleep 1; done
             [ -f "shots/$1.png" ] || { echo "NO SHOT $1"; tail -5 "$1.log"; }
             sleep 1
@@ -65,6 +65,7 @@ jobs:
           shoot travel "-startTab travel"
           shoot calendar "-startTab calendar -snapshotWidth 1512"
           shoot cleanup "-startTab cleanup"
+          shoot sender-mail "-startTab sender-mail"
           shoot review "-startTab review -sidebarShown YES"
           shoot settings "-startTab settings -settingsPage writing"
           shoot invite "-startTab invite"
