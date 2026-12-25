@@ -47,7 +47,7 @@ final class Tap: XCTestCase {
         button("Back").tap(); usleep(150_000); snap("t03-closing"); sleep(2)
         check(!inThread && ana.exists, "Back closes it")
         ana.tap(); sleep(2)
-        drag(2, 420, by: 260, speed: 700); snap("t04-edge")
+        drag(1, 420, by: 260, speed: 700); snap("t04-edge")
         check(!inThread && ana.isHittable, "a swipe from the left edge goes back")
 
         // Pulling a row.
@@ -82,7 +82,8 @@ final class Tap: XCTestCase {
         drag(w / 2, h - 42, by: 60, speed: 120, press: 0.2, held: "p01-held-bar"); snap("p02-bar")
         button("Menu").tap(); sleep(1); snap("p03-menu")
         row("Sent").tap(); sleep(2); check(says("Dinner on Saturday?"), "the menu opens Sent")
-        drag(3, 420, by: 240); snap("p04-edge-menu"); check(row("All mail").isHittable, "the left edge opens the menu")
+        drag(1, 420, by: 240); snap("p04-edge-menu"); check(row("All mail").isHittable, "the left edge opens the menu")
+        if !row("Inbox").exists { button("Menu").tap(); sleep(1) }
         row("Inbox").tap(); sleep(2); check(row("Lumen Studio").isHittable, "and goes to the inbox")
 
         // Pull down to search, type, open what's found and come back.

@@ -298,7 +298,15 @@ private struct EdgeSwipeBack: UIViewControllerRepresentable {
             return stack.viewControllers.count > 1 && stack.transitionCoordinator == nil
         }
 
-        func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+        /// On the first screen the side menu has the edge. Its swipe is on the window, and the two waiting for each
+        /// other would leave neither to start.
+        func gestureRecognizer(_: UIGestureRecognizer, shouldReceive _: UITouch) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
+
+        func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && !(other.view is UIWindow)
+        }
     }
 }
 
