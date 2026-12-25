@@ -7,7 +7,7 @@ struct MacReadingPane: View {
     static let side: CGFloat = 40
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 DoneButton()
                 StarButton()
