@@ -434,7 +434,7 @@ struct CleanupRefusal: ViewModifier {
     }
 }
 
-/// A sender in the list, on two lines, with the one thing you'd most likely do beside it.
+/// A sender in the list. On the Mac what to do about them is beside it, on the phone it's under their name.
 private struct CleanupRow: View {
     @Environment(AppModel.self) private var model
     let sender: CleanupSender
@@ -444,30 +444,49 @@ private struct CleanupRow: View {
     let open: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(sender.title)
-                        .lineLimit(1)
-                    Text(sender.choice == nil ? sender.opened : sender.outcome)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(sender.title)
+                            .lineLimit(1)
+                        Group {
+                            #if os(iOS)
+                            // In full, however long: it's what tells a sender apart.
+                            if sender.choice == nil, sender.title != sender.email { Text(sender.email) }
+                            #endif
+                            Text(sender.choice == nil ? sender.opened : sender.outcome)
+                        }
                         .font(.tern(.footnote))
                         .foregroundStyle(.softer)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                    .contentShape(.rect)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .multilineTextAlignment(.leading)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows their emails")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                beside
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Shows their emails")
-            .accessibilityAddTraits(on ? .isSelected : [])
-            beside
+            #if os(iOS)
+            if sender.choice == nil, !desk.busy.contains(sender.id) {
+                HStack(spacing: 8) { CleanupChoices(sender: sender, desk: desk, filled: false) }
+            }
+            #endif
         }
         .padding(.horizontal, Look.margin)
-        .padding(.vertical, 9)
+        .padding(.vertical, Self.gap)
         .chosenRow(on)
         // The gaps and the squares open it too.
         .onTapGesture(perform: open)
     }
+
+    #if os(iOS)
+    private static let gap: CGFloat = 13
+    #else
+    private static let gap: CGFloat = 9
+    #endif
 
     @ViewBuilder
     private var beside: some View {
@@ -481,19 +500,38 @@ private struct CleanupRow: View {
                 .fixedSize()
                 .disabled(desk.progress != nil)
         } else {
-            #if os(iOS)
-            // The rest is on their page. One you can't leave from here can only be archived.
-            Button(sender.canUnsubscribe ? "Unsubscribe" : "Auto-archive") {
-                Task { await desk.decide(sender, sender.canUnsubscribe ? .unsubscribed : .archive, model: model) }
-            }
-            .buttonStyle(.square(small: true))
-            .fixedSize()
-            .disabled(desk.progress != nil)
-            .accessibilityLabel(sender.canUnsubscribe ? "Unsubscribe from \(sender.title)" : "Auto-archive mail from \(sender.title)")
-            #else
             EmailSquares(sender: sender)
-            #endif
         }
+    }
+}
+
+/// What you can do about a sender's mail, side by side.
+private struct CleanupChoices: View {
+    @Environment(AppModel.self) private var model
+    let sender: CleanupSender
+    let desk: CleanupDesk
+    /// Unsubscribe is the main button of its page. In a list that would be one in every row.
+    let filled: Bool
+
+    var body: some View {
+        Group {
+            if sender.canUnsubscribe {
+                Button("Unsubscribe") { decide(.unsubscribed) }
+                    .buttonStyle(.square(filled ? .filled : .outlined, small: true))
+                    .accessibilityLabel("Unsubscribe from \(sender.title)")
+            }
+            Button("Auto-archive") { decide(.archive) }
+                .accessibilityLabel("Auto-archive mail from \(sender.title)")
+            Button("Keep") { decide(.keep) }
+                .accessibilityLabel("Keep \(sender.title)")
+        }
+        .buttonStyle(.square(small: true))
+        .fixedSize()
+        .disabled(desk.progress != nil)
+    }
+
+    private func decide(_ decision: CleanupSender.Decision) {
+        Task { await desk.decide(sender, decision, model: model) }
     }
 }
 
@@ -621,30 +659,14 @@ struct CleanupMailView: View {
     private func buttons(_ sender: CleanupSender) -> some View {
         if desk.busy.contains(sender.id) {
             ProgressView().controlSize(.small)
+        } else if sender.choice != nil {
+            CleanupUndo(sender: sender, desk: desk)
+                .buttonStyle(.square(small: true))
+                .fixedSize()
+                .disabled(desk.progress != nil)
         } else {
-            Group {
-                if sender.choice != nil {
-                    CleanupUndo(sender: sender, desk: desk)
-                } else {
-                    if sender.canUnsubscribe {
-                        Button("Unsubscribe") { decide(sender, .unsubscribed) }
-                            .buttonStyle(.square(.filled, small: true))
-                            .accessibilityLabel("Unsubscribe from \(sender.title)")
-                    }
-                    Button("Auto-archive") { decide(sender, .archive) }
-                        .accessibilityLabel("Auto-archive mail from \(sender.title)")
-                    Button("Keep") { decide(sender, .keep) }
-                        .accessibilityLabel("Keep \(sender.title)")
-                }
-            }
-            .buttonStyle(.square(small: true))
-            .fixedSize()
-            .disabled(desk.progress != nil)
+            CleanupChoices(sender: sender, desk: desk, filled: true)
         }
-    }
-
-    private func decide(_ sender: CleanupSender, _ decision: CleanupSender.Decision) {
-        Task { await desk.decide(sender, decision, model: model) }
     }
 
     @ViewBuilder
