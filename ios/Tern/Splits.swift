@@ -283,7 +283,8 @@ struct SplitTabBar: View {
     }
 
     private func tabButton(_ tab: SplitTab, on: Bool) -> some View {
-        Button {
+        let held = lift?.id == tab.id
+        return Button {
             // Letting go after dragging the row isn't a click on the tab under the pointer.
             guard !slide.dragging else { return }
             open(tab)
@@ -296,7 +297,7 @@ struct SplitTabBar: View {
                     .overlay {
                         // Two copies that crossfade: a weight change can't animate smoothly.
                         Text(tab.name).fontWeight(.semibold).opacity(on ? 1 : 0)
-                        Text(tab.name).foregroundStyle(.secondary).opacity(on ? 0 : 1)
+                        Text(tab.name).foregroundStyle(held ? .primary : .secondary).opacity(on ? 0 : 1)
                     }
                 if tab.count > 0 {
                     Text(tab.count.formatted())
@@ -316,7 +317,7 @@ struct SplitTabBar: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle(dims: !held))
         .accessibilityLabel(tab.count > 0 ? "\(tab.name), \(tab.count)" : tab.name)
         .accessibilityAddTraits(on ? .isSelected : [])
     }

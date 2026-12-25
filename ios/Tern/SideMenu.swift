@@ -215,7 +215,7 @@ private struct SideMenuPanel: View {
         return ForEach(model.inboxPlaces + model.otherPlaces.filter(\.inInbox)) { place in
             let at = splits.firstIndex(of: place.id)
             let up = lift?.id == place.id
-            row(place.name, icon: place.icon, count: place.count, on: place.id == chosen) { open(place.id) }
+            row(place.name, icon: place.icon, count: place.count, on: place.id == chosen, held: up) { open(place.id) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
                 .background {
                     RoundedRectangle(cornerRadius: 14)
@@ -256,7 +256,7 @@ private struct SideMenuPanel: View {
 
     private func move(_ place: MailPlace, to at: Int) { model.moveSplit(String(place.id.dropFirst("split:".count)), to: at) }
 
-    private func row(_ title: String, icon: String, count: Int = 0, on: Bool = false, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, icon: String, count: Int = 0, on: Bool = false, held: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             guard pull.takesTaps else { return }
             action()
@@ -283,7 +283,7 @@ private struct SideMenuPanel: View {
             .background(Color.accentColor.opacity(on ? 0.14 : 0), in: .rect(cornerRadius: 14))
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle(shrinks: false, dims: !held))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
