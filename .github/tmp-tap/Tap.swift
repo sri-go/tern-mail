@@ -99,7 +99,7 @@ final class Tap: XCTestCase {
 
         // Scrolling, and scrolling that starts on a row.
         drag(200, 600, by: 4, -300); snap("t09-scrolled"); check(!inThread, "scrolling opens nothing")
-        drag(200, 300, by: 4, 420, speed: 1200); sleep(1)
+        drag(200, 300, by: 4, 330, speed: 1200); sleep(1)
         // Holding.
         let first = row("Lumen Studio")
         first.press(forDuration: 1.2); sleep(1); snap("t10-hold")
@@ -110,6 +110,20 @@ final class Tap: XCTestCase {
         row("Lumen Studio").tap(); row("CI Bot").tap(); sleep(1); snap("t11-selected")
         check(!inThread && says("2 selected"), "taps select two")
         button("Cancel").tap(); sleep(1); check(button("Menu").exists, "Cancel ends it")
+    }
+
+    func testCleanup() {
+        continueAfterFailure = true
+        start(["-startPlace", "inbox"])
+        button("Clean Up").tap(); sleep(3); snap("c01-list")
+        check(says("hello@gildedspoon.example"), "the list shows whole addresses")
+        row("Dune & Harbor").tap(); sleep(2); snap("c02-sender"); check(says("Their emails"), "a tap opens the sender")
+        button("Back").tap(); sleep(2); check(says("You never open"), "Back goes to the list")
+        let archive = button("Auto-archive mail from Dune & Harbor"); check(archive.isHittable, "Auto-archive is in the row")
+        archive.tap(); sleep(3); snap("c03-archived"); check(says("Handled"), "Auto-archive handles it")
+        row("Handled").tap(); sleep(1); snap("c04-handled"); let undo = button("Undo for Dune & Harbor"); check(undo.exists, "Handled unfolds")
+        if undo.exists { undo.tap(); sleep(3); snap("c05-undone"); check(button("Auto-archive mail from Dune & Harbor").exists, "Undo brings it back") }
+        button("Close").tap(); sleep(2); check(button("Menu").isHittable, "Close goes back to the inbox")
     }
 
     func testPlaces() {

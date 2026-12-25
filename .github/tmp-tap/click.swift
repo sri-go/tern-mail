@@ -96,6 +96,15 @@ if let row = find("CI Bot", "AXButton") ?? find("CI Bot") {
     mouse(.rightMouseDown, CGPoint(x: row.frame.midX, y: row.frame.midY), [], .right); mouse(.rightMouseUp, CGPoint(x: row.frame.midX, y: row.frame.midY), [], .right); wait(1)
     snap("22-menu"); check(has("Snooze"), "the right button opens the menu"); key(esc)
 }
+// Clean Up, a page of the window.
+click("Clean Up", role: "AXButton"); wait(2); snap("30-cleanup"); check(has("hello@gildedspoon.example"), "Clean Up opens on the first sender")
+click("Dune & Harbor", role: "AXButton"); snap("31-second"); check(times("Dune & Harbor") > 1 && !has("hello@gildedspoon.example"), "a click opens another sender")
+key(125); check(times("Northwind Rewards") > 1, "the down arrow goes to the next"); key(k); check(times("Dune & Harbor") > 1, "K goes back up")
+key(e); wait(1); check(!has("Marked as done") && !has("Handled"), "E does nothing to a sender")
+click("Auto-archive", role: "AXButton"); wait(1.5); snap("32-archived"); check(has("Auto-archived") && has("Handled"), "Auto-archive moves it to Handled")
+click("Undo", role: "AXButton"); wait(1.5); snap("33-undone"); check(has("None of 4 opened"), "Undo brings it back")
+if let mail = all().last(where: { $0.role == "AXButton" && $0.frame.minX > (find("Auto-archive", "AXButton")?.frame.minX ?? 0) - 120 && $0.frame.height > 30 && $0.frame.width > 250 }) { click(CGPoint(x: mail.frame.midX, y: mail.frame.midY)); wait(1); snap("34-email"); check(!has("Their emails"), "a click opens one of their emails"); key(esc); check(has("Their emails"), "Esc goes back to the sender") } else { check(false, "their emails are there to click") }
+click("Inbox", role: "AXButton"); wait(1); check(has("CI Bot"), "and back to the inbox")
 let was = window(); drag(CGPoint(x: was.minX + 260, y: was.minY + 12), CGPoint(x: was.minX + 320, y: was.minY + 42)); print("TAP window from \(was.origin) to \(window().origin)"); snap("23-moved")
 check(window().origin != was.origin, "the top of the window drags it")
 key(8); wait(1); snap("24-compose"); check(has("New message"), "C opens a new message")

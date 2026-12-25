@@ -203,6 +203,13 @@ struct CleanupList: View {
     let open: (CleanupSender) -> Void
     @State private var confirmAll = false
 
+    #if os(iOS)
+    private static let top: CGFloat = 4
+    #else
+    /// Under the line of the title.
+    private static let top: CGFloat = 16
+    #endif
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let cleanup = model.cleanup {
@@ -215,7 +222,7 @@ struct CleanupList: View {
                 }
                 .help("New mail from senders you never open skips the inbox. Undo it in Review. Receipts, trips and starred mail always stay.")
                 .padding(.horizontal, Look.margin)
-                .padding(.top, 4)
+                .padding(.top, Self.top)
                 .padding(.bottom, 18)
                 Rule()
                 if cleanup.looking {
