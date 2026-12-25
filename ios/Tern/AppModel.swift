@@ -331,7 +331,7 @@ final class AppModel {
 
     private func show(_ home: Home, version: String?) {
         if account != home.account { account = home.account }
-        if splits != home.splits { splits = home.splits }
+        take(splits: home.splits)
         if sections != home.sections { sections = home.sections }
         // Without those of splits that are gone.
         lists = lists.filter { !$0.key.hasPrefix("split:") }.merging(home.lists) { _, new in new }
@@ -413,7 +413,7 @@ final class AppModel {
         let api = self.api, asked = Date.now
         guard let now = await guarded({ try await api.counts() }), signedIn else { return }
         if sections != now.sections { sections = now.sections }
-        if splits != now.splits { splits = now.splits }
+        take(splits: now.splits)
         accounts.take(now.changes.accounts, asked: asked)
         if seenChange == nil { seenChange = now.changes } else { seenChange?.actedAt = now.changes.actedAt }
     }
@@ -474,6 +474,52 @@ final class AppModel {
         } catch {
             return error.localizedDescription
         }
+    }
+
+    /// Splits are being put in another order, which the server doesn't have yet.
+    @ObservationIgnored private var orderingSplits = false
+
+    /// The server's splits, unless they're from before a move that's still on its way there.
+    private func take(splits new: [SplitTab]) {
+        if !orderingSplits, splits != new { splits = new }
+    }
+
+    /// Moves a split to where another one is shown, counting the visible ones after Inbox from 0. It
+    /// moves at once, and back if the server can't be told.
+    func moveSplit(_ id: String, to place: Int) {
+        let shown = visibleSplits.filter { !$0.isOther }
+        guard shown.indices.contains(place), shown[place].id != id,
+              let from = splits.firstIndex(where: { $0.id == id }), let to = splits.firstIndex(where: { $0.id == shown[place].id }) else { return }
+        // The one it's dropped on makes way towards where it came from, past any hidden ones between.
+        let before = splits
+        var moved = splits
+        moved.insert(moved.remove(at: from), at: to)
+        withAnimation(Motion.move) { splits = moved }
+        // The save on its way sends this one after it.
+        guard !orderingSplits else { return }
+        orderingSplits = true
+        Task { await saveSplitOrder(before: before) }
+    }
+
+    private func saveSplitOrder(before: [SplitTab]) async {
+        var saved = before
+        var sent: [String] = []
+        while signedIn, sent != splits.map(\.id) {
+            sent = splits.map(\.id)
+            do {
+                saved = try await api.orderSplits(sent.filter { $0 != "other" })
+            } catch {
+                orderingSplits = false
+                guard signedIn else { return }
+                withAnimation(Motion.move) { splits = saved }
+                return showProblem("Couldn't move the split. \(error.localizedDescription)")
+            }
+        }
+        orderingSplits = false
+        guard signedIn else { return }
+        // A thread that matches two splits may be in the other one now.
+        splits = saved
+        await refreshAll(quietly: true)
     }
 
     /// Fetch new mail first, then reload.

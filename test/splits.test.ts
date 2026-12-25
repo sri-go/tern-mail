@@ -69,6 +69,25 @@ describe("the split inbox", () => {
     expect(await call<SplitTab[]>("/api/splits")).toEqual([]);
   });
 
+  it("puts them in another order, which decides who gets a thread that matches two", async () => {
+    const { call } = await signedInApp();
+    const order = (ids: unknown) => call<SplitTab[]>("/api/splits/order", { method: "PUT", body: { ids } });
+    await call("/api/splits", {
+      method: "PUT",
+      body: { splits: [{ id: "vip", name: "Important", labels: ["IMPORTANT"] }, { id: "new", name: "Unread", labels: ["UNREAD"] }, { id: "promos", name: "Promos", labels: ["CATEGORY_PROMOTIONS"] }] },
+    });
+    const moved = await order(["new", "vip", "promos"]);
+    expect(moved.map((t) => t.id)).toEqual(["other", "new", "vip", "promos"]);
+    expect(moved.map((t) => t.labels)).toEqual([[], ["UNREAD"], ["IMPORTANT"], ["CATEGORY_PROMOTIONS"]]);
+    // Both important threads are unread, so they went to Unread with the four others.
+    expect(moved[1]!.count).toBe(6);
+    expect(moved[2]!.count).toBe(0);
+    expect(await call<SplitTab[]>("/api/splits")).toEqual(moved);
+    // Ones it doesn't know are ignored, and ones left out keep their order at the end.
+    expect((await order(["promos", "gone"])).map((t) => t.id)).toEqual(["other", "promos", "new", "vip"]);
+    await expect(order("promos")).rejects.toThrow(/400/);
+  });
+
   it("refuses splits without a name or with labels Tern doesn't know", async () => {
     const { call } = await signedInApp();
     await expect(call("/api/splits", { method: "PUT", body: { splits: [{ name: " ", labels: ["IMPORTANT"] }] } })).rejects.toThrow(/400/);
@@ -120,6 +139,15 @@ describe("labels another mail app keeps for itself", () => {
     // A new split doesn't get them.
     await call("/api/splits", { method: "PUT", body: { splits: [{ name: "Other", labels: ["Label_travel"] }] } });
     expect((await getSplits(db))[0]!.labels).toEqual(["Label_travel"]);
+  });
+
+  it("keeps them when the splits change order", async () => {
+    const { db, call } = await withSuperhuman();
+    const [, trips] = await call<SplitTab[]>("/api/splits");
+    await call("/api/splits", { method: "PUT", body: { splits: [trips, { id: "vip", name: "Important", labels: ["IMPORTANT"] }] } });
+    await call("/api/splits/order", { method: "PUT", body: { ids: ["vip", "trips"] } });
+    expect((await getSplits(db)).map((s) => s.id)).toEqual(["vip", "trips"]);
+    expect((await getSplits(db))[1]!.labels).toContain("L1");
   });
 
   it("can still rename a split made only of them", async () => {

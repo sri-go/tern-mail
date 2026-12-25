@@ -12,13 +12,19 @@ final class SideMenuPull {
     @ObservationIgnored private var start: CGFloat?
     @ObservationIgnored private var dropped = Date.distantPast
     /// A finger lifted off after a drag is still on the row it began on, and that's no tap.
-    var takesTaps: Bool { start == nil && dropped.timeIntervalSinceNow < -0.15 }
+    var takesTaps: Bool { start == nil && !holding && dropped.timeIntervalSinceNow < -0.15 }
+
+    /// A split in it is being moved, so it stays where it is.
+    @ObservationIgnored var holding = false {
+        didSet { if !holding { dropped = .now } }
+    }
 
     func open() { settle(true) }
     func close() { settle(false) }
 
     /// The finger has moved this far to the right.
     func drag(_ x: CGFloat) {
+        guard !holding else { return }
         appear()
         let from = start ?? out
         start = from
@@ -50,7 +56,7 @@ final class SideMenuPull {
 }
 
 /// Everywhere in Tern, in a panel from the left edge: the views that aren't lists of mail, the inbox and its
-/// splits, the other mailboxes, your accounts and Settings.
+/// splits, the other mailboxes, your accounts and Settings. Hold a split and drag it to move it among the others.
 struct SideMenu: View {
     enum Screen { case calendar, cleanup, settings }
 
@@ -103,13 +109,17 @@ private struct SideMenuPanel: View {
     let chosen: String
     let open: (String) -> Void
     let show: (SideMenu.Screen) -> Void
+    /// The split being moved.
+    @State private var lift: SplitLift?
+    @State private var rowHeight: CGFloat = 44
+    private static let gap: CGFloat = 2
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             account
                 .padding(EdgeInsets(top: 16, leading: 18, bottom: 10, trailing: 14))
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Self.gap) {
                     places(model.todayPlaces)
                     if chosen == SectionBar.review || model.offersReview {
                         row("Review", icon: "text.bubble", count: model.pendingCount, on: chosen == SectionBar.review) { open(SectionBar.review) }
@@ -127,7 +137,7 @@ private struct SideMenuPanel: View {
                     }
                     // Apart, since a split and a mailbox can share a name.
                     heading("Inbox")
-                    places(model.inboxPlaces + model.otherPlaces.filter(\.inInbox))
+                    inbox
                     heading("Mailboxes")
                     places(model.otherPlaces.filter { !$0.inInbox })
                 }
@@ -136,6 +146,10 @@ private struct SideMenuPanel: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .sensoryFeedback(.impact, trigger: lift?.id) { _, now in now != nil }
+            .sensoryFeedback(.selection, trigger: lift?.to) { was, now in was != nil && now != nil }
+            // One that comes or goes meanwhile leaves the places wrong, so it's put back.
+            .onChange(of: model.inboxPlaces.map(\.id)) { lift = nil }
             Divider()
                 .padding(.horizontal, 18)
             row("Settings", icon: "gearshape") { show(.settings) }
@@ -195,6 +209,53 @@ private struct SideMenuPanel: View {
         }
     }
 
+    /// The inbox, its splits, which can be moved, and the labels.
+    private var inbox: some View {
+        let splits = model.inboxPlaces.map(\.id).filter { $0.hasPrefix("split:") }
+        return ForEach(model.inboxPlaces + model.otherPlaces.filter(\.inInbox)) { place in
+            let at = splits.firstIndex(of: place.id)
+            let up = lift?.id == place.id
+            row(place.name, icon: place.icon, count: place.count, on: place.id == chosen) { open(place.id) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
+                .background {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color(scheme == .dark ? .tertiarySystemBackground : .systemBackground))
+                        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+                        .opacity(up ? 1 : 0)
+                }
+                .scaleEffect(up ? 1.02 : 1)
+                .animation(Motion.quick, value: up)
+                .offset(y: at.flatMap { lift?.offset($0) } ?? 0)
+                // The one that's held stays under the finger.
+                .animation(up ? nil : Motion.move, value: lift?.to)
+                .zIndex(up ? 1 : 0)
+                .gesture(HoldAndDrag(enabled: at != nil && splits.count > 1) { step in
+                    guard let at else { return }
+                    switch step {
+                    case .began:
+                        pull.holding = true
+                        lift = SplitLift(id: place.id, from: at, sizes: splits.map { _ in rowHeight }, gap: Self.gap)
+                    case .moved(let distance): lift?.move(distance)
+                    case .ended:
+                        pull.holding = false
+                        guard let lift else { return }
+                        withAnimation(Motion.move) {
+                            self.lift = nil
+                            move(place, to: lift.to)
+                        }
+                    }
+                })
+                .accessibilityActions {
+                    if let at {
+                        if at > 0 { Button("Move Up") { move(place, to: at - 1) } }
+                        if at < splits.count - 1 { Button("Move Down") { move(place, to: at + 1) } }
+                    }
+                }
+        }
+    }
+
+    private func move(_ place: MailPlace, to at: Int) { model.moveSplit(String(place.id.dropFirst("split:".count)), to: at) }
+
     private func row(_ title: String, icon: String, count: Int = 0, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             guard pull.takesTaps else { return }
@@ -224,6 +285,39 @@ private struct SideMenuPanel: View {
         }
         .buttonStyle(PressStyle(shrinks: false))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A finger that rests on a row and then moves up or down. One of SwiftUI's own would keep the list from scrolling.
+private struct HoldAndDrag: UIGestureRecognizerRepresentable {
+    enum Step { case began, moved(CGFloat), ended }
+
+    let enabled: Bool
+    let act: (Step) -> Void
+
+    final class Coordinator { var start: CGFloat = 0 }
+
+    func makeCoordinator(converter _: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context _: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.minimumPressDuration = 0.3
+        return press
+    }
+
+    func updateUIGestureRecognizer(_ press: UILongPressGestureRecognizer, context _: Context) { press.isEnabled = enabled }
+
+    func handleUIGestureRecognizerAction(_ press: UILongPressGestureRecognizer, context: Context) {
+        // On the screen, as the row itself moves.
+        let y = press.location(in: nil).y
+        switch press.state {
+        case .began:
+            context.coordinator.start = y
+            act(.began)
+        case .changed: act(.moved(y - context.coordinator.start))
+        case .ended, .cancelled, .failed: act(.ended)
+        default: break
+        }
     }
 }
 

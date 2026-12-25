@@ -27,7 +27,7 @@ import { providerFor } from "./provider";
 import { PIXEL, readStatusEnabled, recordOpen, setReadStatusEnabled } from "./readstatus";
 import type { SorterSettings } from "./sorter";
 import { classifierFor, parseSorterSettings, runSorter, SORTER_KEY, SorterError, sorterStatus, updateSorterSettings } from "./sorter";
-import { getSplits, listShownSplitTabs, saveSplits, SplitError } from "./splits";
+import { getSplits, listShownSplitTabs, orderSplits, saveSplits, SplitError } from "./splits";
 import { ensureWatch, pushedAccounts, pushEnabled, verifyPushToken, WATCH_KEY, watchEndsSoon } from "./push";
 import { getSignature, MAX_SIGNATURE_LENGTH, setSignature } from "./signature";
 import { setUndoSendSeconds, UNDO_SEND_CHOICES, undoSendSeconds } from "./undosend";
@@ -286,6 +286,17 @@ app.put("/api/splits", async (c) => {
   const body = await c.req.json<{ splits?: unknown }>().catch(() => ({}) as { splits?: unknown });
   try {
     await saveSplits(db(c), body.splits);
+  } catch (err) {
+    if (err instanceof SplitError) return c.json({ error: err.message }, 400);
+    throw err;
+  }
+  return c.json(await listShownSplitTabs(db(c)));
+});
+
+app.put("/api/splits/order", async (c) => {
+  const body = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+  try {
+    await orderSplits(db(c), body.ids);
   } catch (err) {
     if (err instanceof SplitError) return c.json({ error: err.message }, 400);
     throw err;
