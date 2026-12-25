@@ -92,7 +92,7 @@ final class Tap: XCTestCase {
         drag(140, y, by: 50); check(ana.exists && !says("Snooze until"), "a short pull does nothing")
         drag(330, y, by: -180, held: "t05-held-snooze"); sleep(1); snap("t06-snooze")
         let sheet = says("Tomorrow"); check(sheet, "far to the left asks until when")
-        if sheet { if let close = app.buttons.matching(identifier: "Close").allElementsBoundByIndex.max(by: { $0.frame.minY < $1.frame.minY }) { close.tap() }; sleep(2) }
+        if sheet { button("Cancel").tap(); sleep(2) }
         check(ana.isHittable, "back in the list")
         drag(60, ana.frame.midY, by: 200, held: "t07-held-done"); sleep(1); snap("t08-done")
         check(!row("Q1 roadmap").exists, "far to the right is Done")

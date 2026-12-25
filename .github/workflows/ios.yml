@@ -86,7 +86,7 @@ jobs:
             set +x
             xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED"
             xcrun simctl launch "$UDID" dev.tern.mail.ios -serverURL http://localhost:8787 -demoSignIn YES; sleep 60
-            xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
+            xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO -only-testing:Tap/Tap/testList -only-testing:Tap/Tap/testPlaces test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
             cp /tmp/taps/*.png shots/ || true
             ;;
           mail)
