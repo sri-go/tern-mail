@@ -303,8 +303,8 @@ struct ThreadList: View {
                 LoadingIndicator()
             }
         }
-        .snoozeSheet(Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } })) { date in
-            if let thread = snoozing { Task { await model.perform(.snooze(date), on: thread) } }
+        .snoozeSheet($snoozing) { thread, date in
+            Task { await model.perform(.snooze(date), on: thread) }
         }
     }
 

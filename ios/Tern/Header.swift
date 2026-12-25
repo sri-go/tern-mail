@@ -363,6 +363,12 @@ extension View {
     func snoozeSheet(_ shown: Binding<Bool>, pick: @escaping (Date) -> Void) -> some View {
         sheet(isPresented: shown) { SnoozeChoices(pick: pick) }
     }
+
+    /// The same for one of several emails. The sheet holds on to which, since closing it clears `thread` before the
+    /// time you picked gets here.
+    func snoozeSheet(_ thread: Binding<ThreadSummary?>, pick: @escaping (ThreadSummary, Date) -> Void) -> some View {
+        sheet(item: thread) { thread in SnoozeChoices { pick(thread, $0) } }
+    }
 }
 
 private struct SnoozeChoices: View {

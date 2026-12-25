@@ -84,9 +84,7 @@ struct TodayView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .snoozeSheet(Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } })) { date in
-            if let thread = snoozing { act(.snooze(date), on: thread) }
-        }
+        .snoozeSheet($snoozing) { thread, date in act(.snooze(date), on: thread) }
         .task {
             await debugAnswerToday(model) {
                 open($0)
