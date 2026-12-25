@@ -5,8 +5,6 @@ import WebKit
 struct MessageBodyView: View {
     @Environment(AppModel.self) private var model
     let message: Message
-    /// The HTML's corner radius; 0 where it runs edge to edge.
-    var cornerRadius: CGFloat = 8
     #if os(iOS)
     private static let font = Font.body
     #else
@@ -16,7 +14,7 @@ struct MessageBodyView: View {
     var body: some View {
         if message.hasHTML {
             MailHTMLView(id: message.id, html: message.bodyHtml, files: message.attachments ?? [], api: model.api)
-                .clipShape(.rect(cornerRadius: cornerRadius))
+                .clipShape(.rect)
         } else {
             Text(MailLinkPolicy.linked(message.displayBody))
                 .font(Self.font)

@@ -484,7 +484,7 @@ struct MacMessageCard: View {
             .padding(.vertical, 18)
             // HTML mail runs the full width of the pane, with no box of its own.
             if message.hasHTML {
-                MessageBodyView(message: message, cornerRadius: 0)
+                MessageBodyView(message: message)
             }
             if message.attachments?.isEmpty == false {
                 AttachmentList(message: message)
