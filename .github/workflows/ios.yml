@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [mail, places, write]
+        part: [taps, mail, places, write]
     steps:
       - uses: actions/checkout@v4
       - name: Pick the newest Xcode
@@ -79,6 +79,15 @@ jobs:
           look() { xcrun simctl ui "$UDID" appearance $1; }
           look light
           case ${{ matrix.part }} in
+          taps)
+            mkdir -p /tmp/taps
+            brew install xcodegen >/dev/null 2>&1
+            (cd .github/tmp-tap && xcodegen >/dev/null)
+            set +x
+            xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | grep -E "error:|SUCCEEDED|FAILED"
+            xcodebuild -project .github/tmp-tap/Tap.xcodeproj -scheme Tap -destination "id=$UDID" -derivedDataPath /tmp/tapdd CODE_SIGNING_ALLOWED=NO test-without-building 2>&1 | grep -E "TAP |error:|passed|failed" || true
+            cp /tmp/taps/*.png shots/ || true
+            ;;
           mail)
             shoot inbox ""
             put splits '{"splits":[{"id":"important","name":"Important","labels":["IMPORTANT"]},{"id":"starred","name":"Starred","labels":["STARRED"]},{"id":"promos","name":"Promos","labels":["CATEGORY_PROMOTIONS"]}]}' -X PUT
