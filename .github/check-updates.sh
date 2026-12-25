@@ -31,6 +31,7 @@ for n in 1 2 3; do
   ditto -c -k --sequesterRsrc --keepParent "$copy" "$work/$n.zip"
 done
 
+server=
 serve() { python3 -m http.server 8099 --directory "$work/feed" >> "$work/server.log" 2>&1 & server=$!; }
 publish() { # publish <build> [without its download]
   local attrs; attrs=$(printf '%s' "$private" | "$sparkle/sign_update" --ed-key-file - "$work/$1.zip")
@@ -80,7 +81,7 @@ lands_on() {
 }
 stop() { [ -z "$(pid)" ] || kill $(pid); while [ -n "$(pid)" ]; do sleep 0.2; done; sleep 3; }
 start() { # start <seconds between checks>: build 1 is open and build 2 is ready
-  stop; kill "${server:-0}" 2>/dev/null || true
+  stop; [ -z "$server" ] || kill "$server" 2>/dev/null || true
   rm -rf "$app" "$work"/feed/* "$HOME/Library/Caches/$id"; ditto "$work/1/Tern.app" "$app"
   defaults delete "$id" >/dev/null 2>&1 || true
   defaults write "$id" checkForUpdatesEvery -float "$1"
