@@ -343,7 +343,7 @@ struct RecipientFields<Buttons: View>: View {
                 AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer, onNext: { inSubject = true })
             }
             TextField("Subject", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color.soft), axis: .vertical)
-                .bigTitle(34)
+                .bigTitle(TypeSize.subject)
                 .lineLimit(1...4)
                 .focused($inSubject)
                 .submitLabel(.next)

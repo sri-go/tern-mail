@@ -93,7 +93,7 @@ struct PassCard: View {
     private static let stub: CGFloat = 74
     /// Two of the widest codes, such as MDW, fit side by side with the bill between them.
     #if os(iOS)
-    private static let code: CGFloat = 44
+    private static let code: CGFloat = 38
     #else
     private static let code: CGFloat = 38
     #endif
@@ -213,7 +213,7 @@ struct PassCard: View {
         let inside = booking.started(now)
         return VStack(alignment: .leading, spacing: 6) {
             Text(Booking.dayName(inside ? booking.endDay ?? booking.day : booking.day, now: now))
-                .bigTitle(40)
+                .bigTitle(TypeSize.card)
                 .minimumScaleFactor(0.5)
             Text(inside ? hour("Check out", "by", booking.endTime) : hour("Check in", "from", booking.time))
         }
@@ -226,7 +226,7 @@ struct PassCard: View {
     private var ride: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(Booking.clock(booking.time) ?? "")
-                .bigTitle(40)
+                .bigTitle(TypeSize.card)
             Text([booking.from?.name, booking.to?.name].compactMap(\.self).joined(separator: " to "))
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)

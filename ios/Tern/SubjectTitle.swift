@@ -15,7 +15,7 @@ struct SubjectTitle: View {
     @State private var frame = CGRect.zero
 
     /// A long subject is set smaller, so it still leaves room for the email.
-    private var size: CGFloat { subject.count > 70 ? 28 : subject.count > 34 ? 36 : TypeSize.subject }
+    private var size: CGFloat { subject.count > 70 ? 22 : subject.count > 34 ? 25 : TypeSize.subject }
 
     var body: some View {
         words

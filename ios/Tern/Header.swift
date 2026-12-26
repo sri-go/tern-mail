@@ -17,7 +17,7 @@ enum Header {
     /// The row of icons.
     static let row: CGFloat = 52
     /// The title and the room under it.
-    static let title: CGFloat = 90
+    static let title: CGFloat = 56
     /// How far the line is below the status bar.
     static let height = row + title
 }
@@ -103,9 +103,9 @@ struct MailHeader<Leading: View, Trailing: View>: View {
 
     private func name(folded: CGFloat, pulled: CGFloat) -> some View {
         // Small enough to sit between the icons.
-        let small = min(0.4, max(width - 280, 80) / max(titleWidth, 1))
+        let small = min(0.6, max(width - 280, 80) / max(titleWidth, 1))
         let scale = 1 - (1 - small) * folded
-        let height: CGFloat = 72
+        let height: CGFloat = 44
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .bigTitle()
@@ -127,7 +127,7 @@ struct MailHeader<Leading: View, Trailing: View>: View {
         .frame(height: height)
         .padding(.leading, Look.margin - 3)
         .padding(.trailing, Look.margin)
-        .offset(x: folded * 96, y: Header.row + 2 + (( Header.row - height * small) / 2 - Header.row - 2) * folded + pulled * 0.75)
+        .offset(x: folded * 96, y: Header.row + ((Header.row - height * small) / 2 - Header.row) * folded + pulled * 0.75)
         .opacity(1 - Double(min(max((pulled - 16) / 28, 0), 1)))
         .allowsHitTesting(false)
     }
@@ -136,9 +136,9 @@ struct MailHeader<Leading: View, Trailing: View>: View {
     private func caret(_ pulled: CGFloat) -> some View {
         Rectangle()
             .fill(Color.ink)
-            .frame(width: 2, height: 50)
+            .frame(width: 2, height: 34)
             .scaleEffect(y: min(max((pulled - 16) / (SearchPull.enough - 16), 0), 1), anchor: .bottom)
-            .offset(x: Look.margin, y: Header.row + 12 + pulled * 0.75)
+            .offset(x: Look.margin, y: Header.row + 5 + pulled * 0.75)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
     }
@@ -207,7 +207,7 @@ struct ScreenTitle: View {
                 .padding(.leading, Look.margin - 3)
                 .padding(.trailing, Look.margin)
                 .padding(.top, 2)
-                .padding(.bottom, 16)
+                .padding(.bottom, 12)
                 .accessibilityAddTraits(.isHeader)
             if line { Rule() }
         }

@@ -95,15 +95,18 @@ extension View {
 
 enum TypeSize {
     #if os(iOS)
-    static let big: CGFloat = 60
-    static let subject: CGFloat = 46
-    static let heading: CGFloat = 28
-    static let smallHeading: CGFloat = 22
+    static let big: CGFloat = 34
+    static let subject: CGFloat = 28
+    static let heading: CGFloat = 22
+    static let smallHeading: CGFloat = 19
+    /// On a package or a pass.
+    static let card: CGFloat = 30
     #else
     static let big: CGFloat = 44
     static let subject: CGFloat = 44
     static let heading: CGFloat = 22
     static let smallHeading: CGFloat = 18
+    static let card: CGFloat = 40
     #endif
 }
 

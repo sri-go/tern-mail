@@ -64,7 +64,7 @@ struct ParcelBox: View {
             Flap().fill(Color.sand)
             VStack(alignment: .leading, spacing: 0) {
                 Text(day)
-                    .bigTitle(40)
+                    .bigTitle(TypeSize.card)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .padding(.trailing, 40)

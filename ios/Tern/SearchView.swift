@@ -69,7 +69,7 @@ struct SearchScreen: View {
                     }
                 }
             }
-            .frame(minHeight: 70)
+            .frame(minHeight: 52)
             .padding(.leading, Look.margin - 2)
             .padding(.trailing, Look.margin - 9)
             SearchChips(query: query) { suggestion in
