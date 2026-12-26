@@ -115,7 +115,6 @@ struct MacSettingsView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(Accounts.self) private var accounts
-    @Environment(\.colorScheme) private var scheme
     /// Opens where you left it.
     @AppStorage("settingsPage") private var page = Page.account
     /// Held here, since it shows only once and you may look at another page before copying it.
@@ -131,9 +130,8 @@ struct MacSettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             side
-                .frame(width: 210)
-                .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
-            Divider()
+                .frame(width: 216)
+            Upright()
                 .ignoresSafeArea()
             Group {
                 if model.signedIn {
@@ -141,19 +139,20 @@ struct MacSettingsView: View {
                         // Each page starts at its top.
                         ScrollView { current }
                             .scrollBounceBehavior(.basedOnSize)
+                            .scrollEdgeEffectHidden(true, for: .all)
                             .id(page)
                             .environment(\.foundSetting, lit)
                             .task(id: jump?.count) { await point(scroller) }
                     }
                 } else {
-                    ContentUnavailableView("You're signed out", systemImage: "person.crop.circle",
-                                           description: Text("Sign in from Tern's main window to change your settings."))
+                    EmptyNote("You\'re signed out", "Sign in from Tern's main window to change your settings.")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MacComposeColors.page(scheme))
+            .background { Color.paper.ignoresSafeArea() }
         }
-        .frame(width: 800, height: 540)
+        .frame(width: 840, height: 600)
+        .background { Color.paper.ignoresSafeArea() }
         .focusedSceneValue(\.searchSettings) { searching = true }
         .task(id: model.signedIn) {
             if model.signedIn { await model.loadSorter() } else { newToken = nil }
@@ -181,9 +180,8 @@ struct MacSettingsView: View {
         let found = Setting.matching(text, in: accounts)
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search settings", text: $text)
+                LineIcon("magnifyingglass", size: 17)
+                TextField("Search settings", text: $text, prompt: Text("Search settings").foregroundStyle(Color.soft))
                     .textFieldStyle(.plain)
                     .focused($searching)
                     .onSubmit { open(found, at: selection) }
@@ -195,23 +193,29 @@ struct MacSettingsView: View {
                         return .handled
                     }
                 if !text.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
-                        .labelStyle(.iconOnly)
+                    Button { text = "" } label: { LineIcon("xmark", size: 14) }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Clear")
                 }
             }
-            .font(.system(size: 13))
+            .font(.tern(size: 13))
             .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(Color.primary.opacity(0.07), in: .rect(cornerRadius: 8))
-            .padding(EdgeInsets(top: 10, leading: 12, bottom: 8, trailing: 12))
+            .frame(height: 34)
+            .overlay { Rectangle().strokeBorder(searching ? Color.brightPine : Color.line, lineWidth: Look.line) }
+            .padding(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
-                List(selection: Binding<Page?>(get: { page }, set: { if let new = $0 { page = new } })) {
-                    ForEach(Page.allCases) { Label($0.title, systemImage: $0.icon) }
+                ForEach(Page.allCases) { one in
+                    Button { page = one } label: {
+                        HStack(spacing: 12) {
+                            LineIcon(one.icon, size: 19)
+                            Text(one.title)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .buttonStyle(MacSidebarButton(on: one == page))
+                    .accessibilityAddTraits(one == page ? .isSelected : [])
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
+                Spacer(minLength: 0)
             } else {
                 matches(found)
             }
@@ -223,39 +227,35 @@ struct MacSettingsView: View {
     private func matches(_ found: [Setting]) -> some View {
         if found.isEmpty {
             Text("No settings found")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .font(.tern(size: 13))
+                .foregroundStyle(.softer)
                 .padding(.top, 12)
             Spacer(minLength: 0)
         } else {
             ScrollViewReader { scroller in
                 ScrollView {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 0) {
                         ForEach(Array(found.enumerated()), id: \.element) { i, setting in
                             Button { open(found, at: i) } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: setting.page.icon)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 18)
+                                    LineIcon(setting.page.icon, size: 18)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(setting.rawValue)
-                                            .font(.system(size: 13))
+                                            .font(.tern(size: 13))
                                         Text(setting.page.title)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(.secondary)
+                                            .font(.tern(size: 11))
+                                            .foregroundStyle(.softer)
                                     }
                                     Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(Color.primary.opacity(i == selection ? 0.09 : 0), in: .rect(cornerRadius: 8))
-                                .contentShape(.rect)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 7)
+                                .chosenRow(i == selection)
                             }
-                            .buttonStyle(PressStyle(shrinks: false))
+                            .buttonStyle(PressStyle())
                             .accessibilityAddTraits(i == selection ? .isSelected : [])
                         }
                     }
-                    .padding(.horizontal, 10)
                     .padding(.bottom, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -304,20 +304,21 @@ struct MacSettingsView: View {
     // ---------- the page ----------
 
     private var current: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(page.title)
-                    .font(.system(size: 26))
+                    .bigTitle()
                     .accessibilityAddTraits(.isHeader)
                 // Each account has its own.
                 if page != .account, let email = model.sendsFrom {
                     Text(email)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(.tern(size: 13))
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, SettingsCard<EmptyView>.side)
+            .padding(.bottom, 16)
             switch page {
             case .account: AccountPage()
             case .inbox: InboxPage()
@@ -325,7 +326,8 @@ struct MacSettingsView: View {
             case .agents: AgentsPage(newToken: $newToken)
             }
         }
-        .padding(EdgeInsets(top: 4, leading: 32, bottom: 32, trailing: 32))
+        .buttonStyle(.square(small: true))
+        .padding(.bottom, 32)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -369,11 +371,11 @@ private struct AccountPage: View {
                         AccountBadge(account: other, size: 28)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(other.email)
-                                .font(.system(size: 14))
+                                .font(.tern(size: 14))
                             if let note = other.note {
                                 Text(note)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(other.problem == nil ? Color.secondary : Color.red)
+                                    .font(.tern(size: 12.5))
+                                    .foregroundStyle(other.problem == nil ? Color.secondary : Color.problem)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -399,6 +401,7 @@ private struct AccountPage: View {
                     .popover(isPresented: $choosingCalendars, arrowEdge: .bottom) {
                         CalendarChoices()
                             .frame(width: 340, height: 420)
+                            .ternLook()
                     }
             }
             SettingsRow(.server, model.serverURL)
@@ -460,7 +463,7 @@ private struct InboxPage: View {
                         .accessibilityLabel("Open Clean Up")
                 }
             }
-            .sheet(isPresented: $cleaning) { MacCleanupSheet().environment(model) }
+            .sheet(isPresented: $cleaning) { MacCleanupSheet().environment(model).ternLook() }
         }
         SettingsCard {
             VStack(alignment: .leading, spacing: 0) {
@@ -476,13 +479,15 @@ private struct InboxPage: View {
             .found(.splits)
         }
         .sheet(isPresented: $showingLessons) {
-            NavigationStack { LessonsPage() }
+            NavigationStack { LessonsPage(root: true) }
                 .environment(model)
+                .ternLook()
                 .frame(width: 520, height: 480)
         }
         .sheet(isPresented: $editingSplits) {
             NavigationStack { SplitsEditor() }
                 .environment(model)
+                .ternLook()
                 .frame(width: 520, height: 560)
         }
     }
@@ -565,8 +570,8 @@ private struct AgentsPage: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text("Copy it now. It shows only once.")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
+                            .font(.tern(size: 12.5))
+                            .foregroundStyle(.softer)
                     }
                     Spacer(minLength: 0)
                     // A new one hasn't been copied yet.
@@ -576,9 +581,10 @@ private struct AgentsPage: View {
             }
         }
         Text("Agents can read, sort and draft. Only you can send.")
-            .font(.system(size: 12.5))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 24)
+            .font(.tern(size: 12.5))
+            .foregroundStyle(.softer)
+            .padding(.horizontal, SettingsCard<EmptyView>.side)
+            .padding(.top, 4)
     }
 
     private func makeToken() {
@@ -588,28 +594,22 @@ private struct AgentsPage: View {
 
 // ---------- pieces ----------
 
-/// A card like the composer's, with a line between its rows.
+/// Settings that belong together, with a line over each.
 private struct SettingsCard<Rows: View>: View {
-    @Environment(\.colorScheme) private var scheme
+    static var side: CGFloat { 32 }
     @ViewBuilder let rows: Rows
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group(subviews: rows) { rows in
                 ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider() }
+                    Rule()
                     row
+                        .padding(.horizontal, Self.side)
                 }
             }
         }
-        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            MacComposeColors.card(scheme)
-                .clipShape(.rect(cornerRadius: 10))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.08), radius: 8, y: 3)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)).allowsHitTesting(false))
     }
 }
 
@@ -630,16 +630,16 @@ private struct SettingsRow<Control: View>: View {
             // Room for the found setting's line between the two.
             VStack(alignment: .leading, spacing: 5) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.tern(size: 14))
                     .overlay(alignment: .bottom) { FoundLine(setting: setting) }
                 Text(detail)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
+                    .font(.tern(size: 12.5))
+                    .foregroundStyle(.softer)
                     .textSelection(.enabled)
                 if let problem {
                     Text(problem)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.red)
+                        .font(.tern(size: 12.5))
+                        .foregroundStyle(Color.problem)
                         .textSelection(.enabled)
                 }
             }
@@ -647,7 +647,7 @@ private struct SettingsRow<Control: View>: View {
             Spacer(minLength: 0)
             control
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .tint(.control)
         }
         .padding(.vertical, 15)
         .found(setting, partOfMore: [.account, .splits, .signature].contains(setting))
@@ -661,8 +661,8 @@ private struct FoundMark: ViewModifier {
 
     func body(content: Content) -> some View {
         content.background {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.accentColor.opacity(found == setting ? 0.16 : 0))
+            Rectangle()
+                .fill(found == setting ? Color.wash : .clear)
                 .padding(.horizontal, -14)
                 .padding(.vertical, 5)
                 .id(setting)
@@ -681,7 +681,7 @@ private struct FoundLine: View {
     var body: some View {
         Squiggle()
             .trim(from: 0, to: drawn)
-            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            .stroke(Color.brightPine, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             .frame(height: 2.5)
             // Just under the letters, in the gap above the text that explains the setting.
             .offset(y: 3)
@@ -749,40 +749,35 @@ struct MacSignInView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 22) {
-            Image(systemName: "bird.fill")
-                .font(.system(size: 40, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 84, height: 84)
-                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 20))
-            VStack(spacing: 6) {
-                Text("Tern")
-                    .font(.largeTitle.bold())
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
+                TernName(height: 84)
                 Text("Your agents sort and draft. Only you send.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             TextField("Server", text: $model.serverURL)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 320)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12)
+                .frame(width: 340, height: 40)
+                .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) }
             if let error {
                 Text(error)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
+                    .foregroundStyle(Color.problem)
+                    .frame(maxWidth: 360, alignment: .leading)
             }
             Button {
                 Task { await signIn() }
             } label: {
-                BusyLabel(title: "Sign In", busy: busy).frame(width: 120)
+                BusyLabel(title: "Sign In", busy: busy).frame(minWidth: 100)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(.filled)
             .keyboardShortcut(.defaultAction)
             .disabled(busy)
         }
+        .font(.tern(size: 14))
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.paper.ignoresSafeArea() }
     }
 
     private func signIn() async {

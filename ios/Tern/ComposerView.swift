@@ -3,11 +3,11 @@ import SwiftUI
 
 /// The measures every line of the phone's composer shares.
 enum PhoneCompose {
-    static let margin: CGFloat = 20
+    static let margin = Look.margin
     /// From the start of a label to the start of what's typed beside it, and of the address up top.
-    static let labels: CGFloat = 54
+    static let labels: CGFloat = 48
     /// How tall a line is, at least.
-    static let line: CGFloat = 52
+    static let line: CGFloat = 48
 }
 
 /// Writing on the phone: one plain page, with everything you can do to it in a bar above the
@@ -28,18 +28,14 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ComposeHeader(title: writer.title) { dismiss() }
-            Divider()
+            ComposeHeader(writer: writer, pickTime: $pickTime, close: { dismiss() }, send: send)
             ScrollView {
                 VStack(spacing: 0) {
                     RecipientFields(writer: writer, startsInTo: !isReply && writer.fields.to.isEmpty, onDone: control.focus)
                     if !writer.files.isEmpty || !writer.uploads.isEmpty {
                         DraftFiles(writer: writer)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 4)
-                            .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 14))
                             .padding(.horizontal, PhoneCompose.margin)
-                            .padding(.bottom, 14)
+                            .padding(.top, 14)
                     }
                     text
                 }
@@ -53,20 +49,21 @@ struct ComposerView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
-            .safeAreaBar(edge: .bottom) {
-                VStack(spacing: 8) {
+            .scrollEdgeEffectHidden(true, for: .all)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 0) {
                     if let error = writer.error { ComposeProblem(text: error) { writer.error = nil } }
                     if writer.isWritten { WrittenChoices(writer: writer) }
-                    ComposeBar(writer: writer, control: control, pickPhotos: $pickPhotos, pickFiles: $pickFiles, pickTime: $pickTime,
-                               send: send) {
+                    Rule()
+                    ComposeBar(writer: writer, control: control, pickPhotos: $pickPhotos, pickFiles: $pickFiles, pickTime: $pickTime, send: send) {
                         // Throwing it away can't be undone.
                         if writer.worthKeeping { discarding = true } else { discard() }
                     }
                 }
-                .padding(.horizontal, PhoneCompose.margin)
-                .padding(.vertical, 8)
+                .background(Color.paper)
             }
         }
+        .paperSheet()
         .disabled(writer.sending)
         .confirmationDialog("Discard this draft?", isPresented: $discarding, titleVisibility: .visible) {
             Button("Discard", role: .destructive, action: discard)
@@ -104,7 +101,7 @@ struct ComposerView: View {
                 .overlay(alignment: .topLeading) {
                     if writer.fields.body.isEmpty {
                         placeholder
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.softer)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -112,21 +109,21 @@ struct ComposerView: View {
             SignaturePreview(writer: writer)
             KeptHereNote(writer: writer)
             if writer.forwardOf != nil {
-                Label("The forwarded email goes below this.", systemImage: "arrowshape.turn.up.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Label("The forwarded email goes below this.", icon: "arrowshape.turn.up.right")
+                    .font(.tern(.caption))
+                    .foregroundStyle(.softer)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, PhoneCompose.margin)
-        .padding(.top, 4)
-        .padding(.bottom, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
     }
 
     private var placeholder: Text {
         if writer.drafting { return Text("Writing…") }
         guard writer.canBeWritten else { return Text("Write your message") }
-        return Text("Write your reply, or a few words and tap \(Image(systemName: "sparkles"))")
+        return Text("Write your reply, or a few words and tap \(LineIcon.image("sparkles", size: 18))")
     }
 
     private func send(_ date: Date? = nil) {
@@ -141,56 +138,57 @@ struct ComposerView: View {
     }
 }
 
-/// Which address it goes out from, what it is, and the way out.
+/// The way out, and Send. Hold Send to send it later. Under them, which address it goes out from when you have several.
 private struct ComposeHeader: View {
     @Environment(AppModel.self) private var model
-    let title: String
+    let writer: DraftWriter
+    @Binding var pickTime: Bool
     let close: () -> Void
+    let send: (Date?) -> Void
 
     var body: some View {
-        let email = model.account?.email ?? ""
-        HStack(spacing: 0) {
-            Group {
-                if let letter = email.first { Text(letter.uppercased()) } else { Image(systemName: "person.fill") }
-            }
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(Color(.systemBackground))
-            .frame(width: 40, height: 40)
-            .background(Color.accentColor, in: .circle)
-            .accessibilityHidden(true)
-            .frame(minWidth: PhoneCompose.labels, alignment: .leading)
-            VStack(alignment: .leading, spacing: 1) {
-                if !email.isEmpty {
-                    Text(email)
-                        .font(.subheadline)
-                        .truncationMode(.middle)
-                        .accessibilityLabel("From \(email)")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                IconButton("xmark", "Close", action: close)
+                    .accessibilityHint("Keeps the draft in Review")
+                Text(writer.title)
+                    .foregroundStyle(.softer)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Menu {
+                    SendLaterChoices(picking: $pickTime) { send($0) }
+                } label: {
+                    BusyLabel(title: "Send", busy: writer.sending)
+                } primaryAction: {
+                    send(nil)
                 }
-                Text(title)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.square(.filled, small: true))
+                .menuIndicator(.hidden)
+                .disabled(!writer.canSend)
+                .accessibilityHint("Hold to send later")
+                .padding(.trailing, 9)
             }
-            .lineLimit(1)
-            Spacer(minLength: 12)
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
+            .padding(.horizontal, Look.margin - 9)
+            .padding(.top, 10)
+            if let from = model.sendsFrom {
+                HStack(spacing: 0) {
+                    Text("From")
+                        .foregroundStyle(.softer)
+                        .frame(minWidth: PhoneCompose.labels, alignment: .leading)
+                    Text(from)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(minHeight: PhoneCompose.line)
+                .padding(.horizontal, PhoneCompose.margin)
+                .accessibilityElement(children: .combine)
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel("Close")
-            .accessibilityHint("Keeps the draft in Review")
         }
-        .padding(.horizontal, PhoneCompose.margin)
-        .padding(.top, 18)
-        .padding(.bottom, 14)
+        .padding(.bottom, 4)
     }
 }
 
-/// Floats above the keyboard: adding things and formatting on one side, Send on the other. Hold
-/// Send to send it later.
+/// Along the top of the keyboard, under a line: the ways to format, writing it for you, and what to add.
 private struct ComposeBar: View {
     let writer: DraftWriter
     let control: RichTextControl
@@ -199,108 +197,42 @@ private struct ComposeBar: View {
     @Binding var pickTime: Bool
     let send: (Date?) -> Void
     let discard: () -> Void
-    @State private var formatting = false
 
     private static let height: CGFloat = 52
-    private static let button: CGFloat = 44
 
     var body: some View {
-        GlassEffectContainer {
-            HStack(spacing: 12) {
-                HStack(spacing: 0) {
-                    if formatting {
-                        icon("chevron.left", "Hide format controls", width: 36) { formatting = false }
-                        ViewThatFits(in: .horizontal) {
-                            FormatBar(control: control, tight: true)
-                            ScrollView(.horizontal) { FormatBar(control: control, tight: true) }
-                                .scrollIndicators(.hidden)
-                        }
-                    } else {
-                        more
-                        icon("textformat", "Format") {
-                            formatting = true
-                            control.focus()
-                        }
-                        if writer.canBeWritten { write }
-                    }
-                }
-                .padding(.horizontal, 4)
-                .frame(height: Self.height)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                Spacer(minLength: 0)
-                sendButton
+        HStack(spacing: 0) {
+            Menu {
+                Button("Photos", icon: "photo") { pickPhotos = true }
+                Button("Files", icon: "folder") { pickFiles = true }
+                Divider()
+                Menu("Send later", icon: "clock") { SendLaterChoices(picking: $pickTime) { send($0) } }
+                    .disabled(!writer.canSend)
+                Divider()
+                Button("Discard draft", icon: "trash", role: .destructive, action: discard)
+            } label: {
+                LineIcon("plus", size: 26)
             }
+            .buttonStyle(IconButtonStyle(side: Self.height))
+            .accessibilityLabel("Attach and more")
+            if writer.canBeWritten { write }
+            ScrollView(.horizontal) { FormatBar(control: control, side: Self.height - 6) }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .animation(Motion.quick, value: formatting)
-    }
-
-    private var more: some View {
-        Menu {
-            Button("Photos", systemImage: "photo") { pickPhotos = true }
-            Button("Files", systemImage: "folder") { pickFiles = true }
-            Divider()
-            Menu("Send later", systemImage: "clock") { SendLaterChoices(picking: $pickTime) { send($0) } }
-                .disabled(!writer.canSend)
-            Divider()
-            Button("Discard draft", systemImage: "trash", role: .destructive, action: discard)
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(Color.primary)
-                .frame(width: Self.button, height: Self.button)
-                .background(Color.primary.opacity(0.1), in: .circle)
-                .contentShape(.circle)
-        }
-        .accessibilityLabel("Attach and more")
+        .padding(.horizontal, 6)
+        .frame(height: Self.height)
     }
 
     /// Has Tern write the reply, from what you've typed if there's anything.
     private var write: some View {
         Button { writer.writeForYou() } label: {
-            Group {
-                if writer.drafting { ProgressView() } else { Image(systemName: "sparkles") }
-            }
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(Color.accentColor)
-            .frame(width: Self.button, height: Self.button)
-            .contentShape(.rect)
+            if writer.drafting { ProgressView() } else { LineIcon("sparkles", size: 26) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconButtonStyle(side: Self.height))
         .keyboardShortcut("j", modifiers: .command)
         .disabled(writer.drafting)
         .accessibilityLabel(writer.drafting ? "Writing" : writer.isWritten ? "Try again" : "Write it for me")
-    }
-
-    private var sendButton: some View {
-        Menu {
-            SendLaterChoices(picking: $pickTime) { send($0) }
-        } label: {
-            Group {
-                if writer.sending { ProgressView() } else { Image(systemName: "paperplane.fill") }
-            }
-            .font(.system(size: 19, weight: .medium))
-            // Dark on the lighter accent of dark mode.
-            .foregroundStyle(writer.canSend ? Color(.systemBackground) : Color(.tertiaryLabel))
-            .frame(width: Self.height, height: Self.height)
-            .contentShape(.circle)
-        } primaryAction: {
-            send(nil)
-        }
-        .glassEffect(writer.canSend ? .regular.tint(.accentColor).interactive() : .regular, in: .circle)
-        .disabled(!writer.canSend)
-        .accessibilityLabel("Send")
-        .accessibilityHint("Hold to send later")
-    }
-
-    private func icon(_ name: String, _ label: String, width: CGFloat = button, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: name)
-                .font(.system(size: 18, weight: .medium))
-                .frame(width: width, height: Self.button)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 
@@ -309,25 +241,15 @@ private struct WrittenChoices: View {
     let writer: DraftWriter
 
     var body: some View {
-        HStack(spacing: 0) {
-            choice("Try again") { writer.writeForYou() }
+        HStack(spacing: 8) {
+            Button("Try again") { writer.writeForYou() }
                 .disabled(writer.drafting)
-            Divider().frame(height: 16)
-            choice("Put back") { writer.putBack() }
+            Button("Put back") { writer.putBack() }
+            Spacer(minLength: 0)
         }
-        .font(.subheadline.weight(.medium))
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func choice(_ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(name)
-                .padding(.horizontal, 16)
-                .frame(minHeight: 40)
-                .contentShape(.rect)
-        }
+        .buttonStyle(.square(small: true))
+        .padding(.horizontal, PhoneCompose.margin)
+        .padding(.vertical, 12)
     }
 }
 
@@ -339,17 +261,14 @@ private struct ComposeProblem: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Text(text)
-                .font(.footnote)
-                .foregroundStyle(.red)
+                .font(.tern(.footnote))
+                .foregroundStyle(Color.problem)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Dismiss", systemImage: "xmark", action: close)
+            Button("Dismiss", icon: "xmark", action: close)
                 .labelStyle(.iconOnly)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
                 .buttonStyle(.plain)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, PhoneCompose.margin)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
     }
 }

@@ -8,56 +8,73 @@ struct ReviewView: View {
     @State private var confirmSend: Draft?
 
     var body: some View {
-            List {
-                OfflineRow()
+        ScrollView {
+            // The rule goes between two parts, never above the first.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                OfflineNote()
                 if !model.waitingEmails.isEmpty {
-                    Section("Waiting for a connection") {
+                    part("Waiting for a connection") {
                         ForEach(model.waitingEmails) { WaitingEmailRow(email: $0) }
                     }
                 }
-                if !model.agentDrafts.isEmpty {
-                    Section("Drafts waiting for you") { rows(model.agentDrafts) }
-                }
-                if !model.yourDrafts.isEmpty {
-                    Section("Your drafts") { rows(model.yourDrafts) }
-                }
+                rows(model.agentDrafts)
+                rows(model.yourDrafts)
                 if !model.scheduled.isEmpty {
-                    Section("Scheduled") {
+                    part("Scheduled") {
                         ForEach(model.scheduled) { ScheduledRow(draft: $0) }
                     }
                 }
                 if !model.agentActions.isEmpty {
-                    Section("What your agents did") {
-                        ForEach(model.agentActions) { action in
-                            AgentActionRow(action: action)
-                        }
+                    part("What agents did") {
+                        ForEach(model.agentActions) { AgentActionRow(action: $0) }
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .overlay {
-                if model.nothingToReview {
-                    ContentUnavailableView("Nothing to review", systemImage: "checkmark.seal", description: Text("When an agent drafts a reply or changes your mail, it shows up here."))
-                        // The empty list under it can still be pulled down.
-                        .allowsHitTesting(false)
-                }
+            .padding(.bottom, 24)
+            .animation(Motion.move, value: (model.agentDrafts + model.yourDrafts).map(\.id))
+        }
+        .scrollEdgeEffectHidden(true, for: .all)
+        .overlay {
+            if model.nothingToReview {
+                EmptyNote("Nothing to review", "When an agent drafts a reply or changes your mail, it shows up here.")
+                    .padding(.top, Header.title)
+                    // The empty list under it can still be pulled down.
+                    .allowsHitTesting(false)
             }
-            .task { await model.refreshAll(quietly: true) }
-            .sheet(item: $compose) { writer in
-                ComposerView(writer: writer)
-            }
-            .asksToSend($confirmSend)
+        }
+        .task { await model.refreshAll(quietly: true) }
+        .sheet(item: $compose) { writer in
+            ComposerView(writer: writer)
+        }
+        .asksToSend($confirmSend)
+    }
+
+    private func part<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(title)
+                .smallHeading()
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+        .padding(.horizontal, Look.margin)
+        .padding(.vertical, 24)
     }
 
     private func rows(_ drafts: [Draft]) -> some View {
         ForEach(drafts) { draft in
-            DraftRow(draft: draft) {
-                confirmSend = draft
-            } edit: {
-                compose = DraftWriter(ComposeContext(draft), model: model)
-            } discard: {
-                Task { await model.discardDraft(draft.id) }
+            VStack(spacing: 0) {
+                DraftRow(draft: draft) {
+                    confirmSend = draft
+                } edit: {
+                    compose = DraftWriter(ComposeContext(draft), model: model)
+                } discard: {
+                    Task { await model.discardDraft(draft.id) }
+                }
+                .padding(.horizontal, Look.margin)
+                .padding(.vertical, 24)
+                Rule()
             }
+            .transition(.opacity)
         }
     }
 }
@@ -102,50 +119,60 @@ struct DraftRow: View {
     let edit: () -> Void
     let discard: () -> Void
 
+    private var title: String {
+        if !whole, !draft.subject.isEmpty { return draft.subject }
+        return draft.isMine ? "Your draft" : "Draft"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(draft.isMine ? "Your draft" : "Draft, waiting for you")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                Spacer()
-                Text(Fmt.relative(draft.updatedAt))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                LineIcon("needs", size: 20)
+                    .foregroundStyle(Color.needsYou)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                    .accessibilityHidden(true)
+                Text(title)
+                    .smallHeading()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Text(Fmt.short(draft.updatedAt))
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
+                    .fixedSize()
             }
+            // Everyone it goes to, in full: Send is right below.
             Text(draft.recipients)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(whole ? nil : 1)
-            if !draft.subject.isEmpty, !whole {
-                Text(draft.subject)
-                    .font(.subheadline)
-                    .lineLimit(1)
-            }
+                .font(.tern(.footnote))
+                .foregroundStyle(.softer)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
             Text(draft.content.attributed)
-                .font(whole ? .body : .footnote)
-                .foregroundStyle(whole ? .primary : .secondary)
-                .lineLimit(whole ? nil : 4)
-            DraftExtras(draft: draft)
-            SendProblem(draft: draft)
-            if !draft.reason.isEmpty {
-                Text("Why: \(draft.reason)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .italic()
+                .lineSpacing(3)
+                .lineLimit(whole ? nil : 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 18)
+            VStack(alignment: .leading, spacing: 6) {
+                DraftExtras(draft: draft)
+                SendProblem(draft: draft)
+                if !draft.reason.isEmpty {
+                    Text(draft.reason)
+                        .font(.tern(.footnote))
+                        .foregroundStyle(.softer)
+                }
             }
-            HStack(spacing: 10) {
+            .padding(.top, 12)
+            HStack(spacing: 12) {
                 Button("Send", action: send)
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.filled)
                     .disabled(!draft.hasRecipient)
                 Button("Edit", action: edit)
-                    .buttonStyle(.glass)
+                    .buttonStyle(.outlined)
                 Spacer()
                 Button("Discard", role: .destructive, action: discard)
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.quiet)
             }
-            .padding(.top, 4)
+            .padding(.top, 20)
         }
-        .padding(.vertical, 6)
     }
 }
 
@@ -154,32 +181,27 @@ struct AgentActionRow: View {
     let action: ActionRecord
 
     var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(action.verb): \(action.threadSubject ?? "a thread")")
-                    .font(.subheadline)
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(action.verb)
+                Text(action.threadSubject ?? "A thread")
+                    .foregroundStyle(.softer)
+                    .lineLimit(1)
+                Text([action.reason, Fmt.relative(action.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
                     .lineLimit(2)
-                if !action.reason.isEmpty {
-                    Text(action.reason)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                Text(Fmt.relative(action.createdAt))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             if action.undoneAt != nil {
                 Text("Undone")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
             } else if action.canUndo {
                 Button("Undo") {
                     Task { await model.undo(action.id) }
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+                .buttonStyle(.square(small: true))
             }
         }
     }

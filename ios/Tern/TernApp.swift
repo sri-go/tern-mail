@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct TernApp: App {
+    init() { Timeless.load() }
+
     @State private var accounts = Accounts()
 
     var body: some Scene {
@@ -39,6 +41,8 @@ struct RootView: View {
                 SignInView()
             }
         }
+        .ternLook()
+        .background(Color.paper)
         .animation(Motion.move, value: model.signedIn)
         .task {
             await debugFillAppleCalendar()
@@ -47,7 +51,7 @@ struct RootView: View {
     }
 }
 
-/// The undo bar: a glass capsule that floats above the bottom bar for a few seconds.
+/// The undo bar: a strip along the bottom, under a line, for a few seconds.
 struct ToastView: View {
     /// Off for a second bar on a sheet, so the phone doesn't buzz twice for one change.
     var feels = true
@@ -79,21 +83,28 @@ private struct ToastBar: View {
     @GestureState private var touched = false
 
     var body: some View {
-        HStack(spacing: 16) {
-            Text(toast.text)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(2)
-                .contentTransition(.opacity)
-            if toast.canUndo {
-                Button("Undo") {
-                    Task { await model.undoToast() }
+        VStack(spacing: 0) {
+            Rule()
+                .overlay(alignment: .bottomLeading) {
+                    // What needed you, on its way off the line. It leaves when the time to undo is over.
+                    if let held = toast.heldDraft { LeavingMark(seconds: seconds).id(held) }
                 }
-                .font(.subheadline.weight(.semibold))
+            HStack(spacing: 16) {
+                Text(toast.text)
+                    .lineLimit(2)
+                    .contentTransition(.opacity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if toast.canUndo {
+                    Button("Undo") {
+                        Task { await model.undoToast() }
+                    }
+                    .buttonStyle(.square())
+                }
             }
+            .padding(.horizontal, Look.margin)
+            .frame(minHeight: 76)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .background(Color.paper.ignoresSafeArea(edges: .bottom))
         .offset(y: pull)
         .gesture(
             // Global, since the bar itself moves under the finger.
@@ -116,7 +127,7 @@ private struct ToastBar: View {
         }
         .onDisappear { model.holdingToast = false }
         .accessibilityAction(.escape) { withAnimation(Motion.bar) { model.toast = nil } }
-        .padding(.bottom, 84)
-        .padding(.horizontal, 24)
     }
+
+    private var seconds: Double { Double(model.undoSend?.seconds ?? 10) }
 }

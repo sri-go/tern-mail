@@ -11,10 +11,11 @@ struct SearchScreen: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SearchResults(query: MailQuery.ready(query), typed: query, again: again)
+            SearchResults(query: MailQuery.ready(query), typed: query, again: again) { path.append($0) }
             .scrollDismissesKeyboard(.immediately)
-            .safeAreaBar(edge: .top) { bar }
-            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) { bar }
+            .background(Color.paper)
+            .ownTopRow()
             .navigationDestination(for: ThreadSummary.self) { ThreadDetailView(thread: $0) }
             .task {
                 // Back from an email, what was found matters more than the keyboard.
@@ -43,54 +44,43 @@ struct SearchScreen: View {
     }
 
     private var bar: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                    TextField("Search mail", text: $query)
-                        .focused($typing)
-                        // Or iOS brings the keyboard back with the results, over what was found.
-                        .disabled(!path.isEmpty)
-                        .submitLabel(.search)
-                        .onSubmit { model.remember(search: query) }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityAddTraits(.isSearchField)
-                    if !query.isEmpty {
-                        Button {
-                            query = ""
-                            typing = true
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 32, height: 44)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                IconButton("xmark", "Close", action: close)
+                Spacer()
+            }
+            .padding(.horizontal, Look.margin - 9)
+            .frame(height: Header.row)
+            HStack(spacing: 0) {
+                TextField("Search mail", text: $query, prompt: Text("Search").foregroundStyle(Color.soft))
+                    .bigTitle(TypeSize.subject)
+                    .focused($typing)
+                    // Or iOS brings the keyboard back with the results, over what was found.
+                    .disabled(!path.isEmpty)
+                    .submitLabel(.search)
+                    .onSubmit { model.remember(search: query) }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityAddTraits(.isSearchField)
+                if !query.isEmpty {
+                    IconButton("xmark", "Clear", size: 20) {
+                        query = ""
+                        typing = true
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 6)
-                .frame(minHeight: 44)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .frame(width: 44, height: 44)
-                        .contentShape(.circle)
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Close")
             }
-            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .padding(.leading, Look.margin - 2)
+            .padding(.trailing, Look.margin - 9)
             SearchChips(query: query) { suggestion in
                 if model.recentSearches.contains(suggestion.text) { return again(suggestion.text) }
                 query = suggestion.text
                 typing = true
             }
+            .padding(.bottom, 16)
+            Rule()
         }
-        .padding(.bottom, 8)
+        .background(Color.paper.ignoresSafeArea(edges: .top))
     }
 }
 
@@ -108,22 +98,14 @@ private struct SearchChips: View {
                 HStack(spacing: 8) {
                     ForEach(suggestions) { suggestion in
                         Button { choose(suggestion) } label: {
-                            Label(suggestion.title, systemImage: suggestion.icon)
-                                .font(.subheadline)
-                                .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
-                                .background(.fill.tertiary, in: .capsule)
-                                // Taller than it looks, for the finger.
-                                .padding(.vertical, 4)
-                                .contentShape(.rect)
+                            Text(suggestion.title)
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(.square(small: true))
                         .accessibilityHint(suggestion.ready ? "Adds it to the search" : "Then type what to look for")
                     }
                 }
             }
-            .contentMargins(.horizontal, 16)
+            .contentMargins(.horizontal, Look.margin)
             .scrollIndicators(.hidden)
             // Kept when there's nothing to offer, so what's below stays put.
             .frame(minHeight: 44)
@@ -149,6 +131,7 @@ private struct SearchResults: View {
     let query: String
     let typed: String
     let again: (String) -> Void
+    let open: (ThreadSummary) -> Void
     @State private var results: [ThreadSummary] = []
     @State private var searched = false
     @State private var problem: String?
@@ -159,22 +142,25 @@ private struct SearchResults: View {
                 if typed.isEmpty, !model.recentSearches.isEmpty { recent }
             } else {
                 ForEach(results) { thread in
-                    NavigationLink(value: thread) {
-                        ThreadRow(thread: thread)
-                    }
+                    Button { open(thread) } label: { ThreadRow(thread: thread, found: query) }
+                        .buttonStyle(RowButtonStyle())
+                        .plainRow()
                 }
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .scrollEdgeEffectHidden(true, for: .all)
         .overlay {
             if query.isEmpty {
                 if typed.isEmpty, model.recentSearches.isEmpty {
-                    ContentUnavailableView("Search your mail", systemImage: "magnifyingglass", description: Text("Find a sender, a subject or words in a message."))
+                    EmptyNote("Search your mail", "Find a sender, a subject or words in a message.")
                 }
             } else if let problem, results.isEmpty {
-                ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(problem))
+                EmptyNote("Couldn't search", problem)
             } else if searched && results.isEmpty {
-                ContentUnavailableView.search(text: query)
+                EmptyNote("Nothing found", "No email matches “\(query)”.")
             }
         }
         .task(id: query) {
@@ -207,34 +193,31 @@ private struct SearchResults: View {
         }
     }
 
+    @ViewBuilder
     private var recent: some View {
-        Section {
-            ForEach(model.recentSearches.prefix(10), id: \.self) { search in
-                Button { again(search) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "clock")
-                            .foregroundStyle(.secondary)
-                        Text(search)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 28)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .swipeActions {
-                    Button("Remove", role: .destructive) { model.forget(search: search) }
-                }
+        HStack {
+            Text("Recent")
+                .smallHeading()
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button("Clear") { model.forget() }
+                .buttonStyle(.quiet)
+                .accessibilityLabel("Clear recent searches")
+        }
+        .padding(.horizontal, Look.margin)
+        .padding(.top, 10)
+        .plainRow()
+        ForEach(model.recentSearches.prefix(10), id: \.self) { search in
+            Button { again(search) } label: {
+                Text(search)
+                    .lineLimit(1)
+                    .padding(.horizontal, Look.margin)
+                    .frame(minHeight: 48)
             }
-        } header: {
-            HStack {
-                Text("Recent")
-                Spacer()
-                Button("Clear") { model.forget() }
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                    .accessibilityLabel("Clear recent searches")
+            .buttonStyle(RowButtonStyle())
+            .plainRow()
+            .swipeActions {
+                Button("Remove", role: .destructive) { model.forget(search: search) }
             }
         }
     }
@@ -309,36 +292,5 @@ private struct PullToSearch: ViewModifier {
     /// How far the list is pulled past its top. Less than zero once it's scrolled.
     private static func past(_ area: ScrollGeometry) -> CGFloat {
         -(area.contentOffset.y + area.contentInsets.top)
-    }
-}
-
-/// The search bar that a pull brings in, in the space it opens between the buttons and the title.
-struct PulledBar: View {
-    let pull: SearchPull
-
-    /// The navigation bar's buttons, which the space opens under.
-    private static let buttons: CGFloat = 54
-    private static let height: CGFloat = 44
-
-    var body: some View {
-        if pull.distance > 0 {
-            // Clear until there's nearly room for it, so it never covers the title.
-            let shown = min(1, max(0, (pull.distance - 24) / (SearchPull.enough - 24)))
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                Text(pull.ready ? "Release to search" : "Pull to search")
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .frame(height: Self.height)
-            .background(.fill.tertiary, in: .capsule)
-            .scaleEffect(min(1, pull.distance / Self.height))
-            .opacity(shown)
-            .padding(.horizontal, 16)
-            .offset(y: Self.buttons + (pull.distance - Self.height) / 2)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
     }
 }

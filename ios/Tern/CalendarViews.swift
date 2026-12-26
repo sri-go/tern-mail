@@ -22,31 +22,19 @@ struct CalendarSetup: View {
     var body: some View {
         switch model.calendar.status {
         case .notConnected:
-            ContentUnavailableView {
-                Label("Connect your calendar", systemImage: "calendar")
-            } description: {
-                Text("See your events beside your mail. With Google Calendar you can add events and answer invitations too.")
-            } actions: {
+            EmptyNote("Connect your calendar", "See your events beside your mail. With Google Calendar you can add events and answer invitations too.") {
                 ConnectCalendarButton()
                 ShowAppleCalendarButton()
             }
         case .apiOff(let url):
-            ContentUnavailableView {
-                Label("One switch left in Google Cloud", systemImage: "switch.2")
-            } description: {
-                Text("The Google Calendar API is off in your Google Cloud project. Turn it on, wait a minute, then try again.")
-            } actions: {
+            EmptyNote("One switch left in Google Cloud", "The Google Calendar API is off in your Google Cloud project. Turn it on, wait a minute, then try again.") {
                 if let url { Link("Open Google Cloud", destination: url) }
                 tryAgain
                 ShowAppleCalendarButton()
             }
         case .connected, nil:
             if let problem = model.calendar.problem {
-                ContentUnavailableView {
-                    Label("Couldn't load your calendar", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(problem)
-                } actions: {
+                EmptyNote("Couldn't load your calendar", problem) {
                     tryAgain
                 }
             } else {
@@ -73,19 +61,18 @@ struct ConnectCalendarButton: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             Button {
                 Task { await connect() }
             } label: {
                 BusyLabel(title: allowing ?? "Connect Google Calendar", busy: busy)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.filled)
             .disabled(busy)
             if let error {
                 Text(error)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
+                    .font(.tern(.callout))
+                    .foregroundStyle(Color.problem)
             }
         }
     }
@@ -136,8 +123,8 @@ private struct AppleCalendarRefused: View {
 
     var body: some View {
         Text(Self.words)
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(.tern(.callout))
+            .foregroundStyle(.softer)
         if let url = Self.settings { Link("Open Settings", destination: url) }
     }
 }
@@ -166,8 +153,8 @@ struct CalendarChoices: View {
                 Text("Apple Calendar")
             } footer: {
                 Text("Read on \(Self.device) and never sent anywhere, not even to your Tern server. An event that's also in Google Calendar shows once.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
             }
             if apple.isOn {
                 ForEach(apple.accounts) { account in
@@ -177,17 +164,14 @@ struct CalendarChoices: View {
                                 get: { !apple.hidden.contains(calendar.id) },
                                 set: { on in apple.show(on, calendar: calendar.id) }
                             )) {
-                                HStack(spacing: 8) {
-                                    Circle().fill(Color(hex: calendar.color)).frame(width: 9, height: 9)
-                                    Text(calendar.title)
-                                }
+                                Text(calendar.title)
                             }
                         }
                     }
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.paper)
         // Settings can open before the calendar has.
         .task { if model.calendar.status == nil || apple.isOn { await model.refreshCalendar() } }
     }
@@ -204,7 +188,7 @@ struct CalendarChoices: View {
             if let url { Link("Open Google Cloud", destination: url) }
         case nil:
             Text(model.calendar.problem ?? "Checking…")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
     }
 }
@@ -215,9 +199,9 @@ struct CalendarNotice: View {
 
     var body: some View {
         if let text {
-            Label(text, systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Label(text, icon: "exclamationmark.triangle")
+                .font(.tern(.caption))
+                .foregroundStyle(.softer)
                 .lineLimit(1)
                 .help(model.calendar.problem ?? text)
         }
@@ -238,52 +222,103 @@ struct DayTitle: View {
     var body: some View {
         let near = Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInTomorrow(day) ? "Tomorrow" : nil
         let date = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(near ?? day.formatted(.dateTime.weekday(.wide)))
-                .fontWeight(.semibold)
+                .heading()
                 // Colors by name: a list's section header fades the plain styles.
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Color.ink)
             Text(day.formatted(near == nil ? date : date.weekday(.abbreviated)))
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(Color.soft)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// An event on one line of a day's list.
+extension Date {
+    /// "2:30", without AM or PM, which the hours beside the week already say. Leaving those out of
+    /// the system's own format gives "02:30".
+    var clock: String {
+        guard [.oneToTwelve, .zeroToEleven].contains(Locale.current.hourCycle) else { return formatted(.dateTime.hour().minute()) }
+        let time = Calendar.current.dateComponents([.hour, .minute], from: self)
+        let hour = (time.hour ?? 0) % 12
+        return "\(hour == 0 ? 12 : hour):\(String(format: "%02d", time.minute ?? 0))"
+    }
+}
+
+extension CalendarEvent {
+    /// An invitation you haven't answered. The event you're planning isn't one, though it looks unanswered too.
+    var waitsForYou: Bool { unanswered && !isPlan }
+    var isPlan: Bool { id == EventDraft.eventId }
+}
+
+extension CalendarStore {
+    /// Whether it's in the calendar you write in, which is green. The others are blue.
+    func isYours(_ event: CalendarEvent) -> Bool { own.first.map { $0.name == event.calendar } ?? !event.isApple }
+}
+
+/// In front of an event: green for the calendar you write in, blue for the others, yellow for a whole day, and red
+/// when an invitation waits for your answer.
+struct EventMark: View {
+    @Environment(AppModel.self) private var model
+    let event: CalendarEvent
+    var size: CGFloat = 12
+
+    var body: some View {
+        Group {
+            if event.waitsForYou {
+                LineIcon("needs", size: size * 1.6)
+                    .foregroundStyle(Color.needsYou)
+            } else {
+                Rectangle().fill(event.isBanner ? Color.sand : model.calendar.isYours(event) ? Color.brightPine : Color.brightSea)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// An event in a day's list, with its answer when one is wanted.
 struct EventRow: View {
     let event: CalendarEvent
     /// Fades it once it's over.
     var now = Date.now
 
+    #if os(iOS)
+    private static let time: CGFloat = 64
+    #else
+    private static let time: CGFloat = 52
+    #endif
+
     var body: some View {
-        HStack(spacing: 10) {
-            Capsule()
-                .fill(event.tint)
-                .frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(event.isBanner ? "All day" : DayRow<EmptyView>.clock(event.from))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.trailing, 6)
+                .frame(width: Self.time, alignment: .leading)
+            EventMark(event: event)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                .frame(width: 22, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(event.title)
                     .strikethrough(event.declined)
                     .lineLimit(2)
-                if !event.location.isEmpty {
-                    Text(event.location)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(detail)
+                    .foregroundStyle(.softer)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 8)
-            Text(event.isBanner ? event.time : event.from.formatted(date: .omitted, time: .shortened))
-                .font(.callout)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .opacity(event.declined || event.to <= now ? 0.5 : 1)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Where, or how long it takes.
+    private var detail: String {
+        if let place = event.location.split(separator: "\n").first { return String(place) }
+        return event.isBanner ? event.time : DayRoute.length(from: event.from, to: event.to)
     }
 }
 
@@ -301,34 +336,30 @@ private struct AnswerButtons: View {
         if allowed {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text("Going?")
-                        .foregroundStyle(.secondary)
                     ForEach(InviteAnswer.allCases, id: \.self) { choice in
                         if event.myResponse == choice.rawValue, !wholeSeries {
-                            // The check still shows once the window is in the background and the tint is gone.
-                            Button { answer(choice) } label: { Label(choice.label, systemImage: "checkmark") }
-                                .labelStyle(.titleAndIcon)
-                                .buttonStyle(.borderedProminent)
+                            Button(choice.label) { answer(choice) }
+                                .buttonStyle(.square(.filled, small: true))
                                 .accessibilityAddTraits(.isSelected)
                         } else {
                             Button(choice.label) { answer(choice) }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.square(small: true))
                         }
                     }
                 }
                 if event.seriesId != nil {
                     Toggle("Answer for every one in the series", isOn: $wholeSeries)
-                        .font(.callout)
+                        .font(.tern(.callout))
                 } else if event.repeats == true {
                     Text("This event repeats. Your answer covers every one.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.tern(.caption))
+                        .foregroundStyle(.softer)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Google hasn't let Tern answer invitations yet.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 ConnectCalendarButton(allowing: "Allow Answering")
             }
         }
@@ -355,18 +386,13 @@ struct InvitationCard: View {
         let reply = model.calendar.invitations[message.id]
         Group {
             if reply?.status != "none" {
-                HStack(alignment: .top, spacing: 12) {
-                    Capsule()
-                        .fill(reply?.event?.tint ?? Color.secondary.opacity(0.4))
-                        .frame(width: 4)
-                    VStack(alignment: .leading, spacing: 10) {
-                        content(reply)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 12) {
+                    content(reply)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(14)
-                .background(Color.secondary.opacity(0.1), in: .rect(cornerRadius: 12))
+                .padding(16)
+                .overlay { Rectangle().strokeBorder(Color.line, lineWidth: Look.line) }
             }
         }
         .task(id: Reading(message: message.id, round: model.calendar.invitationRound)) { await load() }
@@ -376,12 +402,15 @@ struct InvitationCard: View {
     private func content(_ reply: InvitationReply?) -> some View {
         if let event = reply?.event {
             VStack(alignment: .leading, spacing: 3) {
-                Text(event.title)
-                    .font(.headline)
+                HStack(spacing: 10) {
+                    if event.waitsForYou { EventMark(event: event) }
+                    Text(event.title)
+                        .smallHeading()
+                }
                 Text(event.when)
                 if !event.location.isEmpty {
                     Text(event.location)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                 }
             }
             if event.answerable == true {
@@ -398,16 +427,16 @@ struct InvitationCard: View {
                 tryAgain
             default:
                 Text("This event isn't on your calendar, so Tern can't answer it. It may have been cancelled, or Google may be waiting because it doesn't know the sender.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 if let url = URL(string: "https://mail.google.com/mail/#all/\(message.threadId)") { Link("Open in Gmail", destination: url) }
             }
         } else if let problem {
             Text("Couldn't look up this event. \(problem)")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             tryAgain
         } else {
             Text("Looking up this event…")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
         }
     }
 
@@ -438,15 +467,11 @@ struct EventDetail: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(event.title)
-                    .font(.title2.weight(.semibold))
+                    .heading()
                     .textSelection(.enabled)
                 Text(event.when)
-                HStack(spacing: 6) {
-                    Circle().fill(event.tint).frame(width: 8, height: 8)
-                    Text(event.calendar)
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                Text(event.calendar)
+                    .foregroundStyle(.softer)
             }
             if event.answerable == true {
                 AnswerButtons(event: event, allowed: model.calendar.canAnswer)
@@ -454,29 +479,29 @@ struct EventDetail: View {
             } else if event.isApple, event.unanswered {
                 // Apple lets no other app answer.
                 Text("Answer this invitation in Apple's Calendar app.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
             if let meet = event.meetUrl.flatMap({ URL(string: $0) }) {
-                Link(destination: meet) { Label("Join call", systemImage: "video") }
-                    .buttonStyle(.borderedProminent)
+                Link(destination: meet) { Label("Join call", icon: "video") }
+                    .buttonStyle(.filled)
                     .help(meet.absoluteString)
             }
             if !event.location.isEmpty {
-                Label(event.location, systemImage: "mappin.and.ellipse")
+                Label(event.location, icon: "mappin.and.ellipse")
                     .textSelection(.enabled)
             }
             if !event.guests.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(event.guests.count == 1 ? "1 guest" : "\(event.guests.count) guests")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(.tern(.callout))
+                        .foregroundStyle(.softer)
                     ForEach(event.guests, id: \.self) { guest in
                         Label {
                             Text(guest.isYou ? "\(guest.label) (you)" : guest.label)
                                 .lineLimit(1)
                         } icon: {
-                            Image(systemName: icon(guest.response))
-                                .foregroundStyle(guest.response == "accepted" ? Color.green : .secondary)
+                            LineIcon(icon(guest.response))
+                                .foregroundStyle(guest.response == "accepted" ? Color.ink : .soft)
                                 .accessibilityLabel(answer(guest.response))
                         }
                         .help(answer(guest.response))

@@ -22,6 +22,8 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
     /// The one in the middle. The first when nil.
     @Binding var shown: String?
     let size: CGSize
+    /// What says which one you're on.
+    let color: Color
     /// Draws one, and whether it's the one in the middle.
     @ViewBuilder let face: (Item, Bool) -> Face
     @ViewBuilder let slip: (Item) -> Slip
@@ -88,12 +90,10 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .top), removal: .opacity))
             }
         }
-        .frame(maxWidth: size.width + 64)
-        // Room for its shadow, as everything above the edge is cut off.
-        .padding(.horizontal, 12)
+        .frame(maxWidth: size.width)
         .padding(.bottom, 16)
+        // It comes out from behind the edge.
         .clipped()
-        .padding(.top, -PackingSlip.tucked)
         .animation(Motion.feed, value: middle.id)
         .animation(Motion.feed, value: fed)
     }
@@ -103,9 +103,9 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
             ForEach(items) { each in
                 let current = each.id == middle.id
                 Button { withAnimation(Motion.page) { shown = each.id } } label: {
-                    Capsule()
-                        .fill(Color.accentColor.opacity(current ? 1 : 0.3))
-                        .frame(width: current ? 18 : 7, height: 7)
+                    Rectangle()
+                        .fill(current ? color : Color.soft)
+                        .frame(width: current ? 20 : 7, height: 7)
                         .frame(minWidth: 24, minHeight: 32)
                         .contentShape(.rect)
                 }
@@ -117,23 +117,12 @@ struct Belt<Item: Identifiable, Face: View, Slip: View, Choices: View>: View whe
     }
 }
 
-/// The tint behind the top of a page, as on Today.
-struct PageSky: View {
-    var body: some View {
-        LinearGradient(colors: [.accentColor.opacity(0.13), .accentColor.opacity(0)], startPoint: .top, endPoint: .bottom)
-            .frame(height: 340)
-            .ignoresSafeArea()
-    }
-}
-
 // ---------- the stamp ----------
 
 /// What's stamped on something, once. The id says which stamp it is, so another comes down with a new one.
 struct Stamp: Equatable {
     let id: String
     let text: String
-    let color: Color
-    let paper: Color
 }
 
 extension View {
@@ -193,13 +182,12 @@ private struct Stamping: ViewModifier {
 
     private func face(_ stamp: Stamp) -> some View {
         Text(stamp.text)
-            .font(.system(size: 17, weight: .heavy))
-            .foregroundStyle(stamp.color)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 3)
-            .background(stamp.paper.opacity(0.9), in: .rect(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(stamp.color, lineWidth: 3) }
-            .rotationEffect(.degrees(-11))
+            .font(.tern(.body, .medium))
+            .foregroundStyle(Color.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.paper)
+            .overlay { Rectangle().strokeBorder(Color.ink, lineWidth: Look.line) }
     }
 
     /// The stamp before it comes down.
@@ -208,8 +196,7 @@ private struct Stamping: ViewModifier {
 
         func body(content: Content) -> some View {
             content
-                .scaleEffect(up ? 2.8 : 1)
-                .rotationEffect(.degrees(up ? -13 : 0))
+                .scaleEffect(up ? 2.4 : 1)
                 .opacity(up ? 0 : 1)
         }
     }
@@ -227,28 +214,6 @@ private enum Stamps {
     }
 }
 
-/// Bars drawn from a number. Only for looks: nothing can scan them.
-struct Barcode: View {
-    let text: String
-    let ink: Color
-
-    var body: some View {
-        Canvas { context, size in
-            let widths = text.utf8.flatMap { [CGFloat($0 & 3) + 1, CGFloat($0 >> 2 & 3) + 1.5] }
-            guard !widths.isEmpty else { return }
-            var x: CGFloat = 0
-            var i = 0
-            while x < size.width {
-                let width = min(widths[i % widths.count], size.width - x)
-                if i.isMultiple(of: 2) { context.fill(Path(CGRect(x: x, y: 0, width: width, height: size.height)), with: .color(ink)) }
-                x += width
-                i += 1
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// The slip under a box or a pass: a line for each email, what comes next, and a button for it.
 struct PackingSlip: View {
     struct Action {
@@ -258,15 +223,13 @@ struct PackingSlip: View {
     }
 
     let steps: [Package.Step]
+    /// Of the steps that are done.
+    let color: Color
     let reference: String?
     let action: Action
     var reading: String?
     let openEmail: (ThreadSummary) -> Void
     @State private var printed = false
-
-    /// How much of it stays under the box.
-    static let tucked: CGFloat = 34
-    private static let paper = Looks.ColorChoice("slip", 0xF8F4EA, 0x35312B).shown
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -276,44 +239,27 @@ struct PackingSlip: View {
                     .animation(Motion.print(i), value: printed)
             }
             HStack(spacing: 12) {
-                button(action.title, action: action.run)
+                Button(action.title, action: action.run)
+                    .buttonStyle(.outlined)
                     .help(action.help)
                 Spacer(minLength: 0)
                 if let reference {
                     Text(reference)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                        .font(.tern(.footnote))
+                        .foregroundStyle(.softer)
                         .lineLimit(1)
                 }
             }
-            .padding(.top, 12)
+            .padding(.top, 18)
         }
-        .padding(EdgeInsets(top: Self.tucked + 12, leading: 14, bottom: 26, trailing: 14))
-        .background {
-            TornPaper()
-                .fill(Self.paper)
-                .shadow(color: .black.opacity(0.13), radius: 6, y: 4)
-        }
+        .padding(.top, 20)
         .onAppear { printed = true }
-    }
-
-    private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .fontWeight(.semibold)
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            #if os(iOS)
-            .controlSize(.large)
-            // Dark on the lighter accent of dark mode.
-            .foregroundStyle(Color(.systemBackground))
-            #endif
     }
 
     @ViewBuilder
     private func line(_ step: Package.Step, first: Bool, last: Bool) -> some View {
-        let row = HStack(spacing: 10) {
-            StepRail(mark: step.mark, first: first, last: last)
+        let row = HStack(spacing: 14) {
+            StepRail(mark: step.mark, color: color, first: first, last: last)
                 .frame(width: 14)
             Text(step.title)
                 .foregroundStyle(step.mark == .ahead ? .secondary : .primary)
@@ -321,8 +267,8 @@ struct PackingSlip: View {
             Spacer(minLength: 4)
             if let time = step.time {
                 Text(time)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -331,10 +277,10 @@ struct PackingSlip: View {
         .contentShape(.rect)
         if let thread = step.thread {
             Button { openEmail(thread) } label: { row }
-                .buttonStyle(PressStyle(shrinks: false))
+                .buttonStyle(PressStyle())
                 .accessibilityHint("Opens the email")
                 .background {
-                    if reading == thread.id { RoundedRectangle(cornerRadius: 7).fill(.primary.opacity(0.07)).padding(.horizontal, -6) }
+                    if reading == thread.id { Rectangle().fill(Color.wash).padding(.horizontal, -8) }
                 }
         } else {
             row.accessibilityElement(children: .combine)
@@ -342,49 +288,34 @@ struct PackingSlip: View {
     }
 
     #if os(iOS)
-    private static let lineHeight: CGFloat = 42
+    private static let lineHeight: CGFloat = 44
     #else
-    private static let lineHeight: CGFloat = 32
+    private static let lineHeight: CGFloat = 34
     #endif
 }
 
-/// The line down a slip: solid as far as it has come, dotted for what's ahead.
+/// The line down the steps: a filled square for each that's done, and an empty one for what's ahead.
 private struct StepRail: View {
     let mark: Package.Step.Mark
+    let color: Color
     let first: Bool
     let last: Bool
 
     var body: some View {
         Canvas { context, size in
-            let x = size.width / 2, y = size.height / 2, radius: CGFloat = 5
-            func line(_ from: CGFloat, _ to: CGFloat, dotted: Bool) {
-                let path = Path { $0.move(to: CGPoint(x: x, y: from)); $0.addLine(to: CGPoint(x: x, y: to)) }
-                context.stroke(path, with: .color(.accentColor.opacity(dotted ? 0.6 : 1)), style: StrokeStyle(lineWidth: 2, lineCap: dotted ? .round : .butt, dash: dotted ? [0, 5] : []))
+            let x = size.width / 2, y = size.height / 2, side: CGFloat = 14
+            func line(_ from: CGFloat, _ to: CGFloat) {
+                context.fill(Path(CGRect(x: x - 0.5, y: from, width: Look.line, height: to - from)), with: .color(.soft.opacity(0.4)))
             }
-            if !first { line(0, y - radius, dotted: mark == .ahead) }
-            if !last { line(y + radius, size.height, dotted: mark == .latest) }
-            let ring = Path(ellipseIn: CGRect(x: x - radius + 1, y: y - radius + 1, width: radius * 2 - 2, height: radius * 2 - 2))
-            if mark == .latest { context.fill(ring, with: .color(.accentColor)) }
-            context.stroke(ring, with: .color(.accentColor.opacity(mark == .ahead ? 0.6 : 1)), lineWidth: 2)
+            if !first { line(0, y - side / 2) }
+            if !last { line(y + side / 2, size.height) }
+            let box = CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side)
+            if mark == .ahead {
+                context.stroke(Path(box.insetBy(dx: 0.5, dy: 0.5)), with: .color(.soft.opacity(0.4)), lineWidth: Look.line)
+            } else {
+                context.fill(Path(box), with: .color(color))
+            }
         }
         .accessibilityHidden(true)
-    }
-}
-
-/// Paper torn off along the bottom.
-private struct TornPaper: Shape {
-    func path(in rect: CGRect) -> Path {
-        let teeth = max(1, (rect.width / 16).rounded()), step = rect.width / teeth, depth: CGFloat = 6
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - depth))
-        for i in 0 ..< Int(teeth) {
-            let x = rect.maxX - CGFloat(i) * step
-            path.addLine(to: CGPoint(x: x - step / 2, y: rect.maxY))
-            path.addLine(to: CGPoint(x: x - step, y: rect.maxY - depth))
-        }
-        path.closeSubpath()
-        return path
     }
 }

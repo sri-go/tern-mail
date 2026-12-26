@@ -5,16 +5,19 @@ import WebKit
 struct MessageBodyView: View {
     @Environment(AppModel.self) private var model
     let message: Message
-    /// The HTML's corner radius; 0 where it runs edge to edge.
-    var cornerRadius: CGFloat = 8
+    #if os(iOS)
+    private static let font = Font.tern(.body)
+    #else
+    private static let font = Font.tern(size: 14)
+    #endif
 
     var body: some View {
         if message.hasHTML {
             MailHTMLView(id: message.id, html: message.bodyHtml, files: message.attachments ?? [], api: model.api)
-                .clipShape(.rect(cornerRadius: cornerRadius))
+                .clipShape(.rect)
         } else {
             Text(MailLinkPolicy.linked(message.displayBody))
-                .font(.body)
+                .font(Self.font)
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 // All of it, whatever else on the page is still finding its height.

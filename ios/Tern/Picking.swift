@@ -8,14 +8,9 @@ final class Picking {
     private(set) var on = false
     private(set) var ids: Set<String> = []
 
-    /// The list's own edit mode, which draws the circles and takes the taps.
-    var mode: Binding<EditMode> {
-        Binding(get: { self.on ? .active : .inactive }, set: { $0.isEditing ? self.start() : self.stop() })
-    }
-
-    /// Only while selecting: a tap that opens an email mustn't select it too.
-    var selection: Binding<Set<String>> {
-        Binding(get: { self.ids }, set: { if self.on { self.ids = $0 } })
+    func toggle(_ id: String) {
+        guard on else { return }
+        if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
     }
 
     func start(with ids: Set<String> = []) {
@@ -48,26 +43,27 @@ final class Picking {
         if left != ids { ids = left }
     }
 
-    var title: String { ids.isEmpty ? "Select Emails" : "\(ids.count) Selected" }
+    var title: String { ids.isEmpty ? "Select" : "\(ids.count) selected" }
 }
 
-/// What the top of the screen holds while you select.
-struct PickToolbar: ToolbarContent {
+/// The top of the screen while you select.
+struct PickHeader: View {
     let picking: Picking
     let threads: [ThreadSummary]
 
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button(picking.hasAll(of: threads) ? "Deselect All" : "Select All") { picking.toggleAll(threads) }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                picking.stop()
-            } label: {
-                Image(systemName: "xmark")
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopRow {
+                IconButton("xmark", "Cancel") { picking.stop() }
+            } trailing: {
+                Button(picking.hasAll(of: threads) ? "Deselect all" : "Select all") { picking.toggleAll(threads) }
+                    .buttonStyle(.quiet)
             }
-            .accessibilityLabel("Cancel")
+            ScreenTitle(title: picking.title)
+                .frame(height: Header.title + Look.line, alignment: .bottom)
+                .monospacedDigit()
         }
+        .background(Color.paper)
     }
 }
 
@@ -85,11 +81,7 @@ struct PickBar: View {
             button(done.action == .archive ? "Done" : "Inbox", icon: done.action == .archive ? "checkmark" : "tray.and.arrow.down") { act(done) }
             button(star.action == .star ? "Star" : "Unstar", icon: star.action == .star ? "star" : "star.slash") { act(star) }
             button("Snooze", icon: "clock") { snoozing = true }
-                .confirmationDialog("Snooze until", isPresented: $snoozing, titleVisibility: .visible) {
-                    ForEach(Snooze.options()) { option in
-                        Button(option.label) { act(ThreadChange(action: .snooze(option.date), threads: threads)) }
-                    }
-                }
+                .snoozeSheet($snoozing) { act(ThreadChange(action: .snooze($0), threads: threads)) }
             Menu {
                 CategoryChoices(current: model.category(of: threads)) { act(ThreadChange(action: $0, threads: threads)) }
             } label: {
@@ -98,8 +90,9 @@ struct PickBar: View {
             .buttonStyle(PickBarButtonStyle())
             button(read.action == .read ? "Read" : "Unread", icon: read.action == .read ? "envelope.open" : "envelope.badge") { act(read) }
         }
-        .padding(.horizontal, 8)
-        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 12)
+        .overlay(alignment: .top) { Rule() }
+        .background(Color.paper.ignoresSafeArea(edges: .bottom))
         .disabled(threads.isEmpty)
     }
 
@@ -115,27 +108,26 @@ struct PickBar: View {
 
     private func face(_ title: String, icon: String) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.body.weight(.medium))
-                .frame(height: 20)
+            LineIcon(icon, size: 26)
             Text(title)
-                .font(.caption2.weight(.medium))
+                .font(.tern(.caption))
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .frame(minHeight: 72)
         .contentShape(.rect)
     }
 }
 
-/// Dims under the finger, and stays dim while nothing is selected.
+/// Fills under the finger, and stays faint while nothing is selected.
 private struct PickBarButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(!enabled ? 0.35 : configuration.isPressed ? 0.5 : 1)
-            .animation(Motion.easeOut(0.15), value: configuration.isPressed)
+            .foregroundStyle(Color.ink)
+            .background(configuration.isPressed ? Color.palePine : Color.clear)
+            .opacity(enabled ? 1 : 0.35)
     }
 }
 #endif

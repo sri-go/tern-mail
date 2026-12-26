@@ -11,52 +11,49 @@ struct SignInView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 28) {
+        VStack(alignment: .leading, spacing: 24) {
             Spacer()
-            Image(systemName: "bird.fill")
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 96, height: 96)
-                .background(Color.accentColor.gradient, in: .rect(cornerRadius: 26))
-            VStack(spacing: 8) {
-                Text("Tern")
-                    .font(.largeTitle.bold())
-                Text("Your agents sort and draft. Only you send.")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+            TernName(height: 104)
+            Text("Your agents sort and draft. Only you send.")
+                .foregroundStyle(.softer)
             Spacer()
             if let error {
                 Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
+                    .font(.tern(.footnote))
+                    .foregroundStyle(Color.problem)
             }
             Button {
                 Task { await signIn() }
             } label: {
                 BusyLabel(title: "Sign in", busy: busy)
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
+            .buttonStyle(.square(.filled, wide: true))
             .disabled(busy)
-
-            DisclosureGroup("Server", isExpanded: $showServer) {
-                TextField("https://", text: $model.serverURL)
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
-                    .padding(.top, 8)
+            VStack(alignment: .leading, spacing: 12) {
+                Button { withAnimation(Motion.quick) { showServer.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("Server")
+                        LineIcon(showServer ? "chevron.up" : "chevron.down", size: 18)
+                    }
+                    .frame(minHeight: 32)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(PressStyle())
+                if showServer {
+                    TextField("https://", text: $model.serverURL)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.line))
+                }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
         }
-        .padding(28)
+        .frame(maxWidth: 440)
+        .padding(Look.margin)
+        .frame(maxWidth: .infinity)
+        .background(Color.paper)
     }
 
     private func signIn() async {

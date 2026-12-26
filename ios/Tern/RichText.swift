@@ -40,26 +40,24 @@ nonisolated struct RichText: Codable, Hashable {
         for mark in marks {
             guard let range = range(mark.start, mark.end, in: out) else { continue }
             switch mark.style {
-            case .bold: add(.stronglyEmphasized, to: &out, range)
-            case .italic: add(.emphasized, to: &out, range)
             case .underline: out[range].swiftUI.underlineStyle = Text.LineStyle.single
             case .strike: out[range].swiftUI.strikethroughStyle = Text.LineStyle.single
             case .link: out[range].link = mark.href.flatMap(URL.init(string:))
             case .color: out[range].swiftUI.foregroundColor = Looks.color(mark.value)?.shown
             case .highlight: out[range].swiftUI.backgroundColor = Looks.highlight(mark.value)?.shown
-            case .font, .size, .unknown: break
+            case .bold, .italic, .font, .size, .unknown: break
             }
         }
-        // A font and a size are one attribute, so each stretch with either gets its own font.
-        guard marks.contains(where: { $0.style == .font || $0.style == .size }) else { return out }
-        let cuts = Set(marks.flatMap { [$0.start, $0.end] }).sorted()
+        // These are one attribute, so each stretch with any of them gets its own font.
+        let lettering: Set<Mark.Style> = [.bold, .italic, .font, .size]
+        let lettered = marks.filter { lettering.contains($0.style) }
+        let cuts = Set(lettered.flatMap { [$0.start, $0.end] }).sorted()
         for (start, end) in zip(cuts, cuts.dropFirst()) {
-            let on = marks.filter { $0.start <= start && $0.end >= end }
+            let on = lettered.filter { $0.start <= start && $0.end >= end }
             let family = on.first { $0.style == .font }?.value, size = on.first { $0.style == .size }?.value
-            guard family != nil || size != nil, let range = range(start, end, in: out) else { continue }
-            let font = Looks.font(.preferredFont(forTextStyle: .body), family: family, size: size,
+            guard !on.isEmpty, let range = range(start, end, in: out) else { continue }
+            let font = Looks.font(Timeless.body, family: family, size: size,
                                   bold: on.contains { $0.style == .bold }, italic: on.contains { $0.style == .italic })
-            out[range].inlinePresentationIntent = nil
             out[range].swiftUI.font = Font(font as CTFont)
         }
         return out
@@ -71,13 +69,6 @@ nonisolated struct RichText: Codable, Hashable {
         let from = String.Index(utf16Offset: start, in: text), to = String.Index(utf16Offset: min(end, length), in: text)
         guard let a = AttributedString.Index(from, within: styled), let b = AttributedString.Index(to, within: styled), a < b else { return nil }
         return a..<b
-    }
-
-    private func add(_ intent: InlinePresentationIntent, to text: inout AttributedString, _ range: Range<AttributedString.Index>) {
-        // Bold and italic share one attribute, so each adds to what's there.
-        for (old, part) in text[range].runs[\.inlinePresentationIntent] {
-            text[part].inlinePresentationIntent = (old ?? []).union(intent)
-        }
     }
 
     /// Turns what someone typed for a link into an address that works, or nil if it can't be one.

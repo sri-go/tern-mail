@@ -96,6 +96,7 @@ struct AddressField<Trailing: View>: View {
         #if os(macOS)
         HStack(spacing: 12) {
             Text(label)
+                .foregroundStyle(.softer)
                 .onTapGesture { focused = true }
                 .accessibilityHidden(true)
             TextField("", text: $text)
@@ -123,7 +124,7 @@ struct AddressField<Trailing: View>: View {
         }
         .frame(minHeight: 22)
         .overlay(alignment: .topLeading) {
-            if !matches.isEmpty { dropdown(matches).font(.body).offset(x: -13, y: 28) }
+            if !matches.isEmpty { dropdown(matches).font(.tern(.body)).offset(x: -13, y: 28) }
         }
         .onChange(of: text) { choice = 0 }
         .onChange(of: matches.isEmpty) { writer.completing = !self.matches.isEmpty }
@@ -133,18 +134,37 @@ struct AddressField<Trailing: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Text(label)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .frame(minWidth: PhoneCompose.labels, alignment: .leading)
                     .accessibilityHidden(true)
-                TextField("", text: $text)
-                    .accessibilityLabel(label)
-                    .focused($focused)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
-                    .onSubmit { if !accept(matches) { onNext() } }
-                    .onAppear { if startsFocused { focused = true } }
+                ZStack(alignment: .leading) {
+                    // Everyone it goes to, in full. The field has one line, which would cut them off, so it shows only
+                    // while you type.
+                    if !focused {
+                        Text(Addresses.trimmed(text))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 8)
+                            .accessibilityHidden(true)
+                    }
+                    TextField("", text: $text)
+                        .foregroundStyle(focused ? Color.ink : .clear)
+                        .accessibilityLabel(label)
+                        .focused($focused)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.next)
+                        .onSubmit { if !accept(matches) { onNext() } }
+                        .onAppear { if startsFocused { focused = true } }
+                        // A tap would put the cursor in the middle of an address. The line takes it instead, and the
+                        // cursor starts at the end, ready for the next person.
+                        .allowsHitTesting(focused)
+                        .onChange(of: focused) {
+                            let done = Addresses.trimmed(text)
+                            text = focused && !done.isEmpty ? done + ", " : done
+                        }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
             .frame(minHeight: PhoneCompose.line)
@@ -159,8 +179,8 @@ struct AddressField<Trailing: View>: View {
                         Text(contact.name.isEmpty ? contact.email : contact.name)
                         if !contact.name.isEmpty {
                             Text(contact.email)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .font(.tern(.footnote))
+                                .foregroundStyle(.softer)
                                 .truncationMode(.middle)
                         }
                     }
@@ -170,7 +190,7 @@ struct AddressField<Trailing: View>: View {
                     .contentShape(.rect)
                     .accessibilityElement(children: .combine)
                 }
-                .buttonStyle(PressStyle(shrinks: false))
+                .buttonStyle(PressStyle())
             }
         }
         .padding(.horizontal, PhoneCompose.margin)
@@ -218,16 +238,14 @@ struct AddressField<Trailing: View>: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(i == choice ? Color.accentColor.opacity(0.18) : Color.clear, in: .rect(cornerRadius: 5))
-                        .contentShape(.rect)
+                        .chosenRow(i == choice)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(5)
         .frame(width: 400)
-        .background(Color(nsColor: .windowBackgroundColor).shadow(.drop(color: .black.opacity(0.25), radius: 10, y: 4)), in: .rect(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.separator))
+        .background(Color.paper)
+        .overlay(Rectangle().strokeBorder(Color.line, lineWidth: Look.line))
     }
     #endif
 }
@@ -248,7 +266,7 @@ struct ContactLabel: View {
                     .layoutPriority(1)
             }
             Text(contact.email)
-                .foregroundStyle(contact.name.isEmpty ? Color.primary : Color.secondary)
+                .foregroundStyle(contact.name.isEmpty ? .primary : .secondary)
                 .truncationMode(.middle)
         }
         .lineLimit(1)
@@ -264,6 +282,8 @@ struct RecipientFields<Buttons: View>: View {
     var startsInTo = false
     /// On the phone: Return in Subject moves on to the text.
     var onDone: () -> Void = {}
+    /// On the Mac: how big the subject is.
+    var subjectSize: CGFloat = 34
     /// More for the end of the first line, on the Mac.
     @ViewBuilder let buttons: Buttons
     @State private var addingCc = false
@@ -280,9 +300,8 @@ struct RecipientFields<Buttons: View>: View {
             // Each line's choices drop down over the lines after it.
             AddressField(label: "To", text: $writer.fields.to, writer: writer, startsFocused: startsInTo) {
                 if !cc {
-                    Button("Add Cc and Bcc", systemImage: "chevron.down") { (addingCc, addingBcc) = (true, true) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
+                    Button("Add Cc and Bcc", icon: "chevron.down") { (addingCc, addingBcc) = (true, true) }
+                        .buttonStyle(IconButtonStyle(side: 24))
                         .help("Add Cc and Bcc")
                 }
                 buttons
@@ -290,20 +309,20 @@ struct RecipientFields<Buttons: View>: View {
             .zIndex(3)
             if cc {
                 AddressField(label: "Cc", text: $writer.fields.cc, writer: writer) {
-                    if !bcc { bccButton.font(.body) }
+                    if !bcc { bccButton.font(.tern(.body)) }
                 }
                 .zIndex(2)
             }
             if bcc {
                 AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer).zIndex(1)
             }
-            TextField("", text: $writer.fields.subject, prompt: Text("Subject"))
+            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color.soft))
                 .textFieldStyle(.plain)
-                .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
-                .frame(minHeight: 22)
+                .bigTitle(subjectSize)
+                .padding(.top, 2)
                 .accessibilityLabel("Subject")
         }
-        .font(.system(size: 15))
+        .font(.tern(size: 14))
         .modifier(linesStay)
         #else
         VStack(spacing: 0) {
@@ -311,39 +330,35 @@ struct RecipientFields<Buttons: View>: View {
                 // Lines with someone in them can't be put away: you always see who gets the email.
                 let empty = writer.fields.cc.isEmpty && writer.fields.bcc.isEmpty
                 if !(cc && bcc) || empty {
-                    Button {
+                    IconButton(cc && bcc ? "chevron.up" : "chevron.down", cc && bcc ? "Hide Cc and Bcc" : "Add Cc and Bcc", size: 20) {
                         let show = !(cc && bcc)
                         withAnimation(Motion.quick) { (addingCc, addingBcc) = (show, show) }
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(cc && bcc ? 180 : 0))
-                            .frame(width: 44, height: 44)
-                            .contentShape(.rect)
                     }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel(cc && bcc ? "Hide Cc and Bcc" : "Add Cc and Bcc")
                 }
             }
-            Divider()
             if cc {
                 AddressField(label: "Cc", text: $writer.fields.cc, writer: writer, onNext: { inSubject = true })
-                Divider()
             }
             if bcc {
                 AddressField(label: "Bcc", text: $writer.fields.bcc, writer: writer, onNext: { inSubject = true })
-                Divider()
             }
-            TextField("", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color(.secondaryLabel)))
-                .fontWeight(writer.fields.subject.isEmpty ? .regular : .medium)
+            TextField("Subject", text: $writer.fields.subject, prompt: Text("Subject").foregroundStyle(Color.soft), axis: .vertical)
+                .bigTitle(TypeSize.subject)
+                .lineLimit(1...4)
                 .focused($inSubject)
                 .submitLabel(.next)
-                .onSubmit(onDone)
-                .frame(minHeight: PhoneCompose.line)
-                .contentShape(.rect)
-                .onTapGesture { inSubject = true }
-                .padding(.horizontal, PhoneCompose.margin)
+                // Return moves on. A subject is one line, however many it takes on the screen.
+                .onChange(of: writer.fields.subject) {
+                    guard writer.fields.subject.contains(where: \.isNewline) else { return }
+                    writer.fields.subject = writer.fields.subject.split(whereSeparator: \.isNewline).joined(separator: " ")
+                    onDone()
+                }
                 .accessibilityLabel("Subject")
+                .padding(.leading, PhoneCompose.margin - 2)
+                .padding(.trailing, PhoneCompose.margin)
+                .padding(.top, 8)
+                .padding(.bottom, 14)
+            Rule()
         }
         .modifier(linesStay)
         #endif

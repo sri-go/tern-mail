@@ -77,6 +77,9 @@ extension MailLabel {
 
     var displayName: String { Self.gmailNames[id] ?? name }
 
+    /// Whether it's one of the sorter's, which have a color each.
+    static func hasColor(_ name: String) -> Bool { SortCategory.allCases.contains { $0.name == name && $0 != .other } }
+
     /// The icon for a label or split by its name: the sorter's own, and Gmail's that have one.
     static func icon(for name: String) -> String {
         switch name {
@@ -206,7 +209,7 @@ struct SplitTabBar: View {
     /// The split being moved.
     @State private var lift: SplitLift?
     private static let gap: CGFloat = 18
-    private static let margin: CGFloat = 16
+    private static let margin = Look.margin
 
     var body: some View {
         let tabs = tabs
@@ -231,20 +234,15 @@ struct SplitTabBar: View {
                     withAnimation(Motion.quick) { proxy.scrollTo(chosen, anchor: .center) }
                 }
             }
-            .overlay(alignment: .bottom) { Divider() }
             // Animated here, not where the tab is chosen, so the list below swaps without sliding.
             .animation(Motion.quick, value: chosen)
-            .font(.callout)
-            .background(.background)
+            .font(.tern(size: 14))
         }
     }
 
-    private var chosen: String { ui.sidebar == AppModel.todayPlace ? ui.sidebar : model.activeSplit }
+    private var chosen: String { model.activeSplit }
 
-    /// Today, then the splits.
-    private var tabs: [SplitTab] {
-        [SplitTab(id: AppModel.todayPlace, name: "Today", labels: [], count: 0, unread: 0)] + model.visibleSplits
-    }
+    private var tabs: [SplitTab] { model.visibleSplits }
 
     /// The splits that can move, in order: all but Inbox, which stays first.
     private var movable: [String] { model.visibleSplits.filter { !$0.isOther }.map(\.id) }
@@ -277,8 +275,6 @@ struct SplitTabBar: View {
     }
 
     private func open(_ tab: SplitTab) {
-        guard tab.id != AppModel.todayPlace else { return ui.choose(tab.id, model: model) }
-        if ui.sidebar == AppModel.todayPlace { ui.choose("inbox", model: model) }
         Task { await model.select(split: tab.id) }
     }
 
@@ -290,18 +286,11 @@ struct SplitTabBar: View {
             open(tab)
         } label: {
             HStack(spacing: 4) {
-                // The semibold copy holds the width, so tabs don't shift when the bold one moves.
                 Text(tab.name)
-                    .fontWeight(.semibold)
-                    .hidden()
-                    .overlay {
-                        // Two copies that crossfade: a weight change can't animate smoothly.
-                        Text(tab.name).fontWeight(.semibold).opacity(on ? 1 : 0)
-                        Text(tab.name).foregroundStyle(held ? .primary : .secondary).opacity(on ? 0 : 1)
-                    }
+                    .foregroundStyle(on || held ? .primary : .secondary)
                 if tab.count > 0 {
                     Text(tab.count.formatted())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .monospacedDigit()
                 }
             }
@@ -310,7 +299,7 @@ struct SplitTabBar: View {
             .overlay(alignment: .bottom) {
                 if on {
                     Rectangle()
-                        .fill(Color.accentColor)
+                        .fill(Color.brightPine)
                         .frame(height: 2)
                         .matchedGeometryEffect(id: "underline", in: underline)
                 }
@@ -334,9 +323,9 @@ private struct Lifted: ViewModifier {
         let up = lift?.id == id
         content
             .background {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(.background)
-                    .shadow(color: .black.opacity(0.22), radius: 4, y: 1)
+                Rectangle()
+                    .fill(Color.paper)
+                    .strokeBorder(Color.line, lineWidth: Look.line)
                     .padding(.horizontal, -8)
                     .padding(.vertical, 3)
                     .opacity(up ? 1 : 0)
@@ -509,7 +498,7 @@ struct SplitsEditor: View {
     @State private var loaded = false
 
     #if os(iOS)
-    private static let moving = "To move one, tap Edit, or hold it in the side menu and drag."
+    private static let moving = "To move one, hold it here, or hold it in the side menu and drag."
     #else
     private static let moving = "To move one, right-click it here, or hold its tab above the inbox and drag."
     #endif
@@ -526,13 +515,12 @@ struct SplitsEditor: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(draft.name.isEmpty ? "Untitled" : draft.name)
                             Text(summary(draft))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.tern(.caption))
+                                .foregroundStyle(.softer)
                                 .lineLimit(1)
                         }
                     }
-                    #if os(macOS)
-                    // Dragging a row does nothing in a form on the Mac.
+                    .buttonStyle(OpensPageStyle())
                     .contextMenu {
                         if let at = drafts.firstIndex(of: draft), drafts.count > 1 {
                             Button("Move Up") { withAnimation(Motion.move) { drafts.swapAt(at, at - 1) } }
@@ -540,11 +528,9 @@ struct SplitsEditor: View {
                             Button("Move Down") { withAnimation(Motion.move) { drafts.swapAt(at, at + 1) } }
                                 .disabled(at == drafts.count - 1)
                         }
+                        Button("Delete Split", role: .destructive) { withAnimation(Motion.move) { drafts.removeAll { $0.id == draft.id } } }
                     }
-                    #endif
                 }
-                .onMove { drafts.move(fromOffsets: $0, toOffset: $1) }
-                .onDelete { drafts.remove(atOffsets: $0) }
                 Button("Add Split") {
                     drafts.append(SplitDraft(name: "", labels: []))
                 }
@@ -554,25 +540,29 @@ struct SplitsEditor: View {
             if let problem {
                 Section {
                     Text(problem)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.problem)
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Inbox Splits")
-        .toolbar {
-            #if os(iOS)
-            ToolbarItem(placement: .topBarTrailing) { EditButton() }
-            #else
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
-            }
-            #endif
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { await save() } }
-                    .disabled(saving)
-            }
+        .formStyle(.paper)
+        #if os(iOS)
+        .paperPage("Splits") {
+            Button("Save") { Task { await save() } }
+                .buttonStyle(.square(.filled, small: true))
+                .disabled(saving)
+                .padding(.trailing, 9)
         }
+        #else
+        .paperPage("Splits", root: true) { EmptyView() }
+        .sheetButtons {
+            Button("Cancel") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("Save") { Task { await save() } }
+                .buttonStyle(.filled)
+                .keyboardShortcut(.defaultAction)
+                .disabled(saving)
+        }
+        #endif
         .task {
             // Runs again each time a split's screen closes; only the first time sets up the list.
             guard !loaded else { return }
@@ -620,6 +610,10 @@ struct SplitDetail: View {
             Section {
                 TextField("Name", text: $draft.name, prompt: Text("Important"))
             }
+            Section {
+                TextField("Find a label", text: $filter, prompt: Text("Find a label"))
+                    .autocorrectionDisabled()
+            }
             labelSection("Gmail", groups.gmail)
             labelSection("Your labels", groups.yours)
             Section {
@@ -629,9 +623,8 @@ struct SplitDetail: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle(draft.name.isEmpty ? "New Split" : draft.name)
-        .searchable(text: $filter, prompt: "Find a label")
+        .formStyle(.paper)
+        .paperPage(draft.name.isEmpty ? "New Split" : draft.name)
     }
 
     @ViewBuilder
@@ -649,9 +642,8 @@ struct SplitDetail: View {
                                 .foregroundStyle(.primary)
                             Spacer()
                             if on {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.accentColor)
-                                    .fontWeight(.semibold)
+                                LineIcon("checkmark")
+                                    .foregroundStyle(Color.ink)
                             }
                         }
                         .contentShape(Rectangle())

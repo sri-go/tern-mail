@@ -9,25 +9,23 @@ struct MacCalendarSide: View {
         let calendar = model.calendar
         VStack(spacing: 0) {
             MacMonth()
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-            Divider()
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Look.margin - 8)
+                .padding(.top, 14)
+                .padding(.bottom, 14)
+            Rule()
             ScrollView {
                 if let event = calendar.selectedEvent {
                     EventDetail(event: event)
                         .overlay(alignment: .topTrailing) {
-                            Button("Close", systemImage: "xmark") { calendar.selected = nil }
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(.borderless)
+                            Button("Close", icon: "xmark") { calendar.selected = nil }
+                                .buttonStyle(IconButtonStyle())
                                 .help("Close (Esc)")
                         }
-                        .padding(20)
+                        .padding(Look.margin)
                 } else if let draft = calendar.draft {
                     MacNewEvent(planned: draft)
                         .id(draft.id)
-                        .padding(20)
+                        .padding(Look.margin)
                 } else if calendar.ready {
                     comingUp
                 }
@@ -45,28 +43,27 @@ struct MacCalendarSide: View {
                 ForEach(calendar.comingUp) { agenda in
                     VStack(alignment: .leading, spacing: 2) {
                         DayTitle(day: agenda.day)
-                            .font(.callout)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 4)
+                            .padding(.horizontal, Look.margin)
+                            .padding(.bottom, 6)
                         if agenda.events.isEmpty {
                             Text("Nothing planned")
-                                .foregroundStyle(.tertiary)
-                                .padding(.horizontal, 8)
+                                .foregroundStyle(.softer)
+                                .padding(.horizontal, Look.margin)
                         }
                         ForEach(agenda.events) { event in
                             Button { calendar.selected = event.id } label: {
                                 EventRow(event: event, now: context.date)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
+                                    .padding(.horizontal, Look.margin)
+                                    .padding(.vertical, 7)
                             }
                             .buttonStyle(HoverRowStyle())
                         }
                     }
                 }
             }
+            .font(.tern(size: 14))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 16)
+            .padding(.vertical, 20)
         }
     }
 }
@@ -87,7 +84,7 @@ private struct MacNewEvent: View {
         let draft = calendar.editing(planned)
         VStack(alignment: .leading, spacing: 16) {
             TextField("Title", text: draft.title, axis: .vertical)
-                .font(.title2.weight(.semibold))
+                .heading()
                 .focused($focus, equals: .title)
                 .onSubmit { add(draft.wrappedValue) }
                 .padding(.trailing, 24)
@@ -97,18 +94,18 @@ private struct MacNewEvent: View {
                     .focused($focus, equals: .location)
                     .onSubmit { add(draft.wrappedValue) }
             } icon: {
-                Image(systemName: "mappin.and.ellipse").foregroundStyle(.secondary)
+                LineIcon("mappin.and.ellipse").foregroundStyle(.softer)
             }
             Label {
                 TextField("Notes", text: draft.notes, axis: .vertical)
                     .lineLimit(1...12)
                     .focused($focus, equals: .notes)
             } icon: {
-                Image(systemName: "text.alignleft").foregroundStyle(.secondary)
+                LineIcon("text.alignleft").foregroundStyle(.softer)
             }
             if calendar.canAnswer {
                 Button { add(draft.wrappedValue) } label: { BusyLabel(title: "Add Event", busy: busy) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.filled)
                     .disabled(!draft.wrappedValue.isReady)
                     .help("Add it to your calendar (Return)")
             } else {
@@ -116,16 +113,15 @@ private struct MacNewEvent: View {
             }
             if let problem {
                 Text(problem)
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.problem)
             }
         }
         .textFieldStyle(.plain)
+        .font(.tern(size: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            Button("Discard", systemImage: "xmark") { calendar.draft = nil }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+            Button("Discard", icon: "xmark") { calendar.draft = nil }
+                .buttonStyle(IconButtonStyle())
                 .help("Discard this event")
         }
         .disabled(busy)
@@ -141,15 +137,15 @@ private struct MacNewEvent: View {
         return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
             row("All day") {
                 Toggle("All day", isOn: draft.allDay)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .fixedSize()
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
             }
-            row("Starts") { DatePicker("Starts", selection: draft.start, displayedComponents: parts) }
-            row("Ends") { DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts) }
+            row("Starts") { DatePicker("Starts", selection: draft.start, displayedComponents: parts).tint(.control) }
+            row("Ends") { DatePicker("Ends", selection: draft.end, in: draft.wrappedValue.start..., displayedComponents: parts).tint(.control) }
             if own.count > 1 {
                 row("Calendar") {
                     HStack(spacing: 6) {
-                        Circle().fill(draft.wrappedValue.event.tint).frame(width: 8, height: 8)
+                        EventMark(event: draft.wrappedValue.event)
                         Picker("Calendar", selection: draft.calendar) {
                             ForEach(own) { Text($0.name).tag($0) }
                         }
@@ -163,7 +159,7 @@ private struct MacNewEvent: View {
     private func row(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
         GridRow {
             Text(title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
                 .accessibilityHidden(true)
             control().labelsHidden()
         }
@@ -192,63 +188,52 @@ private struct HoverRowStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .background(Color.primary.opacity(configuration.isPressed ? 0.1 : hovering ? 0.05 : 0), in: .rect(cornerRadius: 6))
-                .contentShape(.rect)
+                .background(hovering ? Color.wash : .clear)
+                .chosenRow(configuration.isPressed)
                 .onHover { hovering = $0 }
         }
     }
 }
 
-/// A month as wide as the column, with the week on screen marked and a dot on each day that has
+/// A month as wide as the column, with the week on screen marked and a small square on each day that has
 /// something. Its arrows leaf through months without moving the week.
 private struct MacMonth: View {
     @Environment(AppModel.self) private var model
     @Environment(MacUI.self) private var ui
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         let calendar = model.calendar
         VStack(spacing: 2) {
             HStack(spacing: 4) {
                 Text(calendar.month.formatted(.dateTime.month(.wide)))
-                    .fontWeight(.semibold)
                 Text(calendar.month.formatted(.dateTime.year()))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                 Spacer()
                 arrow("Last month", "chevron.left", -1)
                 arrow("Next month", "chevron.right", 1)
             }
-            .padding(.leading, 10)
-            .padding(.bottom, 6)
+            .smallHeading()
+            .padding(.leading, 8)
+            .padding(.bottom, 8)
             HStack(spacing: 0) {
                 ForEach(CalendarStore.days(of: calendar.week), id: \.self) { day in
                     Text(day.formatted(.dateTime.weekday(.narrow)))
                         .frame(maxWidth: .infinity)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.tern(size: 12))
+            .foregroundStyle(.softer)
             .accessibilityHidden(true)
             ForEach(calendar.monthWeeks, id: \.self) { week in
                 HStack(spacing: 0) {
                     ForEach(CalendarStore.days(of: week), id: \.self) { cell($0) }
                 }
-                .background(Color.primary.opacity(week == calendar.week ? 0.06 : 0), in: .rect(cornerRadius: 8))
+                .background(week == calendar.week ? Color.wash : .clear)
             }
         }
     }
 
     private func arrow(_ title: String, _ icon: String, _ step: Int) -> some View {
-        Button { model.calendar.leaf(months: step) } label: {
-            Image(systemName: icon)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 26, height: 24)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .help(title)
-        .accessibilityLabel(title)
+        IconButton(icon, title, size: 16) { model.calendar.leaf(months: step) }
     }
 
     private func cell(_ day: Date) -> some View {
@@ -262,26 +247,25 @@ private struct MacMonth: View {
             withAnimation(Motion.move) { calendar.pick(day) }
         } label: {
             Text(day.formatted(.dateTime.day()))
-                .font(.callout)
-                .fontWeight(today || picked ? .semibold : .regular)
-                .monospacedDigit()
-                .foregroundStyle(today ? AnyShapeStyle(scheme == .dark ? Color.black : .white) : inMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-                .frame(width: 24, height: 24)
-                .background(today ? Color.accentColor : Color.primary.opacity(picked ? 0.14 : 0), in: .circle)
+                .font(.tern(size: 13))
+                .foregroundStyle(today ? Color.onPine : inMonth ? Color.ink : Color.soft.opacity(0.6))
+                .frame(width: 26, height: 24)
+                .background(today ? Color.pine : .clear)
+                .overlay { if picked, !today { Rectangle().strokeBorder(Color.ink, lineWidth: Look.line) } }
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .overlay(alignment: .bottom) {
                     if busy, !today {
-                        Circle()
-                            .fill(.secondary)
+                        Rectangle()
+                            .fill(Color.brightPine)
                             .frame(width: 3, height: 3)
-                            .padding(.bottom, 2)
+                            .padding(.bottom, picked ? 6 : 3)
                             .opacity(inMonth ? 1 : 0.5)
                     }
                 }
                 .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
         .accessibilityValue(busy ? "Has events" : "")
         .accessibilityAddTraits(picked ? .isSelected : [])
@@ -309,18 +293,19 @@ struct MacCalendarPane: View {
             if calendar.ready || (calendar.hasCalendar && calendar.problem == nil) {
                 dayNames
                 banners
-                Divider()
+                Rule()
                 grid
             } else {
                 CalendarSetup()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.paper)
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
         .onKeyPress(phases: .down) { press in
-            guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+            guard !ui.paletteOpen, press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
             switch press.key {
             case .leftArrow: calendar.move(weeks: -1)
             case .rightArrow: calendar.move(weeks: 1)
@@ -351,42 +336,43 @@ struct MacCalendarPane: View {
         return HStack(spacing: 8) {
             HStack(spacing: 7) {
                 Text(calendar.monthTitle.month)
-                    .fontWeight(.semibold)
                 Text(calendar.monthTitle.year)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
-            .font(.title2)
+            .bigTitle()
             .lineLimit(1)
+            .minimumScaleFactor(0.6)
             .contentTransition(.opacity)
             Spacer()
             CalendarNotice()
             if calendar.canAdd {
-                Button("New event", systemImage: "plus") { calendar.plan() }
-                    .labelStyle(.iconOnly)
+                Button("New event", icon: "plus") { calendar.plan() }
                     .help("New event (N), or double-click a time")
             }
             Button("Calendars") { choosing.toggle() }
+                .buttonStyle(.square(small: true))
                 .help("Choose which calendars show")
                 .popover(isPresented: $choosing, arrowEdge: .bottom) {
                     CalendarChoices()
                         .frame(width: 340, height: 420)
+                        .ternLook()
                 }
-            ControlGroup {
-                Button("Last week", systemImage: "chevron.left") { withAnimation(Motion.move) { calendar.move(weeks: -1) } }
-                    .labelStyle(.iconOnly)
+            HStack(spacing: 4) {
+                Button("Last week", icon: "chevron.left") { withAnimation(Motion.move) { calendar.move(weeks: -1) } }
                     .help("Last week (←)")
                 Button("Today") { withAnimation(Motion.move) { calendar.pick(.now) } }
+                    .buttonStyle(.square(small: true))
                     .help("Today (T)")
-                Button("Next week", systemImage: "chevron.right") { withAnimation(Motion.move) { calendar.move(weeks: 1) } }
-                    .labelStyle(.iconOnly)
+                Button("Next week", icon: "chevron.right") { withAnimation(Motion.move) { calendar.move(weeks: 1) } }
                     .help("Next week (→)")
             }
             .fixedSize()
         }
-        .padding(.leading, 20)
+        .buttonStyle(IconButtonStyle())
+        .padding(.leading, Look.margin)
         .padding(.trailing, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 6)
+        .padding(.top, 20)
+        .padding(.bottom, 10)
     }
 
     /// Seven columns that slide sideways to the next week or the last one, clear of the hours beside
@@ -422,19 +408,21 @@ struct MacCalendarPane: View {
             Button { calendar.pick(day) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(day.formatted(.dateTime.day()))
-                        .font(.title3.weight(today ? .bold : .medium))
-                        .foregroundStyle(today ? AnyShapeStyle(Color.accentColor) : Calendar.current.isDateInWeekend(day) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .smallHeading()
+                        .padding(.horizontal, today ? 5 : 0)
+                        .foregroundStyle(today ? Color.onPine : Calendar.current.isDateInWeekend(day) ? Color.soft : Color.ink)
+                        .background(today ? Color.pine : .clear)
                     Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.callout)
-                        .foregroundStyle(today ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                        .font(.tern(size: 13))
+                        .foregroundStyle(today ? Color.ink : Color.soft)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 8)
+                .padding(.leading, 6)
                 .padding(.vertical, 6)
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
         }
     }
 
@@ -485,14 +473,14 @@ struct MacCalendarPane: View {
             VStack(spacing: 0) {
                 ForEach(0..<24, id: \.self) { hour in
                     Rectangle()
-                        .fill(Color.primary.opacity(0.06))
+                        .fill(Color.hairline)
                         .frame(height: 1)
                         .padding(.leading, Self.gutter)
                         .overlay(alignment: .leading) {
                             // Left out where the time now would cover it.
                             if hour > 0, abs((clock ?? -1) - CGFloat(hour)) > 0.25 {
                                 gutterLabel(label(hour))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.softer)
                             }
                         }
                         .frame(height: Self.hour, alignment: .top)
@@ -501,13 +489,12 @@ struct MacCalendarPane: View {
             }
             if let clock {
                 Rectangle()
-                    .fill(Color.red.opacity(0.25))
+                    .fill(Color.soft.opacity(0.5))
                     .frame(height: 1)
                     .padding(.leading, Self.gutter)
                     .overlay(alignment: .leading) {
                         gutterLabel(now.clock)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color.ink)
                     }
                     .offset(y: clock * Self.hour)
             }
@@ -516,8 +503,7 @@ struct MacCalendarPane: View {
 
     private func gutterLabel(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
-            .monospacedDigit()
+            .font(.tern(size: 11))
             .fixedSize()
             .frame(width: Self.gutter - 8, alignment: .trailing)
     }
@@ -536,21 +522,22 @@ struct MacCalendarPane: View {
             }
             if today {
                 Rectangle()
-                    .fill(.red)
-                    .frame(height: 2)
+                    .fill(Color.ink)
+                    // Over a filled event, the paper around it keeps it in sight.
+                    .strokeBorder(Color.paper, lineWidth: 1)
+                    .frame(height: 3)
                     .overlay(alignment: .leading) {
-                        Circle().fill(.red).frame(width: 8, height: 8).offset(x: -4)
+                        Rectangle().fill(Color.ink).frame(width: 9, height: 9).offset(x: -4)
                     }
-                    .offset(y: Self.clock(now) * Self.hour - 0.5)
+                    .offset(y: Self.clock(now) * Self.hour - 1)
                     .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity)
         .contentShape(.rect)
         .onTapGesture(count: 2) { calendar.plan(at: Self.time(on: day, at: $0.y)) }
-        .background(today ? Color.accentColor.opacity(0.05) : .clear)
         .overlay(alignment: .leading) {
-            Rectangle().fill(Color.primary.opacity(0.06)).frame(width: 1)
+            Rectangle().fill(Color.hairline).frame(width: 1)
         }
     }
 
@@ -583,65 +570,59 @@ private struct WeekSlide: Transition {
     }
 }
 
-/// An event in the week: tinted with its calendar's color, with a dashed outline until you've
-/// answered it, and faded once it's over or you've declined.
+/// An event in the week: green when it's in the calendar you write in, and pale blue in the others. Pale yellow when
+/// it takes the whole day, pale red until you've answered it, and faded once it's over or you've declined.
 private struct MacEventBlock: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var scheme
     let event: CalendarEvent
     let height: CGFloat
     var over = false
-    /// For a bar that began before this week, or goes on after it: that end is cut off square.
+    /// For a bar that began before this week, or goes on after it: that end has no edge.
     var fromBefore = false
     var goesOn = false
 
     /// How many lines fit. The last one is the time, when there's more than one.
-    private var lines: Int { max(1, Int((height - 7) / 14)) }
+    private var lines: Int { max(1, Int((height - 9) / 14)) }
 
     var body: some View {
         let picked = model.calendar.selected == event.id
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: fromBefore ? 0 : 5, bottomLeadingRadius: fromBefore ? 0 : 5,
-            bottomTrailingRadius: goesOn ? 0 : 5, topTrailingRadius: goesOn ? 0 : 5
-        )
+        let filled = model.calendar.isYours(event) && !event.unanswered && !event.isBanner
+        let faded = event.declined || over
+        let ground = event.isPlan ? Color.paper : event.waitsForYou ? .paleRed : event.isBanner ? .paleSand : !filled ? .paleSea : faded ? .palePine : .pine
+        let ink = faded ? Color.soft : filled ? .onPine : .ink
         Button { model.calendar.selected = event.id } label: {
             words
-                .font(.subheadline)
-                .foregroundStyle(event.tint.mix(with: scheme == .dark ? .white : .black, by: scheme == .dark ? 0.7 : 0.45))
-                .padding(.leading, 11)
+                .font(.tern(size: 12))
+                .foregroundStyle(ink)
+                .padding(.leading, 7)
                 .padding(.trailing, 4)
-                .padding(.vertical, lines > 1 ? 3 : 0)
+                .padding(.vertical, lines > 1 ? 4 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lines > 1 ? .topLeading : .leading)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(event.tint)
-                        .frame(width: 3)
-                        .padding(.vertical, 4)
-                        .padding(.leading, 4)
-                }
-                .background(event.tint.opacity(event.unanswered ? 0 : picked ? 0.5 : scheme == .dark ? 0.32 : 0.22))
-                .opacity(event.declined || over ? 0.5 : 1)
-                // Behind the tint, so the hour lines and any event under it don't show through.
-                .background(Color(nsColor: .controlBackgroundColor))
-                .clipShape(shape)
+                .background(ground.opacity(faded ? 0.7 : 1))
                 .overlay {
-                    if picked {
-                        shape.strokeBorder(event.tint, lineWidth: 1.5)
-                    } else if event.unanswered {
-                        shape.strokeBorder(event.tint.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                    }
+                    if event.isPlan { Rectangle().strokeBorder(Color.brightPine, style: StrokeStyle(lineWidth: Look.line, dash: [5, 3])) }
+                    if picked { edge(filled && !faded ? Color.onPine : Color.ink, Look.line).padding(filled && !faded ? 2 : 0) }
                 }
+                // Behind it, so the hour lines and any event under a faded one don't show through.
+                .background(Color.paper)
+                .clipped()
                 .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .help("\(event.title)\n\(event.time)")
         .accessibilityLabel("\(event.title), \(event.when)")
+    }
+
+    private func edge(_ color: Color, _ width: CGFloat) -> some View {
+        Rectangle()
+            .strokeBorder(color, lineWidth: width)
+            .padding(.leading, fromBefore ? -width : 0)
+            .padding(.trailing, goesOn ? -width : 0)
     }
 
     @ViewBuilder
     private var words: some View {
         let title = Text(event.title)
-            .fontWeight(.medium)
             .strikethrough(event.declined)
         if lines > 1 {
             VStack(alignment: .leading, spacing: 1) {
@@ -670,15 +651,4 @@ private struct MacEventBlock: View {
         }
     }
 
-}
-
-private extension Date {
-    /// "2:30", without AM or PM, which the hours beside the week already say. Leaving those out of
-    /// the system's own format gives "02:30".
-    var clock: String {
-        guard [.oneToTwelve, .zeroToEleven].contains(Locale.current.hourCycle) else { return formatted(.dateTime.hour().minute()) }
-        let time = Calendar.current.dateComponents([.hour, .minute], from: self)
-        let hour = (time.hour ?? 0) % 12
-        return "\(hour == 0 ? 12 : hour):\(String(format: "%02d", time.minute ?? 0))"
-    }
 }

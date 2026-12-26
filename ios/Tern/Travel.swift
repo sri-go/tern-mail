@@ -126,6 +126,13 @@ nonisolated extension Booking {
         return [Self.on(leaving ? endDay ?? day : day, now: now), Self.clock(leaving ? endTime : time)].compactMap(\.self).joined(separator: ", ")
     }
 
+    /// How many days after it leaves it arrives, when that isn't the same day.
+    var daysLater: Int? {
+        guard let start = Package.date(day), let end = endDay.flatMap(Package.date),
+              let days = Calendar(identifier: .gregorian).dateComponents([.day], from: start, to: end).day, days > 0 else { return nil }
+        return days
+    }
+
     var nights: Int? {
         guard kind == .stay, let start = Package.date(day), let end = endDay.flatMap(Package.date) else { return nil }
         return Calendar(identifier: .gregorian).dateComponents([.day], from: start, to: end).day
@@ -222,25 +229,24 @@ struct TravelHint: View {
     var body: some View {
         if let next = model.comingBookings.first {
             Button(action: open) {
-                HStack(spacing: 10) {
-                    Image(systemName: "airplane.departure")
-                        .foregroundStyle(Color.accentColor)
+                HStack(spacing: 0) {
+                    LineIcon("airplane.departure", size: 22)
+                        .foregroundStyle(Color.brightSea)
+                        .frame(width: 32, alignment: .leading)
                         .accessibilityHidden(true)
-                    Text("\(Text(next.headline).fontWeight(.medium)), \(next.when(now: .now))")
+                    Text("\(next.headline), \(next.when(now: .now))")
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    LineIcon("chevron.right", size: 16)
+                        .foregroundStyle(.softer)
                         .accessibilityHidden(true)
                 }
-                .font(.footnote)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
+                .padding(.horizontal, Look.margin)
+                .padding(.vertical, 14)
                 .contentShape(.rect)
             }
-            .buttonStyle(PressStyle(shrinks: false))
+            .buttonStyle(PressStyle())
             .accessibilityHint("Shows what you've booked")
         }
     }
@@ -261,11 +267,10 @@ struct TravelView: View {
             }
             .padding(.bottom, 24)
         }
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .background(alignment: .top) { PageSky() }
+        .scrollEdgeEffectHidden(true, for: .all)
         .overlay {
             // The empty page under it can still be pulled down.
-            if model.bookings.isEmpty { PassesPage.none.allowsHitTesting(false) }
+            if model.bookings.isEmpty { PassesPage.none.padding(.top, Header.title).allowsHitTesting(false) }
         }
         .task { await model.refreshAll(quietly: true) }
         .task { if let id = await debugBooking(model) { shown = id } }

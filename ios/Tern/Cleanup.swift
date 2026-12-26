@@ -67,7 +67,7 @@ nonisolated struct CleanupResult: Decodable {
 }
 
 extension AppModel {
-    /// What the Mac's sidebar and ⌘K call it. It's a sheet, not a list of mail.
+    /// What the Mac's sidebar and ⌘K call it.
     static let cleanupPlace = "tern:cleanup"
 
     /// There are more senders to clean up after than when you last closed the line that says so.
@@ -117,94 +117,60 @@ extension AppModel {
     }
 }
 
+#if os(iOS)
+/// Clean Up as a sheet of its own.
+struct CleanupScreen: View {
+    var body: some View {
+        NavigationStack { CleanupView(root: true) }
+            .paperSheet()
+    }
+}
+#endif
+
+/// Clean Up as a page: the phone's own, and the one Settings opens.
 struct CleanupView: View {
+    /// It's the sheet itself, not a page of the phone's Settings.
+    var root = false
     @Environment(AppModel.self) private var model
     @State private var desk = CleanupDesk()
-    @State private var confirmAll = false
     /// Whose emails are showing.
     @State private var opened: CleanupSender?
 
-    private static let alsoArchives = "Auto-archive keeps their mail out of your inbox and tells them nothing. Unsubscribe also asks them to stop. Both archive what they have in your inbox now."
-
     var body: some View {
-        Form {
-            if let cleanup = model.cleanup {
-                let never = cleanup.suggestions.filter(\.neverOpened)
-                let skipped = cleanup.suggestions.filter { !$0.neverOpened }
-                Section {
-                    Toggle(isOn: Binding(get: { cleanup.auto }, set: { on in Task { await model.setCleanup(auto: on) } })) {
-                        Text("Clean up by itself")
-                        Text("New mail from senders you never open skips the inbox. Undo it in Review. Receipts, trips and starred mail always stay.")
-                    }
-                }
-                if cleanup.looking || cleanup.suggestions.isEmpty {
-                    Section {
-                        if cleanup.looking {
-                            HStack(spacing: 10) {
-                                ProgressView().controlSize(.small)
-                                Text("Going through who emails you. This takes a while the first time.")
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text(cleanup.decided.isEmpty ? "Nothing to clean up. Senders you never open show up here." : "All clean.")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if !never.isEmpty {
-                    Section {
-                        ForEach(never) { row($0) }
-                    } header: {
-                        HStack {
-                            Text("You never open")
-                            Spacer()
-                            if let progress = desk.progress {
-                                Text("\(progress.done) of \(progress.of)")
-                                    .monospacedDigit()
-                            } else if never.count > 1 {
-                                Button("Unsubscribe from All") { confirmAll = true }
-                                    .font(.subheadline.weight(.medium))
-                                    .buttonStyle(.borderless)
-                                    .disabled(!desk.busy.isEmpty)
-                                    .confirmationDialog("Unsubscribe from \(never.count) senders?", isPresented: $confirmAll, titleVisibility: .visible) {
-                                        Button("Unsubscribe from All", role: .destructive) { Task { await desk.leave(never, model: model) } }
-                                    } message: {
-                                        Text(warning(never))
-                                    }
-                            }
-                        }
-                    } footer: {
-                        Text(desk.note ?? "Counted over the last six months.\(skipped.isEmpty ? " \(Self.alsoArchives)" : "")")
-                    }
-                }
-                if !skipped.isEmpty {
-                    Section {
-                        ForEach(skipped) { row($0) }
-                    } header: {
-                        Text("You often skip")
-                    } footer: {
-                        Text(Self.alsoArchives)
-                    }
-                }
-                if !cleanup.decided.isEmpty {
-                    Section("Done") {
-                        ForEach(cleanup.decided) { row($0) }
-                    }
-                }
-            } else if let problem = model.cleanupProblem {
-                LoadProblem(problem: problem) { Task { await load() } }
-            } else {
-                LoadingIndicator()
-                    .frame(maxWidth: .infinity)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                #if os(iOS)
+                ScreenTitle(title: "Clean Up", line: false)
+                #else
+                Text("Clean Up")
+                    .bigTitle(38)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, Look.margin)
+                    .padding(.top, 20)
+                    .padding(.bottom, 14)
+                #endif
+                CleanupList(desk: desk) { opened = $0 }
             }
+            .padding(.bottom, 24)
         }
-        .formStyle(.grouped)
-        .navigationTitle("Clean Up")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .task {
-            await load()
+        .scrollEdgeEffectHidden(true, for: .all)
+        .background(Color.paper)
+        .paperPage("Clean Up", root: root) { EmptyView() }
+        .modifier(CleanupLoading(desk: desk) { opened = $0 })
+        .modifier(CleanupRefusal(desk: desk, shown: opened == nil))
+        .navigationDestination(item: $opened) { CleanupMailPage(opened: $0, desk: desk) }
+    }
+}
+
+/// Gets the senders, and keeps asking while the server is still going through them.
+struct CleanupLoading: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let desk: CleanupDesk
+    let open: (CleanupSender) -> Void
+
+    func body(content: Content) -> some View {
+        content.task {
+            await model.loadCleanup()
             #if DEBUG
             if debugStartScreen() == "cleaned", let cleanup = model.cleanup {
                 // Unsubscribe from All, and one that's taken back.
@@ -213,24 +179,175 @@ struct CleanupView: View {
                     await desk.decide(skipped, .archive, model: model)
                     await model.undecide(skipped)
                 }
+                // And then the rest, so that it's all clean.
+                for sender in model.cleanup?.suggestions ?? [] { await desk.decide(sender, .keep, model: model) }
             }
-            if ["sender-mail", "sender-email"].contains(debugStartScreen()) { opened = model.cleanup?.suggestions.first }
+            if let screen = debugStartScreen(), screen.hasPrefix("sender-"), let first = model.cleanup?.suggestions.first { open(first) }
             #endif
             // The first look takes the server a few rounds.
             while !Task.isCancelled, model.cleanup?.looking == true {
                 try? await Task.sleep(for: .seconds(15))
                 guard !Task.isCancelled else { return }
-                if desk.busy.isEmpty { await load() }
+                if desk.busy.isEmpty { await model.loadCleanup() }
             }
         }
-        .modifier(CleanupRefusal(desk: desk, shown: opened == nil))
-        .navigationDestination(item: $opened) { CleanupMailView(opened: $0, desk: desk) }
+    }
+}
+
+/// The switch, the senders to go through and the ones you've handled. The Mac's middle column holds only this.
+struct CleanupList: View {
+    @Environment(AppModel.self) private var model
+    let desk: CleanupDesk
+    /// The one whose emails are beside the list, on the Mac.
+    var selected: String?
+    let open: (CleanupSender) -> Void
+    @State private var confirmAll = false
+
+    #if os(iOS)
+    private static let top: CGFloat = 4
+    #else
+    /// Under the line of the title.
+    private static let top: CGFloat = 16
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let cleanup = model.cleanup {
+                let never = cleanup.suggestions.filter(\.neverOpened)
+                let skipped = cleanup.suggestions.filter { !$0.neverOpened }
+                Toggle(isOn: Binding(get: { cleanup.auto }, set: { on in Task { await model.setCleanup(auto: on) } })) {
+                    Text("Clean up by itself")
+                    Text("Skips senders you never open")
+                        .font(.tern(.footnote))
+                }
+                .help("New mail from senders you never open skips the inbox. Undo it in Review. Receipts, trips and starred mail always stay.")
+                .padding(.horizontal, Look.margin)
+                .padding(.top, Self.top)
+                .padding(.bottom, 18)
+                Rule()
+                if cleanup.looking {
+                    note { ProgressView().controlSize(.small) } text: { "Going through who emails you. This takes a while the first time." }
+                    Rule()
+                } else if cleanup.suggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(cleanup.decided.isEmpty ? "Nothing to clean up" : "All clean")
+                            .smallHeading()
+                        Text(cleanup.decided.isEmpty ? "Senders you never open show up here." : "Nobody left that you never open.")
+                            .font(.tern(.footnote))
+                            .foregroundStyle(.softer)
+                    }
+                    .padding(.horizontal, Look.margin)
+                    .padding(.vertical, 20)
+                    Rule()
+                }
+                if !never.isEmpty {
+                    part("You never open") { all(never) } rows: { ForEach(never) { row($0) } }
+                }
+                if !skipped.isEmpty {
+                    part("You often skip") { EmptyView() } rows: { ForEach(skipped) { row($0) } }
+                }
+                if let problem = desk.note {
+                    note { EmptyView() } text: { problem }
+                    Rule()
+                }
+                if !cleanup.decided.isEmpty { handled(cleanup) }
+                Text("Counted over the last six months. Receipts, trips and starred mail always stay in your inbox.")
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Look.margin)
+                    .padding(.vertical, 18)
+            } else if let problem = model.cleanupProblem {
+                LoadProblem(problem: problem) { Task { await model.loadCleanup() } }
+                    .padding(Look.margin)
+            } else {
+                LoadingIndicator()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func load() async { await model.loadCleanup() }
+    private func part<Beside: View, Rows: View>(_ title: String, @ViewBuilder beside: () -> Beside, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(title)
+                    .smallHeading()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                beside()
+            }
+            .padding(.horizontal, Look.margin)
+            .padding(.top, 18)
+            .padding(.bottom, 8)
+            rows()
+            Color.clear.frame(height: 12)
+            Rule()
+        }
+    }
+
+    private func note<Icon: View>(@ViewBuilder icon: () -> Icon, text: () -> String) -> some View {
+        HStack(spacing: 10) {
+            icon()
+            Text(text())
+                .font(.tern(.footnote))
+                .foregroundStyle(.softer)
+        }
+        .padding(.horizontal, Look.margin)
+        .padding(.vertical, 18)
+    }
+
+    /// The way to be rid of them all at once, or how far that is.
+    @ViewBuilder
+    private func all(_ never: [CleanupSender]) -> some View {
+        if let progress = desk.progress {
+            Text("\(progress.done) of \(progress.of)")
+                .font(.tern(.footnote))
+                .foregroundStyle(.softer)
+        } else if never.count > 1 {
+            Button("Unsubscribe from all") { confirmAll = true }
+                .font(.tern(.footnote))
+                .buttonStyle(.plain)
+                .foregroundStyle(.softer)
+                .disabled(!desk.busy.isEmpty)
+                .confirmationDialog("Unsubscribe from \(never.count) senders?", isPresented: $confirmAll, titleVisibility: .visible) {
+                    Button("Unsubscribe from All", role: .destructive) { Task { await desk.leave(never, model: model) } }
+                } message: {
+                    Text(warning(never))
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func handled(_ cleanup: Cleanup) -> some View {
+        let shown = desk.showsHandled(in: cleanup)
+        Button { withAnimation(Motion.move) { desk.handled = !shown } } label: {
+            HStack(spacing: 6) {
+                Text("Handled")
+                Text(cleanup.decided.count.formatted())
+                    .foregroundStyle(Color.soft)
+                Spacer(minLength: 0)
+                LineIcon("chevron.right", size: 16)
+                    .foregroundStyle(Color.soft)
+                    .rotationEffect(.degrees(shown ? 90 : 0))
+            }
+            .smallHeading()
+            .padding(.horizontal, Look.margin)
+            .padding(.vertical, 16)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Handled, \(cleanup.decided.count)")
+        .accessibilityValue(shown ? "Shown" : "Hidden")
+        if shown { ForEach(cleanup.decided) { row($0) } }
+        Rule()
+            .padding(.top, shown ? 12 : 0)
+    }
 
     private func row(_ sender: CleanupSender) -> some View {
-        CleanupRow(sender: sender, desk: desk) { opened = sender }
+        CleanupRow(sender: sender, desk: desk, on: sender.id == selected) { open(sender) }
+            .id(sender.id)
     }
 
     private func warning(_ senders: [CleanupSender]) -> String {
@@ -242,7 +359,17 @@ struct CleanupView: View {
 
 /// What's being decided, shared by the list and a sender's own page.
 @Observable
-private final class CleanupDesk {
+final class CleanupDesk {
+    /// Whether the ones you've handled are unfolded. Nil until you've chosen: they are when there's nothing else to see.
+    var handled: Bool?
+
+    func showsHandled(in cleanup: Cleanup) -> Bool { handled ?? cleanup.suggestions.isEmpty }
+
+    /// The senders in the order they're listed, which the Mac's arrow keys go through.
+    func listed(_ cleanup: Cleanup) -> [CleanupSender] {
+        cleanup.suggestions.filter(\.neverOpened) + cleanup.suggestions.filter { !$0.neverOpened } + (showsHandled(in: cleanup) ? cleanup.decided : [])
+    }
+
     /// The senders being asked right now.
     var busy: Set<String> = []
     /// How far it is through all of them.
@@ -298,7 +425,7 @@ private final class CleanupDesk {
     }
 }
 
-private struct CleanupRefusal: ViewModifier {
+struct CleanupRefusal: ViewModifier {
     @Environment(AppModel.self) private var model
     let desk: CleanupDesk
     /// Only the page on screen asks.
@@ -314,134 +441,100 @@ private struct CleanupRefusal: ViewModifier {
     }
 }
 
-/// A sender, and what to do about their mail.
+/// A sender in the list. On the Mac what to do about them is beside it, on the phone it's under their name.
 private struct CleanupRow: View {
     @Environment(AppModel.self) private var model
     let sender: CleanupSender
     let desk: CleanupDesk
-    /// Shows their emails. Nil where they already are.
-    var open: (() -> Void)?
+    /// Their emails are beside the list.
+    let on: Bool
+    let open: () -> Void
 
-    /// The Mac has room for the buttons beside everything. On the phone they'd cut the address off, so it
-    /// gets the whole width there, and more lines if it needs them.
     var body: some View {
-        Group {
-            #if os(iOS)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    name
-                    Spacer(minLength: 0)
-                    chevron
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(sender.title)
+                            .lineLimit(1)
+                        Group {
+                            #if os(iOS)
+                            // In full, however long: it's what tells a sender apart.
+                            if sender.choice == nil, sender.title != sender.email { Text(sender.email) }
+                            #endif
+                            Text(sender.choice == nil ? sender.opened : sender.outcome)
+                        }
+                        .font(.tern(.footnote))
+                        .foregroundStyle(.softer)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                    .contentShape(.rect)
                 }
-                address
-                about
-                page
-                HStack(spacing: 12) {
-                    Spacer(minLength: 0)
-                    buttons
-                }
-                .padding(.top, 4)
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows their emails")
+                .accessibilityAddTraits(on ? .isSelected : [])
+                beside
             }
-            #else
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    name
-                    about
-                    address
-                    page
-                }
-                Spacer(minLength: 4)
-                buttons
-                chevron
+            #if os(iOS)
+            if sender.choice == nil, !desk.busy.contains(sender.id) {
+                HStack(spacing: 8) { CleanupChoices(sender: sender, desk: desk, filled: false) }
             }
             #endif
         }
-        .contentShape(.rect)
-        .onTapGesture { open?() }
+        .padding(.horizontal, Look.margin)
+        .padding(.vertical, Self.gap)
+        .chosenRow(on)
+        // The gaps and the squares open it too.
+        .onTapGesture(perform: open)
     }
+
+    #if os(iOS)
+    private static let gap: CGFloat = 13
+    #else
+    private static let gap: CGFloat = 9
+    #endif
 
     @ViewBuilder
-    private var name: some View {
-        let title = Text(sender.title)
-            .fontWeight(.medium)
-            .lineLimit(2)
-        if let open {
-            Button(action: open) { title }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows their emails")
-        } else {
-            title
-        }
-    }
-
-    @ViewBuilder
-    private var chevron: some View {
-        if open != nil {
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private var about: some View {
-        Text(sender.choice == nil ? sender.opened : sender.outcome)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder
-    private var address: some View {
-        if sender.title != sender.email {
-            Text(sender.email)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var page: some View {
-        if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
-            Link("Unsubscribe on their page", destination: page)
-                .font(.footnote)
-        }
-    }
-
-    @ViewBuilder
-    private var buttons: some View {
+    private var beside: some View {
         if desk.busy.contains(sender.id) {
             ProgressView().controlSize(.small)
+        } else if sender.choice != nil {
+            CleanupUndo(sender: sender, desk: desk)
+                .font(.tern(.footnote))
+                .buttonStyle(.plain)
+                .foregroundStyle(.softer)
+                .fixedSize()
+                .disabled(desk.progress != nil)
         } else {
-            Group {
-                switch sender.choice {
-                case nil:
-                    Button("Keep") { decide(.keep) }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Keep \(sender.title)")
-                    Button("Auto-archive") { decide(.archive) }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("Auto-archive mail from \(sender.title)")
-                    if sender.canUnsubscribe {
-                        Button("Unsubscribe") { decide(.unsubscribed) }
-                            .buttonStyle(.bordered)
-                            .accessibilityLabel("Unsubscribe from \(sender.title)")
-                    }
-                case .unsubscribed:
-                    // Nothing takes back what they were told, only what Tern does with their mail.
-                    Button("Stop Archiving") { decide(.keep) }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Let mail from \(sender.title) into the inbox")
-                case .keep, .archive:
-                    Button("Undo") { Task { await model.undecide(sender) } }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Undo for \(sender.title)")
-                }
-            }
-            .controlSize(.small)
-            .fixedSize()
-            .disabled(desk.progress != nil)
+            EmailSquares(sender: sender)
         }
+    }
+}
+
+/// What you can do about a sender's mail, side by side.
+private struct CleanupChoices: View {
+    @Environment(AppModel.self) private var model
+    let sender: CleanupSender
+    let desk: CleanupDesk
+    /// Unsubscribe is the main button of its page. In a list that would be one in every row.
+    let filled: Bool
+
+    var body: some View {
+        Group {
+            if sender.canUnsubscribe {
+                Button("Unsubscribe") { decide(.unsubscribed) }
+                    .buttonStyle(.square(filled ? .filled : .outlined, small: true))
+                    .accessibilityLabel("Unsubscribe from \(sender.title)")
+            }
+            Button("Auto-archive") { decide(.archive) }
+                .accessibilityLabel("Auto-archive mail from \(sender.title)")
+            Button("Keep") { decide(.keep) }
+                .accessibilityLabel("Keep \(sender.title)")
+        }
+        .buttonStyle(.square(small: true))
+        .fixedSize()
+        .disabled(desk.progress != nil)
     }
 
     private func decide(_ decision: CleanupSender.Decision) {
@@ -449,101 +542,201 @@ private struct CleanupRow: View {
     }
 }
 
-/// A sender's emails, to see what you'd be hiding before you decide.
-private struct CleanupMailView: View {
+/// Takes back what you decided.
+private struct CleanupUndo: View {
+    @Environment(AppModel.self) private var model
+    let sender: CleanupSender
+    let desk: CleanupDesk
+
+    var body: some View {
+        if sender.choice == .unsubscribed {
+            // Nothing takes back what they were told, only what Tern does with their mail.
+            Button("Stop archiving") { Task { await desk.decide(sender, .keep, model: model) } }
+                .accessibilityLabel("Let mail from \(sender.title) into the inbox")
+        } else {
+            Button("Undo") { Task { await model.undecide(sender) } }
+                .accessibilityLabel("Undo for \(sender.title)")
+        }
+    }
+}
+
+/// A small square for each email of a sender's, filled in for the ones you opened.
+private struct EmailSquares: View {
+    let sender: CleanupSender
+    private static let most = 8
+
+    var body: some View {
+        let shown = min(sender.received, Self.most)
+        // As much of it filled as you opened, and never none if you opened any.
+        let read = sender.received - sender.unopened
+        let filled = read == 0 ? 0 : max(1, Int((Double(read) / Double(max(sender.received, 1)) * Double(shown)).rounded()))
+        HStack(spacing: 4) {
+            ForEach(0..<shown, id: \.self) { i in
+                Rectangle()
+                    .fill(i < filled ? Color.brightPine : Color.clear)
+                    .strokeBorder(i < filled ? Color.brightPine : Color.soft, lineWidth: Look.line)
+                    .frame(width: 11, height: 11)
+            }
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
+/// One sender as a page you go into.
+private struct CleanupMailPage: View {
+    let opened: CleanupSender
+    let desk: CleanupDesk
+    @State private var reading: ThreadSummary?
+
+    var body: some View {
+        CleanupMailView(opened: opened, desk: desk) { reading = $0 }
+            .paperPage(opened.title)
+            .navigationDestination(item: $reading) { CleanupEmailView(thread: $0).paperPage($0.sender) }
+    }
+}
+
+/// A sender, what to do about their mail, and their emails, to see what you'd be hiding before you decide.
+struct CleanupMailView: View {
     @Environment(AppModel.self) private var model
     let opened: CleanupSender
     let desk: CleanupDesk
+    let read: (ThreadSummary) -> Void
     @State private var mail: CleanupMail?
     @State private var problem: String?
-    @State private var reading: ThreadSummary?
+
+    #if os(iOS)
+    private static let side = Look.margin
+    #else
+    /// As in an open email.
+    private static let side = MacReadingPane.side
+    #endif
 
     var body: some View {
         // As it stands now, since deciding here changes it.
         let sender = model.cleanup.flatMap { all in (all.suggestions + all.decided).first { $0.id == opened.id } } ?? opened
-        Form {
-            Section {
-                CleanupRow(sender: sender, desk: desk)
-            } footer: {
-                if let note = desk.note {
-                    Text(note)
-                } else if sender.choice == nil {
-                    Text("Auto-archive or Unsubscribe, and mail like this skips your inbox. You'd still find it in All mail.")
-                }
-            }
-            if let mail {
-                Section {
-                    if mail.threads.isEmpty {
-                        Text("Nothing from them in the last six months.")
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(sender.title)
+                        .bigTitle(TypeSize.subject)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, 8)
+                    Group {
+                        if sender.title != sender.email { Text(sender.email).textSelection(.enabled) }
+                        Text(sender.choice == nil ? "\(sender.opened) in six months" : sender.outcome)
                     }
-                    ForEach(mail.threads) { row($0, stays: mail.spared.contains($0.id)) }
-                } header: {
-                    Text(mail.threads.count < sender.received ? "\(mail.threads.count) of \(sender.received.formatted()) emails" : "Their emails")
-                } footer: {
-                    if !mail.threads.isEmpty { Text("A dot means you haven't opened it. Reading one here doesn't count as opening it.") }
+                    .foregroundStyle(.softer)
+                    if !sender.canUnsubscribe, sender.choice != .keep, let page = sender.pageURL {
+                        Link("Unsubscribe on their page", destination: page)
+                            .padding(.top, 10)
+                    }
+                    HStack(spacing: 8) { buttons(sender) }
+                        .frame(minHeight: 36)
+                        .padding(.top, 18)
+                    if let note = desk.note ?? (sender.choice == nil ? "Auto-archive keeps their mail out of your inbox and tells them nothing. Unsubscribe also asks them to stop. You'd still find it in All mail." : nil) {
+                        Text(note)
+                            .font(.tern(.footnote))
+                            .foregroundStyle(.softer)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 14)
+                    }
                 }
-            } else if let problem {
-                LoadProblem(problem: problem) { Task { await load() } }
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
+                .padding(.horizontal, Self.side)
+                .padding(.bottom, 26)
+                Rule()
+                emails(sender)
+                    .padding(.horizontal, Self.side)
+                    .padding(.vertical, 22)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .formStyle(.grouped)
-        .navigationTitle(sender.title)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .navigationDestination(item: $reading) { CleanupEmailView(thread: $0) }
+        .scrollEdgeEffectHidden(true, for: .all)
+        .background(Color.paper)
         .modifier(CleanupRefusal(desk: desk, shown: true))
         .task {
             if mail == nil { await load() }
-            if debugStartScreen() == "sender-email" { reading = mail?.threads.first }
+            if debugStartScreen() == "sender-email", let first = mail?.threads.first { read(first) }
+        }
+    }
+
+    @ViewBuilder
+    private func buttons(_ sender: CleanupSender) -> some View {
+        if desk.busy.contains(sender.id) {
+            ProgressView().controlSize(.small)
+        } else if sender.choice != nil {
+            CleanupUndo(sender: sender, desk: desk)
+                .buttonStyle(.square(small: true))
+                .fixedSize()
+                .disabled(desk.progress != nil)
+        } else {
+            CleanupChoices(sender: sender, desk: desk, filled: true)
+        }
+    }
+
+    @ViewBuilder
+    private func emails(_ sender: CleanupSender) -> some View {
+        if let mail {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(mail.threads.count < sender.received ? "\(mail.threads.count) of \(sender.received.formatted()) emails" : "Their emails")
+                    .smallHeading()
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 8)
+                if mail.threads.isEmpty {
+                    Text("Nothing from them in the last six months.")
+                        .foregroundStyle(.softer)
+                } else {
+                    ForEach(mail.threads) { row($0, stays: mail.spared.contains($0.id)) }
+                    Text("A dot means you haven't opened it. Reading one here doesn't count as opening it.")
+                        .font(.tern(.footnote))
+                        .foregroundStyle(.softer)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
+            }
+        } else if let problem {
+            LoadProblem(problem: problem) { Task { await load() } }
+        } else {
+            LoadingIndicator()
+                .frame(maxWidth: .infinity)
         }
     }
 
     private func row(_ thread: ThreadSummary, stays: Bool) -> some View {
-        Button { reading = thread } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Circle()
-                    .fill(thread.unread ? Color.accentColor : .clear)
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 5)
+        Button { read(thread) } label: {
+            HStack(spacing: 12) {
+                MailMark(needsYou: false, unread: thread.unread)
                     .accessibilityLabel("Not opened")
                     .accessibilityHidden(!thread.unread)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                            .font(.subheadline.weight(thread.unread ? .semibold : .regular))
-                            .lineLimit(2)
-                        Spacer(minLength: 4)
-                        Text(Fmt.short(thread.lastMessageAt))
-                            .font(.caption)
-                            .fixedSize()
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(thread.snippet)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    if stays {
-                        // Not a Label, which a form sets apart like a row's icon.
-                        HStack(spacing: 4) {
-                            Image(systemName: "tray")
-                                .accessibilityHidden(true)
-                            Text("Would stay in your inbox")
-                        }
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Color.accentColor)
-                    }
+                Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if stays {
+                    Text("Stays in your inbox")
+                        .font(.tern(.caption))
+                        .foregroundStyle(.softer)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.wash)
+                        .fixedSize()
                 }
+                Text(Fmt.short(thread.lastMessageAt))
+                    .foregroundStyle(.softer)
+                    .fixedSize()
             }
-            .multilineTextAlignment(.leading)
+            .frame(minHeight: Self.line)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
     }
+
+    #if os(iOS)
+    private static let line: CGFloat = 44
+    #else
+    private static let line: CGFloat = 34
+    #endif
 
     private func load() async {
         problem = nil
@@ -558,7 +751,7 @@ private struct CleanupMailView: View {
 }
 
 /// One of those emails, only to read. It isn't marked as read, which Clean Up counts by.
-private struct CleanupEmailView: View {
+struct CleanupEmailView: View {
     @Environment(AppModel.self) private var model
     let thread: ThreadSummary
     @State private var detail: ThreadDetail?
@@ -568,16 +761,16 @@ private struct CleanupEmailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .font(.title2.bold())
+                    .heading()
                 if let detail {
                     ForEach(detail.messages) { message in
                         VStack(alignment: .leading, spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(message.sender)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.tern(.subheadline))
                                 Text(Fmt.long(message.date))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(.tern(.caption))
+                                    .foregroundStyle(.softer)
                             }
                             MessageBodyView(message: message)
                             AttachmentList(message: message)
@@ -592,12 +785,10 @@ private struct CleanupEmailView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            .padding(Look.margin)
         }
-        .navigationTitle(thread.sender)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .background(Color.paper)
+        .scrollEdgeEffectHidden(true, for: .all)
         .task { if detail == nil { await load() } }
     }
 
@@ -613,35 +804,28 @@ private struct CleanupEmailView: View {
 
 /// Above the inbox while `AppModel.offersCleanup`.
 struct CleanupHint: View {
+    #if os(iOS)
+    private static let font = Font.tern(.footnote)
+    #else
+    private static let font = Font.tern(size: 13)
+    #endif
     @Environment(AppModel.self) private var model
     let open: () -> Void
 
     var body: some View {
         let count = model.cleanupCount ?? 0
-        HStack(spacing: 10) {
-            Image(systemName: "archivebox")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+        HStack(spacing: 8) {
             Text("You often skip mail from \(count == 1 ? "1 sender" : "\(count.formatted()) senders")")
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            Spacer(minLength: 4)
+                .font(CleanupHint.font)
+                .foregroundStyle(.softer)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button("Clean Up", action: open)
-                .buttonStyle(.borderless)
-                .fontWeight(.medium)
+                .buttonStyle(.square(small: true))
                 .fixedSize()
-            Button { withAnimation(Motion.move) { model.cleanupClosed = count } } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(4)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Close")
+            IconButton("xmark", "Close", size: 18) { withAnimation(Motion.move) { model.cleanupClosed = count } }
         }
-        .font(.footnote)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
+        .padding(.leading, Look.margin)
+        .padding(.trailing, Look.margin - 13)
+        .padding(.vertical, 10)
     }
 }

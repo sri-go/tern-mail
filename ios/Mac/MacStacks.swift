@@ -107,49 +107,35 @@ extension MacUI {
     }
 }
 
-/// A folded stack: the newest email's row on a card, with the edges of the others showing beneath.
+/// A folded stack: the newest email's row, with the edges of the others under it.
 struct MacStackRow: View {
     let threads: [ThreadSummary]
 
     var body: some View {
         MacThreadRow(thread: threads[0], stack: threads)
-            .modifier(PaperStack(on: true))
-            .accessibilityElement(children: .combine)
+            .modifier(Pile(on: true))
             .accessibilityHint("A stack of \(threads.count) emails. Press Return to open it.")
     }
 }
 
-/// Draws a row as the top sheet of a small pile of paper.
-struct PaperStack: ViewModifier {
+/// Two short lines under a row, for the emails beneath it.
+struct Pile: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View {
-        if on {
-            content
-                // The card stays white on a selected row, so its text mustn't turn white as other rows' does.
-                .foregroundStyle(Color(nsColor: .labelColor))
-                .environment(\.backgroundProminence, .standard)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(.background, in: .rect(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
-                .background(alignment: .bottom) {
-                    ZStack(alignment: .bottom) {
-                        edge.padding(.horizontal, 12).offset(y: 8)
-                        edge.padding(.horizontal, 6).offset(y: 4)
+        content
+            .overlay(alignment: .bottomLeading) {
+                if on {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Rectangle().frame(width: 30, height: Look.line)
+                        Rectangle().frame(width: 18, height: Look.line)
                     }
+                    .foregroundStyle(.softer)
+                    .padding(.leading, Look.margin + MacThreadRow.mark)
+                    .padding(.bottom, 3)
+                    .accessibilityHidden(true)
                 }
-                .padding(.bottom, 9)
-        } else {
-            content
-        }
-    }
-
-    private var edge: some View {
-        RoundedRectangle(cornerRadius: 8)
-            .fill(.background)
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
-            .frame(height: 20)
+            }
     }
 }
 
@@ -167,26 +153,25 @@ struct MacStackHeader: View {
             ui.selectedThread = threads[0].id
             ui.focusedMessage = nil
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                LineIcon("chevron.up", size: 16)
+                    .frame(width: MacThreadRow.mark, alignment: .leading)
                 Text(threads[0].sender)
-                    .fontWeight(.semibold)
                     .lineLimit(1)
                 Text("\(count ?? threads.count) emails")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
+                    .padding(.leading, 8)
                 Spacer(minLength: 4)
                 Text("Fold")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
+            .font(.tern(size: 14))
+            .padding(.horizontal, Look.margin)
+            .padding(.vertical, 10)
             .contentShape(.rect)
         }
-        .buttonStyle(PressStyle(shrinks: false))
+        .buttonStyle(PressStyle())
         .help("Fold this stack (Esc)")
-        .selectionDisabled()
     }
 }
 
@@ -227,14 +212,13 @@ struct MacConversationRows: View {
                         ui.selectedThread = thread.id
                         ui.focusedMessage = message.id
                     }
-                    .selectionDisabled()
+                    .id("\(thread.id)#\(message.id)")
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton)
             }
         } else {
             LoadingIndicator()
                 .frame(maxWidth: .infinity)
-                .selectionDisabled()
         }
     }
 }
@@ -251,24 +235,18 @@ struct MacConversationMessageRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Text(Fmt.short(message.date))
-                    .font(.caption)
                     .fixedSize()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
             }
-            Text(message.subject.isEmpty ? "(no subject)" : message.subject)
-                .lineLimit(1)
             Text(message.snippet)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+                .foregroundStyle(.softer)
+                .lineLimit(1)
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(picked ? Color.accentColor.opacity(0.22) : .clear, in: .rect(cornerRadius: 6))
-        .contentShape(.rect)
-        .padding(.leading, 10)
-        .overlay(alignment: .leading) {
-            Capsule().fill(Color(nsColor: .separatorColor)).frame(width: 2)
-        }
+        .font(.tern(size: 14))
+        .padding(.leading, Look.margin + MacThreadRow.mark)
+        .padding(.trailing, Look.margin)
+        .padding(.vertical, 10)
+        .chosenRow(picked)
+        .overlay(alignment: .leading) { Upright() }
     }
 }

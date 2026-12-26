@@ -3,27 +3,27 @@ import AppKit
 /// For screenshots on the build machine; does nothing in Release builds. Launch with
 /// `-snapshotTo /path/shot.png` and the app draws its window into that file, then quits.
 /// It draws the window itself, so it needs no screen-recording permission. `-snapshotWidth 1512`
-/// first makes the window that wide, even past the edge of the build machine's small screen, with
-/// the middle column at its narrowest.
+/// first makes the window that wide, even past the edge of the build machine's small screen.
 func macSnapshotIfAsked() async {
     #if DEBUG
     guard let path = UserDefaults.standard.string(forKey: "snapshotTo") else { return }
-    if UserDefaults.standard.bool(forKey: "snapshotDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
     NSApp.activate()
     let width = UserDefaults.standard.double(forKey: "snapshotWidth")
+    if width == 0 { try? await Task.sleep(for: .seconds(3)) }
     if width > 0 {
         try? await Task.sleep(for: .seconds(6))
         if let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) {
             window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: width, height: window.frame.height)), display: true)
-            try? await Task.sleep(for: .seconds(1))
-            if let split = splitView(in: window.contentView), split.arrangedSubviews.count > 2 { split.setPosition(320, ofDividerAt: 1) }
         }
     }
-    try? await Task.sleep(for: .seconds(width > 0 ? 8 : 15))
+    // Only now, since the app sets its own as its window opens.
+    if UserDefaults.standard.bool(forKey: "snapshotDark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+    try? await Task.sleep(for: .seconds(width > 0 ? 8 : 12))
     let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil }
     // With `-startTab settings`, that window rather than the mail behind it.
     let settings = debugStartScreen() == "settings" ? windows.first { $0.identifier?.rawValue.contains("settings") == true } : nil
-    guard let window = settings ?? windows.first,
+    let front = settings ?? windows.first
+    guard let window = front?.attachedSheet ?? front,
           let view = window.contentView?.superview ?? window.contentView,
           let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
     else {
@@ -37,14 +37,6 @@ func macSnapshotIfAsked() async {
     NSApp.terminate(nil)
     #endif
 }
-
-#if DEBUG
-private func splitView(in view: NSView?) -> NSSplitView? {
-    guard let view else { return nil }
-    if let split = view as? NSSplitView { return split }
-    return view.subviews.lazy.compactMap { splitView(in: $0) }.first
-}
-#endif
 
 /// For the same screenshots: `-startTab invoice` opens the demo email that has a file, and
 /// `-startTab forward` also starts forwarding it, which copies the file and saves a draft.
@@ -69,8 +61,13 @@ func debugOpenThread(_ model: AppModel, _ ui: MacUI) {
             ui.dock()
         }
     }
-    if ["cleanup", "cleaned", "sender-mail", "sender-email"].contains(screen) { ui.cleaning = true }
     if screen == "calendars" { ui.sidebar = "calendar" }
+    if screen == "palette" { ui.paletteOpen = true }
+    if screen == "search" {
+        ui.query = "noodle"
+        ui.searchFocus += 1
+        ui.runSearch(model: model)
+    }
     if screen == "newevent" || screen == "addedevent" {
         ui.sidebar = "calendar"
         Task { await debugNewEvent(model) }

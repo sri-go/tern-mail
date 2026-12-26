@@ -55,8 +55,7 @@ private struct MacBeltList<Item: Followed & Equatable, Page: View, Empty: View>:
             }
             .padding(.bottom, 20)
         }
-        .background(alignment: .top) { PageSky() }
-        .background(.background)
+        .background(Color.paper)
         .overlay { if items.isEmpty { empty() } }
         .focusable()
         .focusEffectDisabled()
@@ -75,7 +74,7 @@ private struct MacBeltList<Item: Followed & Equatable, Page: View, Empty: View>:
         .onChange(of: ui.listFocus) { focused = true }
         .task {
             try? await Task.sleep(for: .milliseconds(300))
-            if !ui.writing { focused = true }
+            if !ui.writing, !ui.paletteOpen { focused = true }
         }
     }
 

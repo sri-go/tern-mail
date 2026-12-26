@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The one screen of the app. The bar along the bottom turns between the inbox and its splits, your
+/// The one screen of the app. The header (Header.swift) stays while the pages turn under it. The bar along the bottom turns between the inbox and its splits, your
 /// other sections, and Review, side by side like pages. The side menu goes everywhere, and holds what you
-/// only look at now and then. Search has no bar of its own: pull the list down for it.
+/// only look at now and then. Search is an icon at the top, or pull the list down.
 struct MailView: View {
     @Environment(AppModel.self) private var model
     @State private var compose: DraftWriter?
@@ -23,6 +23,8 @@ struct MailView: View {
     @State private var turn = PageTurn()
     @State private var menu = SideMenuPull()
     @State private var width: CGFloat = 0
+    @State private var header = HeaderMotion()
+    @State private var places = RowPlaces()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(today: Bool) { _aside = State(initialValue: today ? AppModel.todayPlace : nil) }
@@ -51,19 +53,20 @@ struct MailView: View {
             ZStack {
                 Group {
                     if aside == AppModel.todayPlace {
-                        TodayView(typing: $typing, openEmail: { path = [$0] }, openPlace: { open($0) }, openCalendar: { showCalendar = true },
+                        TodayView(typing: $typing, openEmail: { read($0) }, openPlace: { open($0) }, openCalendar: { showCalendar = true },
                                   openSettings: { showSettings = true }, openReply: { compose = $0 })
                     } else if aside == SectionBar.review {
                         ReviewView()
                     } else if aside == AppModel.travelPlace {
-                        TravelView { path = [$0] }
+                        TravelView { read($0) }
                     } else if aside != nil {
-                        PackagesView { path = [$0] }
+                        PackagesView { read($0) }
                     } else {
                         ThreadList(threads: model.threads, title: model.mailboxTitle, swipeable: true, picking: picking, cleanUp: page == "inbox" ? { showCleanup = true } : nil,
-                                   showTrips: model.isTravelMail(page) ? { open(AppModel.travelPlace, fading: true) } : nil)
+                                   showTrips: model.isTravelMail(page) ? { open(AppModel.travelPlace, fading: true) } : nil, open: read)
                     }
                 }
+                .underHeader(header)
                 .pullToSearch(pull, enabled: !picking.on && !searching) {
                     searching = true
                     // A pull is also how you'd ask for new mail, so it's there when the search is done.
@@ -75,58 +78,16 @@ struct MailView: View {
             }
             .animation(Motion.page, value: page)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .navigationTitle(picking.on ? picking.title : title)
-            .navigationSubtitle(subtitle)
+            .background(Color.paper)
+            .overlay(alignment: .top) { top }
+            .ownTopRow()
             .navigationDestination(for: ThreadSummary.self) { thread in
                 ThreadDetailView(thread: thread)
             }
-            .toolbar {
-                if picking.on {
-                    PickToolbar(picking: picking, threads: model.threads)
-                } else {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            menu.open()
-                        } label: {
-                            Image(systemName: "line.3.horizontal")
-                        }
-                        .accessibilityLabel("Menu")
-                    }
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showCalendar = true
-                        } label: {
-                            Image(systemName: "calendar")
-                        }
-                        .accessibilityLabel("Calendar")
-                    }
-                    if aside == nil {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                picking.start()
-                            } label: {
-                                Image(systemName: "checkmark.circle")
-                            }
-                            .accessibilityLabel("Select")
-                            .disabled(model.threads.isEmpty)
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            compose = DraftWriter(ComposeContext(), model: model)
-                        } label: {
-                            Image(systemName: "square.and.pencil")
-                        }
-                        .accessibilityLabel("New message")
-                    }
-                }
-            }
-            .safeAreaBar(edge: .bottom) {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 Group {
                     if picking.on {
                         PickBar(picking: picking)
-                            .padding(.bottom, 8)
-                            .padding(.horizontal, 16)
                     } else if !typing {
                         // Room for the section bar, below.
                         Color.clear
@@ -145,22 +106,15 @@ struct MailView: View {
                 CalendarScreen()
             }
             .sheet(isPresented: $showCleanup) {
-                NavigationStack {
-                    CleanupView()
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showCleanup = false }
-                            }
-                        }
-                }
+                CleanupScreen()
             }
         }
-        .overlay(alignment: .top) { PulledBar(pull: pull) }
+        .environment(\.rowPlaces, places)
+        .onAppear { places.close = { path = [] } }
         .overlay(alignment: .bottom) {
             // Out here since a bar inside gets no touches by the home indicator, where thumbs land.
             if path.isEmpty, !picking.on, !typing {
                 SectionBar(chosen: page) { open($0, skimming: $1) }
-                    .padding(.horizontal, 16)
                     .transition(.opacity)
             }
         }
@@ -213,7 +167,7 @@ struct MailView: View {
             case "menu":
                 while model.packages.isEmpty, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 menu.open()
-            case "cleanup", "cleaned", "sender-mail", "sender-email": showCleanup = true
+            case let screen? where debugCleanupScreens.contains(screen): showCleanup = true
             case "compose": debugCompose(model) { compose = $0 }
             case "new": compose = DraftWriter(ComposeContext(), model: model)
             case "calendar", "calendars", "newevent", "addedevent": showCalendar = true
@@ -233,11 +187,41 @@ struct MailView: View {
         }
     }
 
+    @ViewBuilder
+    private var top: some View {
+        if picking.on {
+            PickHeader(picking: picking, threads: model.threads)
+        } else {
+            MailHeader(title: title, subtitle: subtitle, today: aside == AppModel.todayPlace, motion: header, pull: pull, openToday: { open(AppModel.todayPlace) }) {
+                IconButton("line.3.horizontal", "Menu") { menu.open() }
+                if aside == AppModel.todayPlace {
+                    IconButton("calendar", "Calendar") { showCalendar = true }
+                }
+            } trailing: {
+                if aside == nil {
+                    IconButton("checkmark.circle", "Select") { picking.start() }
+                        .disabled(model.threads.isEmpty)
+                }
+                IconButton("magnifyingglass", "Search") { searching = true }
+                IconButton("square.and.pencil", "New message") { compose = DraftWriter(ComposeContext(), model: model) }
+            }
+        }
+    }
+
+    /// Opens an email. From its row, the subject grows into the title of the page.
+    private func read(_ thread: ThreadSummary) {
+        guard !reduceMotion, places.begin(thread.id) else { return path = [thread] }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { path = [thread] }
+    }
+
     /// From the bar the mail turns sideways. From the side menu, which moves itself, it only fades.
     private func open(_ id: String, skimming: Bool = false, fading: Bool = false) {
         guard id != page else { return }
         turn.go(from: page, to: id, in: model.barPlaces.map(\.id) + [SectionBar.review], fading: fading)
         typing = false
+        withAnimation(fading ? nil : Motion.page) { header.reset() }
         aside = [AppModel.todayPlace, SectionBar.review, AppModel.packagesPlace, AppModel.travelPlace].contains(id) ? id : nil
         // At once, so the page and its mail change together.
         if aside == nil { Task.immediate { await model.open(place: id, skimming: skimming) } }
@@ -255,71 +239,50 @@ struct ThreadList: View {
     var cleanUp: (() -> Void)?
     /// Opens Travel, on the list of mail about it.
     var showTrips: (() -> Void)?
+    let open: (ThreadSummary) -> Void
     @State private var snoozing: ThreadSummary?
 
     var body: some View {
-        List(selection: picking.selection) {
+        List {
             OfflineRow()
-                .selectionDisabled()
             if let cleanUp, !picking.on, model.offersCleanup {
                 CleanupHint(open: cleanUp)
-                    .listRowInsets(EdgeInsets())
-                    .selectionDisabled()
+                    .plainRow()
             }
             if let showTrips, !picking.on, !model.comingBookings.isEmpty {
                 TravelHint(open: showTrips)
-                    .listRowInsets(EdgeInsets())
-                    .selectionDisabled()
+                    .plainRow()
             }
             ForEach(threads) { thread in
-                NavigationLink(value: thread) {
-                    ThreadRow(thread: thread)
-                }
-                .contextMenu { if !picking.on { menu(thread) } }
-                .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                    if swipeable {
-                        // As a destructive button the row carries on off the edge with the swipe,
-                        // instead of sliding back first. Only where Done takes it off the list.
-                        Button(role: leaves(thread) ? .destructive : nil) {
-                            Task.immediate { await model.perform(.archive, on: thread) }
-                        } label: {
-                            Label("Done", systemImage: "checkmark")
-                        }
-                        .tint(.green)
-                        Button {
-                            Task.immediate { await model.perform(thread.starred ? .unstar : .star, on: thread) }
-                        } label: {
-                            Label(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star")
-                        }
-                        .tint(.yellow)
+                Group {
+                    if picking.on {
+                        let picked = picking.ids.contains(thread.id)
+                        Button { picking.toggle(thread.id) } label: { ThreadRow(thread: thread, picked: picked) }
+                            .buttonStyle(PressStyle())
+                            .accessibilityAddTraits(picked ? .isSelected : [])
+                            .sensoryFeedback(.selection, trigger: picked)
+                    } else {
+                        Button { open(thread) } label: { ThreadRow(thread: thread) }
+                            .buttonStyle(RowButtonStyle())
+                            .swipeRow(enabled: swipeable, leaves: leaves(thread)) {
+                                await model.perform(.archive, on: thread)
+                            } snooze: {
+                                snoozing = thread
+                            }
+                            .contextMenu { menu(thread) }
                     }
                 }
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    if swipeable {
-                        Button {
-                            snoozing = thread
-                        } label: {
-                            Label("Snooze", systemImage: "clock")
-                        }
-                        .tint(.orange)
-                        Button {
-                            Task.immediate { await model.perform(thread.unread ? .read : .unread, on: thread) }
-                        } label: {
-                            Label(thread.unread ? "Read" : "Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge")
-                        }
-                        .tint(.blue)
-                    }
-                }
+                .plainRow()
             }
         }
-        .environment(\.editMode, picking.mode)
         .onChange(of: threads.map(\.id)) { picking.keep(in: threads) }
         // Another list now, so nothing selected in the last one carries over.
         .onChange(of: model.listMailbox) { picking.stop() }
         .onDisappear { picking.stop() }
         .listStyle(.plain)
-        // Rows fade out behind the glass, so its words stay readable.
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .scrollEdgeEffectHidden(true, for: .all)
         // Fetch the top of the list ahead of time, so opening a thread shows it at once.
         .task(id: threads.map(\.id)) {
             // Not for a list that's only slid past on the way to another.
@@ -332,41 +295,35 @@ struct ThreadList: View {
             if threads.isEmpty, !model.loading, let problem = model.loadProblem {
                 LoadProblem(problem: problem) { Task { await model.refreshAll() } }
             } else if threads.isEmpty && !model.loading {
-                ContentUnavailableView("All clear", systemImage: "checkmark.circle", description: Text("Nothing in \(title) right now."))
+                EmptyNote("All clear", "Nothing in \(title) right now.")
+                    .padding(.top, Header.title)
                     // The empty list under it can still be pulled down.
                     .allowsHitTesting(false)
             } else if threads.isEmpty {
                 LoadingIndicator()
             }
         }
-        .confirmationDialog("Snooze until", isPresented: Binding(get: { snoozing != nil }, set: { if !$0 { snoozing = nil } }), titleVisibility: .visible) {
-            ForEach(Snooze.options()) { option in
-                Button(option.label) {
-                    if let thread = snoozing {
-                        Task { await model.perform(.snooze(option.date), on: thread) }
-                    }
-                    snoozing = nil
-                }
-            }
+        .snoozeSheet($snoozing) { thread, date in
+            Task { await model.perform(.snooze(date), on: thread) }
         }
     }
 
     /// Holding a row: Select, which starts with it, and what the swipes do.
     @ViewBuilder
     private func menu(_ thread: ThreadSummary) -> some View {
-        Button("Select", systemImage: "checkmark.circle") { picking.start(with: [thread.id]) }
+        Button("Select", icon: "checkmark.circle") { picking.start(with: [thread.id]) }
         Divider()
-        Button(thread.inInbox ? "Done" : "Move to Inbox", systemImage: thread.inInbox ? "checkmark" : "tray.and.arrow.down") {
+        Button(thread.inInbox ? "Done" : "Move to Inbox", icon: thread.inInbox ? "checkmark" : "tray.and.arrow.down") {
             act(thread.inInbox ? .archive : .unarchive, on: thread)
         }
-        Button(thread.starred ? "Unstar" : "Star", systemImage: thread.starred ? "star.slash" : "star") {
+        Button(thread.starred ? "Unstar" : "Star", icon: thread.starred ? "star.slash" : "star") {
             act(thread.starred ? .unstar : .star, on: thread)
         }
-        Button("Snooze", systemImage: "clock") { snoozing = thread }
-        Menu("Category", systemImage: "tag") {
+        Button("Snooze", icon: "clock") { snoozing = thread }
+        Menu("Category", icon: "tag") {
             CategoryChoices(current: model.category(of: thread)) { act($0, on: thread) }
         }
-        Button(thread.unread ? "Mark Read" : "Mark Unread", systemImage: thread.unread ? "envelope.open" : "envelope.badge") {
+        Button(thread.unread ? "Mark Read" : "Mark Unread", icon: thread.unread ? "envelope.open" : "envelope.badge") {
             act(thread.unread ? .read : .unread, on: thread)
         }
     }
@@ -380,51 +337,100 @@ struct ThreadList: View {
     }
 }
 
+/// Who wrote, and what about. The mark in front is red when it waits for your answer, and a dot when it's new.
 struct ThreadRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.rowPlaces) private var places
     let thread: ThreadSummary
+    /// What was searched for. The row then also shows the words around it.
+    var found: String?
+    /// While you select several: whether this one is.
+    var picked: Bool?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Circle()
-                .fill(thread.unread ? Color.accentColor : .clear)
-                .frame(width: 8, height: 8)
-                .padding(.top, 6)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 0) {
+            if let picked {
+                PickMark(on: picked)
+                    .padding(.trailing, 14)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            MailMark(needsYou: thread.inInbox && model.category(of: thread) == .needsReply, unread: thread.unread)
+                .padding(.top, 2)
+                .frame(width: 32, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(thread.correspondent)
-                        .font(.subheadline.weight(thread.unread ? .semibold : .regular))
+                        .font(.tern(.body, thread.unread ? .semibold : .regular))
                         .lineLimit(1)
                     if thread.messageCount > 1 {
                         Text("\(thread.messageCount)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.softer)
                     }
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 8)
                     if thread.starred {
-                        Image(systemName: "star.fill")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
+                        LineIcon("star.fill", size: 15)
+                            .foregroundStyle(Color.sand)
+                            .accessibilityLabel("Starred")
                     }
                     Text(Fmt.short(thread.lastMessageAt))
-                        .font(.caption)
+                        .foregroundStyle(.softer)
                         .fixedSize()
-                        .foregroundStyle(.secondary)
                 }
-                Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .font(.subheadline.weight(thread.unread ? .semibold : .regular))
-                    .lineLimit(1)
-                Text(thread.snippet)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                let names = thread.labels.compactMap { model.labelName($0) }
-                if !names.isEmpty {
-                    LabelChips(names: names)
-                        .padding(.top, 2)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
+                        .foregroundStyle(.softer)
+                        .lineLimit(1)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places?.subjects[thread.id] = $0 }
+                    if let tag = model.tag(on: thread) {
+                        Spacer(minLength: 0)
+                        LabelTag(name: tag.name)
+                    }
+                }
+                if let found, !thread.snippet.isEmpty {
+                    Text(Found.around(found, in: thread.snippet))
+                        .foregroundStyle(.softer)
+                        .lineLimit(1)
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, Look.margin)
+        .padding(.vertical, 14)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where each email's subject is on the screen, so it can grow into the title from there.
+final class RowPlaces {
+    var subjects: [String: CGRect] = [:]
+    /// Takes the open email off the list. Dismissing it from inside would slide it away, which its subject has already done.
+    var close: (() -> Void)?
+    /// The one that's opening from its row.
+    private(set) var opening: String?
+
+    /// Whether it's on the screen to start from.
+    func begin(_ id: String) -> Bool {
+        guard let place = subjects[id], place.width > 0, place.minY > 60 else { return false }
+        opening = id
+        return true
+    }
+
+    func take(_ id: String) -> CGRect? {
+        guard opening == id else { return nil }
+        opening = nil
+        return subjects[id]
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var rowPlaces: RowPlaces?
+}
+
+extension View {
+    /// A list's row without anything of the list's own.
+    func plainRow() -> some View {
+        listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.paper)
     }
 }

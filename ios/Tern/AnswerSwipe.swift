@@ -8,7 +8,7 @@ extension View {
     }
 }
 
-/// The email follows the finger, over an arrow that lights up once letting go will do it.
+/// The email follows the finger, over an arrow that fills in once letting go will do it.
 private struct AnswerSwipe: ViewModifier {
     let reply: () -> Void
     let forward: () -> Void
@@ -20,7 +20,7 @@ private struct AnswerSwipe: ViewModifier {
 
     /// How far to pull it.
     private static let enough: CGFloat = 72
-    private static let arrow: CGFloat = 40
+    private static let arrow: CGFloat = 48
 
     func body(content: Content) -> some View {
         content
@@ -35,13 +35,10 @@ private struct AnswerSwipe: ViewModifier {
             let far = min(1, abs(pull) / Self.enough)
             // In the middle of the room the email leaves, which has its margin in it too.
             let middle = max(Self.arrow / 2 + 4, (abs(pull) + 12) / 2)
-            Image(systemName: pull > 0 ? "arrowshape.turn.up.left.fill" : "arrowshape.turn.up.right.fill")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(ready ? Color.white : .secondary)
+            LineIcon(pull > 0 ? "arrowshape.turn.up.left" : "arrowshape.turn.up.right", size: 26)
+                .foregroundStyle(ready ? Color.onPine : Color.ink)
                 .frame(width: Self.arrow, height: Self.arrow)
-                .background(ready ? Color.accentColor : Color(.tertiarySystemFill), in: .circle)
-                .animation(Motion.quick, value: ready)
-                .scaleEffect(0.6 + 0.4 * far)
+                .background(ready ? Color.pine : Color.clear)
                 .opacity(far)
                 .position(x: pull > 0 ? middle : area.size.width - middle,
                           y: min(max(touch, Self.arrow / 2), max(Self.arrow / 2, area.size.height - Self.arrow / 2)))
@@ -70,7 +67,7 @@ private struct AnswerSwipe: ViewModifier {
 
 /// A sideways finger on the view this is behind. It listens on the scroll view around it, since a
 /// gesture of SwiftUI's own would hold up scrolling and gets no touches that land on an HTML email.
-private struct SwipeListener: UIViewRepresentable {
+struct SwipeListener: UIViewRepresentable {
     /// How far down the view the finger is.
     let began: (CGFloat) -> Void
     /// How far it has gone, only ever the way it started.
@@ -146,8 +143,9 @@ private struct SwipeListener: UIViewRepresentable {
         }
 
         /// iOS also goes back on a swipe that starts anywhere on the screen. On an email that one waits for this one.
+        /// Not the ones from the edge, which get touches this one doesn't: they'd wait for each other, and neither would start.
         func gestureRecognizer(_: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            guard let list = pan.view, let above = other.view, above !== list, other is UIPanGestureRecognizer else { return false }
+            guard let list = pan.view, let above = other.view, above !== list, other is UIPanGestureRecognizer, !(other is UIScreenEdgePanGestureRecognizer) else { return false }
             return list.isDescendant(of: above)
         }
     }

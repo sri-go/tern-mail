@@ -22,13 +22,17 @@ final class MacUI {
         all = all.filter { $0.key == Accounts.first }
     }
 
-    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : debugTravelScreens.contains(debugStartScreen() ?? "") ? AppModel.travelPlace : "inbox")
-    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar, Packages or Travel.
-    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace, AppModel.travelPlace].contains(sidebar) }
+    var sidebar: String = ["review", "calendar"].first { $0 == debugStartScreen() } ?? (["packages", "delivered"].contains(debugStartScreen()) ? AppModel.packagesPlace : debugTravelScreens.contains(debugStartScreen() ?? "") ? AppModel.travelPlace : debugCleanupScreens.contains(debugStartScreen() ?? "") ? AppModel.cleanupPlace : "inbox")
+    /// Whether the window is on a list of mail, rather than on Today, Review, the calendar, Packages, Travel or Clean Up.
+    var showsMail: Bool { !["review", "calendar", AppModel.todayPlace, AppModel.packagesPlace, AppModel.travelPlace, AppModel.cleanupPlace].contains(sidebar) }
     /// Whether the keys act on the email that's open: in a list of mail, or beside Today.
     var takesMailKeys: Bool { showsMail || sidebar == AppModel.todayPlace }
     /// The package or booking chosen. See MacPackages.swift.
     var selectedItem: String?
+    /// The sender chosen in Clean Up, and the email of theirs that's open. See MacCleanup.swift.
+    var selectedSender: String?
+    var senderEmail: ThreadSummary?
+    let cleanupDesk = CleanupDesk()
     var selectedThread: String? {
         didSet {
             if inlineReply?.threadId != selectedThread { closeReply() }
@@ -49,8 +53,12 @@ final class MacUI {
     /// The reply box opened by itself, on Today, so it leaves the keyboard where it is until you ask for it.
     private(set) var replyWaits = false
     var listFocus = 0
-    /// Bumped by / and ⌘F to put the cursor in the search field.
-    var searchFocus = 0
+    /// Bumped by / and ⌘F to put the cursor in the search field, which opens for it.
+    var searchFocus = 0 { didSet { searchOpen = true } }
+    /// Whether the search field is where the list's title was.
+    private(set) var searchOpen = false
+    /// Bumped to scroll to the draft under the email that's open.
+    var draftFocus = 0
     /// Bumped by each move with J, K or the arrows, so the list scrolls to where it landed.
     var steps = 0
     var selectedDraft: Int?
@@ -85,8 +93,6 @@ final class MacUI {
     var relaunchHelp: String {
         hasUnsentText ? "Finish or discard what you're writing first" : "Install the downloaded update and reopen Tern"
     }
-    /// Whether Clean Up is open, in a sheet.
-    var cleaning = false
     var snoozing: ThreadSummary?
     /// The email whose category is being chosen, in a sheet like Snooze's.
     var filing: ThreadSummary?
@@ -108,7 +114,7 @@ final class MacUI {
     /// Whether a search is on its way. Gmail can take a few seconds, so the title says so.
     private(set) var searching = false
     @ObservationIgnored private var search: Task<Void, Never>?
-    /// What's in the toolbar's search field.
+    /// What's in the search field.
     var query = ""
     var paletteOpen = false
     /// Whether the sidebar shows. ⌘B and ⌘K's Toggle sidebar both change it. It starts hidden, since
@@ -146,6 +152,7 @@ final class MacUI {
         if sidebar == AppModel.todayPlace { return "Today" }
         if sidebar == AppModel.packagesPlace { return "Packages" }
         if sidebar == AppModel.travelPlace { return "Travel" }
+        if sidebar == AppModel.cleanupPlace { return "Clean Up" }
         if searchResults != nil { return "Search" }
         if let box = Self.mailboxes.first(where: { $0.id == sidebar }) { return box.name }
         return userLabels.first { "label:\($0.id)" == sidebar }?.name ?? "Mail"
@@ -172,19 +179,22 @@ final class MacUI {
     }
 
     func choose(_ id: String, model: AppModel) {
-        if id == AppModel.cleanupPlace { return cleaning = true }
         // Another list of mail can show beside what you're writing. Review and the calendar need the pane.
         if id == "review" || id == "calendar" { leaveWriting() }
-        guard id != sidebar || searchResults != nil || searching else { return }
+        guard id != sidebar || searchResults != nil || searching || searchOpen else { return }
         sidebar = id
+        searchOpen = false
+        query = ""
         endSearch()
         selectedThread = nil
         selectedDraft = nil
+        selectedSender = nil
+        senderEmail = nil
         // Runs up to the first request at once, so the title, list and email change together.
         Task.immediate {
             if id == "review" {
                 await model.refreshAll(quietly: true)
-            } else if [AppModel.packagesPlace, AppModel.travelPlace, AppModel.todayPlace].contains(id) {
+            } else if [AppModel.packagesPlace, AppModel.travelPlace, AppModel.cleanupPlace, AppModel.todayPlace].contains(id) {
                 // The tabs above the list are the inbox's.
                 await model.select(mailbox: "inbox")
             } else if showsMail {
@@ -208,6 +218,7 @@ final class MacUI {
         guard !MailQuery.needsMore(query) else { return }
         let q = MailQuery.ready(query)
         guard !q.isEmpty else { return }
+        searchOpen = true
         model.remember(search: q)
         search?.cancel()
         searching = true
@@ -221,6 +232,8 @@ final class MacUI {
                 selectedThread = nil
                 searchResults = found
                 if !showsMail { sidebar = "inbox" }
+                // On to the matches, which J, K and the arrows go through.
+                if !found.isEmpty { listFocus += 1 }
             case .failure(let error):
                 model.showProblem("Couldn't search: \(error.message)")
             }
@@ -232,6 +245,14 @@ final class MacUI {
         search?.cancel()
         searching = false
         searchResults = nil
+    }
+
+    /// Closes the search field, and leaves the search.
+    func closeSearch() {
+        searchOpen = false
+        query = ""
+        endSearch()
+        listFocus += 1
     }
 
     /// ⌘B, and Toggle sidebar in ⌘K.
@@ -406,6 +427,8 @@ final class MacUI {
     }
 
     func step(_ delta: Int, model: AppModel) {
+        guard !paletteOpen else { return }
+        if sidebar == AppModel.cleanupPlace { return stepSender(delta, model: model) }
         // From an email being written, the first step is back to the one you were on.
         if writing, selectedThread != nil {
             leaveWriting()
@@ -439,6 +462,8 @@ final class MacUI {
     /// E, S and U act on all of it; Esc folds an open stack back up. X selects several, ⇧J and ⇧K
     /// extend the selection, and then E, S, H, L and U act on all of them until Esc lets go.
     func handleKey(_ characters: String, model: AppModel) -> KeyPress.Result {
+        // Until ⌘K has the keyboard, nothing typed may act on mail.
+        guard !paletteOpen else { return .handled }
         // While you're writing, no email shows as selected, so no key should act on one.
         if writing, characters != "j", characters != "k" {
             return characters.allSatisfy { $0.isLetter || $0.isNumber || $0 == "\r" } ? .handled : .ignored
@@ -494,6 +519,10 @@ final class MacUI {
         if characters == "\u{1B}", let stack = openStack(holding: id, in: list) {
             openStacks.remove(stack[0].id)
             selectedThread = stack[0].id
+            return .handled
+        }
+        if characters == "\u{1B}", searchOpen {
+            closeSearch()
             return .handled
         }
         let all = targets(t, model: model)

@@ -21,6 +21,8 @@ enum Motion {
     static let fade = easeOut(0.2)
     /// One list turning to the next on the phone. Under Reduce Motion they only crossfade.
     static var page: Animation { reduced ? fade : .smooth(duration: 0.32) }
+    /// A subject growing from its row into the title of its page. Nil under Reduce Motion: the page just turns.
+    static var grow: Animation? { reduced ? nil : .smooth(duration: 0.34) }
     /// The undo bar: a little slower than the rest, as it comes from off the edge.
     static var bar: Animation { reduced ? fade : .smooth(duration: 0.3) }
 
@@ -55,18 +57,15 @@ enum Motion {
     }
 }
 
-/// A plain button that answers the press itself: it gives a little under the pointer or finger
-/// and springs back on release. Wide rows only dim, since shrinking them shifts their text.
+/// A plain button that answers the press itself: it dims while it's down. Nothing in Tern shrinks under
+/// a finger; square buttons flip their colors instead (Look.swift).
 struct PressStyle: ButtonStyle {
-    var shrinks = true
     /// Off for one that has been picked up, which the pointer or finger still presses.
     var dims = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(shrinks && !reduceMotion && configuration.isPressed ? 0.97 : 1)
-            .opacity(dims && configuration.isPressed ? 0.7 : 1)
-            .animation(Motion.easeOut(configuration.isPressed ? 0.1 : 0.16), value: configuration.isPressed)
+            .opacity(dims && configuration.isPressed ? 0.5 : 1)
+            .animation(Motion.easeOut(configuration.isPressed ? 0.05 : 0.16), value: configuration.isPressed)
     }
 }

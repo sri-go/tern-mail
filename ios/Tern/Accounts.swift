@@ -219,9 +219,9 @@ struct OpenAccount<Content: View>: View {
 }
 
 extension MailAccount {
-    /// Two accounts often start with the same letter, so each has a color as well.
-    var color: Color { Self.colors[(id - 1) % Self.colors.count] }
-    private static let colors: [Color] = [.accentColor, .indigo, .orange, .pink, .teal]
+    /// Two accounts often start with the same letter, so their squares differ as well.
+    enum Square { case pine, sea, sand }
+    var square: Square { [.pine, .sea, .sand][(id - 1) % 3] }
 
     /// What to know before switching to it.
     var note: String? {
@@ -230,18 +230,26 @@ extension MailAccount {
     }
 }
 
-/// An account's first letter in its color.
+/// An account's first letter in its square.
 struct AccountBadge: View {
     let account: MailAccount
     var size: CGFloat = 40
 
     var body: some View {
         Text(account.email.prefix(1).uppercased())
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.tern(size: size * 0.42))
+            .foregroundStyle(colors.letter)
             .frame(width: size, height: size)
-            .background(account.color.gradient, in: .circle)
+            .background(colors.square)
             .accessibilityHidden(true)
+    }
+
+    private var colors: (square: Color, letter: Color) {
+        switch account.square {
+        case .pine: (.pine, .onPine)
+        case .sea: (.sea, .onSea)
+        case .sand: (.sand, .onSand)
+        }
     }
 }
 

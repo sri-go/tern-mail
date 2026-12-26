@@ -411,13 +411,13 @@ struct OfflineNote: View {
     var body: some View {
         if Connection.shared.showsOffline {
             let count = model.waitingCount
-            Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", systemImage: "wifi.slash")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Label(count == 0 ? "Offline. Showing saved mail." : "Offline. \(count) \(count == 1 ? "change goes" : "changes go") through once you're back.", icon: "wifi.slash")
+                .font(.tern(.caption))
+                .foregroundStyle(.softer)
                 .lineLimit(1)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Look.margin)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
         }
     }
@@ -446,26 +446,23 @@ struct WaitingEmailRow: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(email.subject.isEmpty ? "(no subject)" : email.subject)
-                    .fontWeight(.medium)
                     .lineLimit(1)
                 Text(email.recipients)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.softer)
                     .lineLimit(1)
-                Label(status, systemImage: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(email.problem == nil ? Color.accentColor : .red)
+                Label(status, icon: email.problem == nil ? "wifi.slash" : "exclamationmark.triangle")
+                    .font(.tern(.caption))
+                    .foregroundStyle(email.problem == nil ? Color.soft : Color.problem)
             }
             Spacer()
             Menu {
                 Button("Edit") { model.takeBack(waiting: email.id) }
                 Button("Discard", role: .destructive) { Task { await model.discard(email) } }
             } label: {
-                Label("Waiting message options", systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
+                Label("Waiting message options", icon: "ellipsis")
             }
             .menuIndicator(.hidden)
-            .buttonStyle(.borderless)
+            .buttonStyle(IconButtonStyle())
             .fixedSize()
         }
         .padding(.vertical, 4)
@@ -485,9 +482,9 @@ struct KeptHereNote: View {
 
     var body: some View {
         if writer.keptHere {
-            Label("Offline. Saved on this device.", systemImage: "wifi.slash")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Label("Offline. Saved on this device.", icon: "wifi.slash")
+                .font(.tern(.caption))
+                .foregroundStyle(.softer)
         }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Packages as the things themselves, on the Mac and the phone: a box with its day on the label, and the
-// packing slip that comes out from under it with a line for every email.
+// Packages as the things themselves, on the Mac and the phone: a box with its day on it, and the steps
+// that come out from under it with a line for every email.
 
 /// The boxes side by side, and the slip of the one in the middle.
 struct ParcelsPage: View {
@@ -14,15 +14,15 @@ struct ParcelsPage: View {
     let openEmail: (ThreadSummary) -> Void
 
     var body: some View {
-        Belt(items: model.packages, shown: $shown, size: ParcelBox.size) { package, current in
+        Belt(items: model.packages, shown: $shown, size: ParcelBox.size, color: .sand) { package, current in
             ParcelBox(package: package, current: current)
         } slip: { package in
-            PackingSlip(steps: package.steps(), reference: package.reference, action: action(package), reading: reading, openEmail: openEmail)
+            PackingSlip(steps: package.steps(), color: .sand, reference: package.reference, action: action(package), reading: reading, openEmail: openEmail)
         } menu: { package in
             if let page = package.trackingPage {
-                Link(destination: page) { Label("Track Package", systemImage: "arrow.up.right") }
+                Link(destination: page) { Label("Track Package", icon: "arrow.up.right") }
             }
-            Button("Show Latest Email", systemImage: "envelope") { openEmail(package.thread) }
+            Button("Show Latest Email", icon: "envelope") { openEmail(package.thread) }
             CopyTrackingButton(package: package)
         }
     }
@@ -34,82 +34,78 @@ struct ParcelsPage: View {
     }
 
     static var none: some View {
-        ContentUnavailableView("No packages", systemImage: "shippingbox", description: Text("When a store or carrier emails you that something shipped, it shows up here."))
+        EmptyNote("No packages", "When a store or carrier emails you that something shipped, it shows up here.")
     }
 }
 
-/// Cardboard, tape and paper. The label is the same in the dark: it's a sticker.
-private enum Card {
-    static let front = shade(0xDCB988, 0xC39A63)
-    static let flap = shade(0xC99F69, 0xA17A47)
-    static let tape = shade(0xF3E3CB, 0xECD3AB)
-    static let label = shade(0xFFFDF7, 0xFFFDF7)
-    static let ink = shade(0x1D1710, 0x1D1710)
-    static let faded = shade(0x5D564D, 0x5D564D)
-    static let stamp = shade(0x127A72, 0x127A72)
-
-    private static func shade(_ light: UInt32, _ dark: UInt32) -> Color { Looks.ColorChoice("card", light, dark).shown }
-}
-
-/// One package as a box, with the store and the day on its label.
+/// One package as a box: the day on its side, the store under it, and when it comes where the flap folds back.
 struct ParcelBox: View {
     let package: Package
     /// It's the one in the middle.
     let current: Bool
 
     #if os(iOS)
-    static let size = CGSize(width: 270, height: 196)
+    static let size = CGSize(width: 322, height: 212)
     #else
-    static let size = CGSize(width: 244, height: 176)
+    static let size = CGSize(width: 288, height: 188)
     #endif
 
     private var day: String { package.day() ?? (package.status == .delivered ? "Delivered" : "On its way") }
 
-    /// Under the day: the hours it should come between, or else where it is.
+    /// The hours it should come between, or else where it is.
     private var note: String {
         if package.status == .delivered, let place = package.place, !place.isEmpty { return place }
-        if package.status != .delayed, let hours = package.hours { return hours }
-        return day == package.progress ? package.reference ?? "" : package.progress
+        if package.status != .delayed, let hours = package.hours { return hours.replacingOccurrences(of: " – ", with: " to\n") }
+        return day == package.progress ? "" : package.progress
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Card.front
-            Card.flap.frame(height: Self.size.height * 0.21)
-            Card.tape.opacity(0.85).frame(width: 46, height: Self.size.height * 0.4)
-            label
-                .padding(EdgeInsets(top: Self.size.height * 0.275, leading: 18, bottom: 16, trailing: 18))
+        ZStack {
+            Flap().fill(Color.sand)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(day)
+                    .bigTitle(TypeSize.card)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.trailing, 40)
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom, spacing: 0) {
+                    Text(package.store)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: Self.size.width * 0.4, alignment: .leading)
+                    Spacer(minLength: 0)
+                    Text(note)
+                        .foregroundStyle(Color.ink)
+                        .multilineTextAlignment(.trailing)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: Self.size.width * 0.32, alignment: .trailing)
+                }
+            }
+            .foregroundStyle(Color.onSand)
+            .padding(18)
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .clipShape(.rect(cornerRadius: 10))
-        .shadow(color: .black.opacity(0.28), radius: 9, y: 9)
-        .stamped(package.status == .delivered ? Stamp(id: package.id, text: "Delivered", color: Card.stamp, paper: Card.label) : nil, current: current,
-                 inset: EdgeInsets(top: 0, leading: 0, bottom: 24, trailing: 10))
+        .background(Color.paleSand)
+        // The box doesn't grow, so its words stop too.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .stamped(package.status != .delivered ? nil : Stamp(id: package.id, text: "Delivered"), current: current,
+                 inset: EdgeInsets(top: 0, leading: 0, bottom: 18, trailing: 18))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([package.store, package.day(), package.progress].compactMap(\.self).joined(separator: ", "))
     }
 
-    private var label: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(package.store)
-                .font(.subheadline.weight(.semibold))
-            Text(day)
-                .font(.title.weight(.bold))
-                .minimumScaleFactor(0.6)
-            Text(note)
-                .font(.footnote)
-                .foregroundStyle(Card.faded)
-            Spacer(minLength: 4)
-            Barcode(text: package.id, ink: Card.ink)
-                .frame(height: 20)
+    /// The side of the box, with one corner folded back.
+    private struct Flap: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path {
+                $0.move(to: rect.origin)
+                $0.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+                $0.addLine(to: CGPoint(x: rect.minX + rect.width * 0.52, y: rect.maxY))
+                $0.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+                $0.closeSubpath()
+            }
         }
-        .lineLimit(1)
-        .foregroundStyle(Card.ink)
-        // The box doesn't grow, so its words stop too.
-        .dynamicTypeSize(...DynamicTypeSize.large)
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Card.label, in: .rect(cornerRadius: 4))
     }
 }

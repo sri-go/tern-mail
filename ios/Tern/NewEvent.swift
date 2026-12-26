@@ -86,7 +86,7 @@ struct AllowAdding: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Google hasn't let Tern add events yet.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.softer)
             ConnectCalendarButton(allowing: "Allow Adding Events")
         }
     }

@@ -10,6 +10,12 @@ struct ThreadDetailView: View {
     @State private var compose: DraftWriter?
     @State private var confirmSend: Draft?
     @State private var showSnooze = false
+    @Environment(\.rowPlaces) private var places
+    /// Where the row it was opened from has its subject, and how far the title has grown out of it.
+    @State private var row: CGRect?
+    @State private var grown: CGFloat = 1
+    @State private var started = false
+    @State private var titleY: CGFloat = 0
     /// The star as you last set it here, ahead of the server.
     @State private var starredNow: Bool?
 
@@ -22,126 +28,175 @@ struct ThreadDetailView: View {
     }
 
     private var starred: Bool { starredNow ?? detail?.starred ?? thread.starred }
+    private var drafts: [Draft] { model.agentDrafts.filter { $0.threadId == thread.id } }
+    private var subject: String { thread.subject.isEmpty ? "(no subject)" : thread.subject }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                Text(thread.subject.isEmpty ? "(no subject)" : thread.subject)
-                    .font(.title2.bold())
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 4)
-                if let detail {
-                    ForEach(model.agentDrafts.filter { $0.threadId == thread.id }) { draft in
-                        DraftRow(draft: draft, whole: true) {
-                            confirmSend = draft
-                        } edit: {
-                            compose = DraftWriter(ComposeContext(draft), model: model)
-                        } discard: {
-                            Task { await model.discardDraft(draft.id) }
-                        }
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 16)
-                        .background(Color.accentColor.opacity(0.09), in: .rect(cornerRadius: 24))
-                        .padding(.horizontal, 12)
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    SubjectTitle(subject: subject, grown: grown, row: row) { frame in
+                        titleY = frame.minY
+                        start()
                     }
-                    ForEach(detail.messages) { message in
-                        MessageCard(message: message) {
-                            startReply(all: false, to: message.id)
-                        } forward: {
-                            Task { await forward(message.id) }
-                        }
-                    }
-                } else if let error {
-                    ContentUnavailableView("Couldn't open this thread", systemImage: "exclamationmark.triangle", description: Text(error))
-                } else {
-                    LoadingIndicator()
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 60)
+                    .padding(.leading, Look.margin - 2)
+                    .padding(.trailing, Look.margin)
+                    .padding(.top, 6)
+                    .padding(.bottom, 22)
+                    .zIndex(1)
+                    content
+                        .modifier(ComesAfterTitle(grown: grown, rise: 24))
                 }
+                .padding(.bottom, 32)
             }
-            .padding(.vertical, 12)
+            .scrollEdgeEffectHidden(true, for: .all)
+            .safeAreaInset(edge: .top, spacing: 0) { top(scroller).modifier(ComesAfterTitle(grown: grown, rise: 0)) }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Color.paper)
+        .ownTopRow()
         .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    let star = !starred
-                    withAnimation(Motion.quick) { starredNow = star }
-                    Task {
-                        await model.perform(star ? .star : .unstar, on: thread)
-                        // Back to how it was if the server refused.
-                        if let row = model.threads.first(where: { $0.id == thread.id }) { starredNow = row.starred }
-                    }
-                } label: {
-                    Image(systemName: starred ? "star.fill" : "star")
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .accessibilityLabel(starred ? "Unstar" : "Star")
-                Button {
-                    showSnooze = true
-                } label: {
-                    Image(systemName: "clock")
-                }
-                .accessibilityLabel("Snooze")
-                Menu {
-                    CategoryChoices(current: category) { action in
-                        if case .categorize(let chosen, _, _) = action { categoryNow = chosen }
-                        Task { await model.perform(action, on: thread) }
-                    }
-                } label: {
-                    Image(systemName: "tag")
-                }
-                .accessibilityLabel("Category")
-                Button {
-                    dismiss()
-                    Task { await model.perform(.archive, on: thread) }
-                } label: {
-                    Image(systemName: "checkmark")
-                }
-                .accessibilityLabel("Done")
-            }
-            ToolbarItemGroup(placement: .bottomBar) {
-                Button {
-                    startReply(all: false)
-                } label: {
-                    Label("Reply", systemImage: "arrowshape.turn.up.left")
-                }
-                Spacer()
-                Button {
-                    startReply(all: true)
-                } label: {
-                    Label("Reply all", systemImage: "arrowshape.turn.up.left.2")
-                }
-                Spacer()
-                Button {
-                    Task { await forward(nil) }
-                } label: {
-                    Label("Forward", systemImage: "arrowshape.turn.up.right")
-                }
-                Spacer()
-                Button {
-                    writeReply()
-                } label: {
-                    Label("Write a reply for me", systemImage: "sparkles")
-                }
-            }
-        }
         .asksToSend($confirmSend)
-        .confirmationDialog("Snooze until", isPresented: $showSnooze, titleVisibility: .visible) {
-            ForEach(Snooze.options()) { option in
-                Button(option.label) {
-                    dismiss()
-                    Task { await model.perform(.snooze(option.date), on: thread) }
-                }
-            }
+        .snoozeSheet($showSnooze) { date in
+            dismiss()
+            Task { await model.perform(.snooze(date), on: thread) }
         }
         .sheet(item: $compose) { writer in
             ComposerView(writer: writer)
         }
+        .onAppear {
+            guard row == nil, let from = places?.take(thread.id) else { return }
+            row = from
+            grown = 0
+        }
         .task {
             await load()
             if debugStartScreen() == "write" { writeReply() }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let labels = (detail?.labels ?? thread.labels).compactMap(model.labelName)
+        if !labels.isEmpty {
+            LabelChips(names: labels)
+                .padding(.horizontal, Look.margin)
+                .padding(.bottom, 24)
+        }
+        if let detail {
+            ForEach(Array(detail.messages.enumerated()), id: \.element.id) { i, message in
+                VStack(spacing: 0) {
+                    if i > 0 { Rule() }
+                    MessageCard(message: message) {
+                        startReply(all: false, to: message.id)
+                    } forward: {
+                        Task { await forward(message.id) }
+                    }
+                    .padding(.top, i > 0 ? 24 : 0)
+                    .padding(.bottom, 32)
+                }
+            }
+            Rule()
+            ForEach(drafts) { draft in
+                DraftRow(draft: draft, whole: true) {
+                    confirmSend = draft
+                } edit: {
+                    compose = DraftWriter(ComposeContext(draft), model: model)
+                } discard: {
+                    Task { await model.discardDraft(draft.id) }
+                }
+                .id("draft \(draft.id)")
+                .padding(Look.margin)
+                Rule()
+            }
+            if drafts.isEmpty {
+                HStack(spacing: 12) {
+                    Button("Reply") { startReply(all: false) }
+                        .buttonStyle(.filled)
+                    Button("Forward") { Task { await forward(nil) } }
+                        .buttonStyle(.outlined)
+                    Spacer(minLength: 0)
+                    IconButton("sparkles", "Write a reply for me") { writeReply() }
+                }
+                .padding(Look.margin)
+            }
+        } else if let error {
+            EmptyNote("Couldn't open this email", error)
+        } else {
+            LoadingIndicator()
+                .frame(maxWidth: .infinity)
+                .padding(.top, 60)
+        }
+    }
+
+    private func top(_ scroller: ScrollViewProxy) -> some View {
+        TopRow {
+            IconButton("tray", "Back") { back() }
+        } trailing: {
+            IconButton("checkmark", "Done") {
+                dismiss()
+                Task { await model.perform(.archive, on: thread) }
+            }
+            IconButton("clock", "Snooze") { showSnooze = true }
+            if let draft = drafts.first {
+                // The answer is there already, further down.
+                IconButton("arrowshape.turn.up.left", "Show the draft reply") {
+                    withAnimation(Motion.move) { scroller.scrollTo("draft \(draft.id)", anchor: .center) }
+                }
+                .overlay(alignment: .topTrailing) { MailMark(needsYou: true, unread: false, size: 13).padding(5) }
+            } else {
+                IconButton("arrowshape.turn.up.left", "Reply") { startReply(all: false) }
+            }
+            Menu {
+                Button("Reply All", icon: "arrowshape.turn.up.left.2") { startReply(all: true) }
+                Button("Forward", icon: "arrowshape.turn.up.right") { Task { await forward(nil) } }
+                Button("Write a Reply for Me", icon: "sparkles") { writeReply() }
+                Divider()
+                Button(starred ? "Unstar" : "Star", icon: starred ? "star.slash" : "star") { star() }
+                Menu("Category", icon: "tag") {
+                    CategoryChoices(current: category) { action in
+                        if case .categorize(let chosen, _, _) = action { categoryNow = chosen }
+                        Task { await model.perform(action, on: thread) }
+                    }
+                }
+            } label: {
+                LineIcon("ellipsis", size: 26)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(IconButtonStyle())
+            .accessibilityLabel("More")
+        }
+    }
+
+    private func star() {
+        let star = !starred
+        starredNow = star
+        Task {
+            await model.perform(star ? .star : .unstar, on: thread)
+            // Back to how it was if the server refused.
+            if let row = model.threads.first(where: { $0.id == thread.id }) { starredNow = row.starred }
+        }
+    }
+
+    /// Once the title knows its place, its words set off from the row.
+    private func start() {
+        guard row != nil, !started else { return }
+        started = true
+        // A moment later, so they've been drawn on the row first. Else they'd set off from here.
+        DispatchQueue.main.async {
+            withAnimation(Motion.grow) { grown = 1 }
+        }
+    }
+
+    /// Back to the list. The subject returns to its row, if both are on the screen.
+    private func back() {
+        guard row != nil, titleY > 0, Motion.grow != nil else { return dismiss() }
+        withAnimation(Motion.grow) { grown = 0 } completion: {
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                if let close = places?.close { close() } else { dismiss() }
+            }
         }
     }
 
@@ -205,52 +260,70 @@ struct ThreadDetailView: View {
     }
 }
 
+/// Shows once the subject is most of the way to its place, so its words don't fly over others.
+private struct ComesAfterTitle: ViewModifier, Animatable {
+    var grown: CGFloat
+    let rise: CGFloat
+
+    var animatableData: CGFloat {
+        get { grown }
+        set { grown = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(Double(max(0, grown * 2 - 1)))
+            .offset(y: (1 - grown) * rise)
+    }
+}
+
+/// One email of the thread: who and when, who it went to, and what it says.
 struct MessageCard: View {
     let message: Message
     let reply: () -> Void
     let forward: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
                     Text(message.sender)
-                        .font(.subheadline.weight(.semibold))
-                    Text(message.fromEmail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                    Spacer()
+                    Text(Fmt.long(message.date))
+                        .font(.tern(.subheadline))
+                        .foregroundStyle(.softer)
+                        .fixedSize()
                 }
-                Spacer()
-                Text(Fmt.long(message.date))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                Text(message.fromEmail)
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let recipients = message.recipients {
+                    Text(recipients)
+                        .font(.tern(.footnote))
+                        .foregroundStyle(.softer)
+                        .lineLimit(2)
+                }
             }
             .contentShape(.rect)
             .contextMenu {
-                Button("Reply to this email", systemImage: "arrowshape.turn.up.left", action: reply)
-                Button("Forward this email", systemImage: "arrowshape.turn.up.right", action: forward)
-            }
-            if let recipients = message.recipients {
-                Text(recipients)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                Button("Reply to This Email", icon: "arrowshape.turn.up.left", action: reply)
+                Button("Forward This Email", icon: "arrowshape.turn.up.right", action: forward)
             }
             if message.hasInvitation { InvitationCard(message: message) }
             MessageBodyView(message: message)
             AttachmentList(message: message)
             if let status = message.readStatus {
-                Label(status.label, systemImage: status.opens > 0 ? "eye" : "eye.slash")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(status.label)
+                    .font(.tern(.footnote))
+                    .foregroundStyle(.softer)
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Look.margin)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.paper)
         .swipeToAnswer(reply: reply, forward: forward)
     }
 }

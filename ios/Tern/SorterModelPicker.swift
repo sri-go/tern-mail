@@ -22,6 +22,14 @@ struct AIModelPicker: View {
     let choose: (String) -> Void
 
     var body: some View {
+        #if os(iOS)
+        ChoiceRow(title: title, value: providers.flatMap(\.models).first { $0.id == chosen }?.name ?? "") { picker }
+        #else
+        picker
+        #endif
+    }
+
+    private var picker: some View {
         Picker(title, selection: Binding(get: { chosen }, set: choose)) {
             ForEach(providers) { provider in
                 Section(provider.name) {

@@ -47,6 +47,14 @@ extension AppModel {
         return SortCategory.allCases.first(where: filed.contains) ?? .other
     }
 
+    /// The label to show on an email's row. Not Needs reply, which its red mark says, nor the one whose mail this list is.
+    func tag(on thread: ThreadSummary) -> SortCategory? {
+        let filed = category(of: thread)
+        guard filed != .needsReply, filed != .other else { return nil }
+        let here = splitsOn ? splits.first { $0.id == activeSplit }?.labels ?? [] : [mailbox.replacing("label:", with: "")]
+        return here.count == 1 && categories[here[0]] == filed ? nil : filed
+    }
+
     /// The one they're all filed under, if there is one.
     func category(of threads: [ThreadSummary]) -> SortCategory? {
         let filed = Set(threads.map { category(of: $0) })
@@ -81,7 +89,7 @@ struct CategoryChoices: View {
                     get: { category == current },
                     set: { _ in if category != current { choose(model.filing(under: category)) } }
                 )) {
-                    Label(category.name, systemImage: category.icon)
+                    Label(category.name, icon: category.icon)
                 }
             }
         }
@@ -90,6 +98,8 @@ struct CategoryChoices: View {
 
 /// Settings' list of what you've taught the sorter, each with a way to take it back.
 struct LessonsPage: View {
+    /// It's the sheet itself, not a page of the phone's Settings.
+    var root = false
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -106,18 +116,16 @@ struct LessonsPage: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.paper)
         .overlay {
-            if lessons.isEmpty { ContentUnavailableView("Nothing Yet", systemImage: "tag", description: Text(Self.help)) }
+            if lessons.isEmpty { EmptyNote("Nothing yet", Self.help).padding(.top, 100) }
         }
-        .navigationTitle("Corrections")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #else
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Done") { dismiss() }
-            }
+        .paperPage("Corrections", root: root) { EmptyView() }
+        #if os(macOS)
+        .sheetButtons {
+            Button("Done") { dismiss() }
+                .buttonStyle(.filled)
+                .keyboardShortcut(.defaultAction)
         }
         #endif
         .task { await model.loadSorter() }
@@ -128,20 +136,19 @@ struct LessonsPage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(lesson.fromName.isEmpty ? lesson.fromEmail : lesson.fromName)
                 Text(lesson.subject.isEmpty ? "(no subject)" : lesson.subject)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.tern(.caption))
+                    .foregroundStyle(.softer)
             }
             .lineLimit(1)
             Spacer(minLength: 8)
             Text(lesson.category.name)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.tern(.callout))
+                .foregroundStyle(.softer)
                 .fixedSize()
             Button {
                 Task { await model.forget(lesson) }
             } label: {
-                Image(systemName: "minus.circle")
-                    .foregroundStyle(.red)
+                LineIcon("minus.circle")
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Forget this")

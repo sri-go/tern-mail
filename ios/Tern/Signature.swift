@@ -11,19 +11,19 @@ struct SignaturePreview: View {
             if writer.fields.signature {
                 HStack(alignment: .top, spacing: 8) {
                     Text(signature.attributed)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.softer)
                         .lineLimit(4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { writer.fields.signature = false } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { writer.fields.signature = false } label: { LineIcon("xmark", size: 18) }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.softer)
                         .help("Leave your signature off this email")
                         .accessibilityLabel("Leave your signature off this email")
                 }
             } else {
-                Button("Add your signature", systemImage: "signature") { writer.fields.signature = true }
+                Button("Add your signature", icon: "signature") { writer.fields.signature = true }
                     .buttonStyle(.borderless)
-                    .font(.callout)
+                    .font(.tern(.callout))
             }
         }
     }
@@ -48,8 +48,8 @@ struct SignatureEditor: View {
                 .overlay(alignment: .topLeading) {
                     if saved != nil, content.text.isEmpty {
                         Text("Write your signature")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.tertiary)
+                            .font(.tern(size: 14))
+                            .foregroundStyle(.softer)
                             .padding(.leading, 5)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -65,18 +65,16 @@ struct SignatureEditor: View {
                         .onTapGesture { control.focus() }
                 }
             MacFormatBar(control: control)
-                .padding(5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 8))
-                .padding(.horizontal, -11)
+                .padding(.horizontal, -6)
             #else
             RichTextEditor(content: $content, control: control, minHeight: 120)
                 .disabled(saved == nil)
             #endif
             if let problem {
                 Text(problem)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(.tern(.caption))
+                    .foregroundStyle(Color.problem)
             }
         }
         .task {
@@ -117,8 +115,8 @@ struct SignaturePage: View {
                 Text(SignatureEditor.help)
             }
         }
-        .navigationTitle("Signature")
-        .navigationBarTitleDisplayMode(.inline)
+        .formStyle(.paper)
+        .paperPage("Signature")
         .phoneFormatBar(control)
     }
 }
@@ -126,13 +124,16 @@ struct SignaturePage: View {
 extension View {
     /// The format buttons above the keyboard, while you're writing in the text they belong to.
     func phoneFormatBar(_ control: RichTextControl) -> some View {
-        safeAreaBar(edge: .bottom) {
+        safeAreaInset(edge: .bottom, spacing: 0) {
             if control.focused {
-                FormatBar(control: control)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 2)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .padding(.bottom, 8)
+                VStack(spacing: 0) {
+                    Rule()
+                    FormatBar(control: control)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                }
+                .background(Color.paper)
             }
         }
     }

@@ -36,12 +36,7 @@ struct MacTodayList: View {
                 if let id = ui.selectedThread { scroller.scrollTo("mail \(id)") }
             }
         }
-        .background(alignment: .top) {
-            LinearGradient(colors: [.accentColor.opacity(0.13), .accentColor.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 280)
-                .ignoresSafeArea()
-        }
-        .background(.background)
+        .background(Color.paper)
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
@@ -113,75 +108,81 @@ struct MacTodayList: View {
 
     @ViewBuilder
     private func day(_ page: TodayPage, now: Date) -> some View {
+        // The first stop is how the day stands now, which the headline says.
+        let rest = page.stops.filter { !page.isNow($0, now) }
+        let firstEvent = rest.first { if case .event = $0 { true } else { false } }
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(page.stops.enumerated()), id: \.element.id) { i, stop in
-                self.stop(stop, page: page, now: now, last: i == page.stops.count - 1, first: i == 0)
-                    .id(stop.id)
-                    .transition(.opacity)
+            DayHeadline(page: page, now: now) { ui.showInCalendar($0, model: model) }
+                .padding(.horizontal, Look.margin)
+                .padding(.bottom, 12)
+            ForEach(rest) { stop in
+                VStack(alignment: .leading, spacing: 0) {
+                    if stop == firstEvent, stop != rest.first {
+                        Rule()
+                            .padding(.leading, Look.margin)
+                            .padding(.vertical, 10)
+                    }
+                    self.stop(stop, page: page)
+                }
+                .id(stop.id)
+                .transition(.opacity)
             }
+            Rule()
+                .padding(.leading, Look.margin)
+                .padding(.vertical, 10)
             TodayFoot(page: page, settled: settled, openCalendar: { ui.showInCalendar($0, model: model) },
                       openSettings: { openWindow(id: "settings") }, openInbox: { ui.choose("inbox", model: model) })
-                .padding(.leading, RouteRail.width + RouteRail.gap)
-                .padding(.top, 14)
+                .padding(.horizontal, Look.margin)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 18)
         .animation(Motion.move, value: page.stops.map(\.id))
     }
 
     @ViewBuilder
-    private func stop(_ stop: DayRoute.Stop, page: TodayPage, now: Date, last: Bool, first: Bool) -> some View {
-        switch stop {
-        case .free(let from, let until):
-            RouteStop(mark: first ? .now : .none, last: last, top: 12, bottom: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    FreeTimeLabel(from: from, until: until, now: now, knowsDay: page.knowsDay)
-                        .font(.title3)
-                    if first { TodayAside(page: page) }
+    private func stop(_ stop: DayRoute.Stop, page: TodayPage) -> some View {
+        Group {
+            switch stop {
+            case .free(let from, let until):
+                DayRow(side: .at(from)) {
+                    Text(until.map { "\(DayRoute.length(from: from, to: $0)) free" } ?? "Free")
+                        .foregroundStyle(.softer)
                 }
-            }
-        case .event(let id, let isNow):
-            if let event = page.events[id] {
-                RouteStop(mark: first ? .now : .stop, last: last, top: 12, bottom: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        TodayEventRow(event: event, isNow: isNow, joinable: page.joinable == id) { ui.showInCalendar(event, model: model) }
-                        if first { TodayAside(page: page) }
+            case .event(let id, _):
+                if let event = page.events[id] {
+                    DayRow(side: .at(event.from)) {
+                        TodayEventRow(event: event, joinable: page.joinable == id) { ui.showInCalendar(event, model: model) }
+                    }
+                }
+            case .mail(let id):
+                if let thread = page.mail[id] { mail(thread) }
+            case .more(let count):
+                DayRow {
+                    Button("\(count.formatted()) more need a reply") { ui.showNeedsReply(model: model) }
+                        .buttonStyle(PressStyle())
+                        .underline()
+                }
+            case .package(let id):
+                if let package = page.packages[id] {
+                    DayRow(side: .icon("shippingbox")) {
+                        TodayPackageRow(package: package) { ui.choose(AppModel.packagesPlace, model: model) }
                     }
                 }
             }
-        case .mail(let id):
-            if let thread = page.mail[id] {
-                RouteStop(last: last, top: 1, bottom: 1) { mail(thread) }
-            }
-        case .more(let count):
-            RouteStop(last: last, top: 8, bottom: 8) {
-                Button("\(count.formatted()) more need a reply") { ui.showNeedsReply(model: model) }
-                    .buttonStyle(PressStyle())
-                    .foregroundStyle(Color.accentColor)
-            }
-        case .package(let id):
-            if let package = page.packages[id] {
-                RouteStop(mark: .stop, last: last, top: 10, bottom: 12) {
-                    TodayPackageRow(package: package) { ui.choose(AppModel.packagesPlace, model: model) }
-                }
-            }
         }
+        .padding(.horizontal, Look.margin)
     }
 
     @ViewBuilder
     private func mail(_ thread: ThreadSummary) -> some View {
         if model.justAnswered(thread.id) {
-            TodaySentRow(thread: thread)
-                .padding(.vertical, 10)
+            DayRow(side: .icon("checkmark")) { TodaySentRow(thread: thread) }
                 .transition(.opacity)
         } else {
             let on = !ui.writing && ui.selectedThread == thread.id
-            TodayMailRow(thread: thread)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(on ? Color.primary.opacity(0.09) : .clear, in: .rect(cornerRadius: 8))
-                // The words line up with the rest of the day, and the highlight reaches past them.
-                .padding(.horizontal, -10)
+            DayRow(side: .needsYou) { TodayMailRow(thread: thread) }
+                .padding(.horizontal, Look.margin)
+                .chosenRow(on)
+                // The highlight is as wide as the column.
+                .padding(.horizontal, -Look.margin)
                 .onTapGesture {
                     focused = true
                     ui.leaveWriting()
@@ -221,7 +222,7 @@ struct MacTodayDone: View {
 
     var body: some View {
         if model.needsReplyLabel, !model.sections.isEmpty, ui.todayStops(model).isEmpty {
-            ContentUnavailableView("Nobody's waiting on you", systemImage: "checkmark.circle", description: Text("Mail that needs a reply shows up on your day, in the time you have free."))
+            EmptyNote("Nobody's waiting on you", "Mail that needs a reply shows up on your day, in the time you have free.")
         } else {
             Color.clear
         }

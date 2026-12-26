@@ -24,6 +24,8 @@ func debugStartPlace() -> String? {
 /// What `-startTab` calls Travel: on the next booking, or with the clock moved past the first flight's landing (`flown`
 /// stays on it, `landed` opens on what comes next), or on the hotel or the cab.
 let debugTravelScreens = ["travel", "flown", "landed", "hotel", "cab"]
+/// The ones that open Clean Up.
+let debugCleanupScreens = ["cleanup", "cleaned", "sender-mail", "sender-email"]
 
 func debugTravelClock(_ now: Date, _ bookings: [Booking]) -> Date {
     #if DEBUG
