@@ -91,21 +91,8 @@ jobs:
           }
           shoot warm "" 45
           rm shots/warm.png
+          shoot invoice "-startTab invoice" 10
           shoot inbox "-startPlace inbox" 8
-          shoot inbox-dark "-startPlace inbox -appearance dark" 8
-          shoot conversation "-startTab conversation" 8
-          shoot today "-startTab today -clock 9:05" 8
-          shoot packages "-startTab packages" 8
-          shoot travel "-startTab travel" 8
-          shoot hotel "-startTab hotel" 8
-          shoot calendar "-startTab calendar" 8
-          shoot review "-startTab review" 8
-          shoot settings "-startTab settings" 8
-          shoot search "-startTab search" 8
-          shoot compose "-startTab compose" 8
-          shoot cleanup "-startTab cleanup" 8
-          shoot select "-startTab select -startPlace inbox" 8
-          shoot menu "-startTab menu" 8
           for f in shots/*.png; do
             sips -s format jpeg -s formatOptions 80 -Z 1500 "$f" --out "${f%.png}.jpg" >/dev/null
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -i "${f%.png}.jpg" | tr -d '\n'; echo; echo "SHOT-END"

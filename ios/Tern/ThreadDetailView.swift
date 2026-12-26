@@ -42,7 +42,7 @@ struct ThreadDetailView: View {
                     .padding(.leading, Look.margin - 2)
                     .padding(.trailing, Look.margin)
                     .padding(.top, 6)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 22)
                     .zIndex(1)
                     content
                         .modifier(ComesAfterTitle(grown: grown, rise: 24))

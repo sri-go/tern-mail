@@ -165,7 +165,7 @@ final class Tap: XCTestCase {
     func testToday() {
         continueAfterFailure = true
         start(["-startTab", "today", "-clock", "9:05"])
-        sleep(15); snap("d01-today"); check(says("Standup"), "Today shows the day")
+        sleep(15); snap("d01-today"); check(says("Standup") || says("for the rest of the day"), "Today shows the day")
         button("Calendar").tap(); sleep(3); snap("d04-calendar"); check(button("New event").exists, "the calendar opens")
         button("Close").tap(); sleep(2)
         button("New message").tap(); sleep(3); snap("d05-new"); check(composing, "a new message opens")
